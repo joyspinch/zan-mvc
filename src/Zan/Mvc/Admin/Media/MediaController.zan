@@ -419,7 +419,7 @@ public class MediaController : AdminController {
 
     private static void ReportMediaIssue(string message) {
         try { Log.Error("[media] " + message); }
-        catch (Exception ex) { }
+        catch (Exception ex) { /* best-effort: ignore non-fatal fallback/cleanup failure */ }
     }
 
     private async bool RollbackMedia() {

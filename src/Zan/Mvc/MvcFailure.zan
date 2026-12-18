@@ -10,7 +10,7 @@ internal class MvcFailure {
         string code = failure == null ? "NonException" : "Exception";
         long id = trace == null ? 0L : trace.Id();
         if (!ExceptionManager.Report(source, new Exception(code), id)) {
-            try { Console.WriteLine("[MVC ERROR] " + source + " " + code); } catch { }
+            try { Console.WriteLine("[MVC ERROR] " + source + " " + code); } catch { /* best-effort: ignore non-fatal log/telemetry write failure */ }
         }
     }
 }

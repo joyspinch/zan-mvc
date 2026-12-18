@@ -126,6 +126,7 @@ public class DistributedStateStore {
                         .ExecuteAffrowsAsync();
                     if (ins > 0) { return true; }
                 } catch (Exception _ex) {
+                    // best-effort: ignore non-fatal transport send/flush failure
                 }
                 continue;
             }
@@ -256,6 +257,7 @@ public class DistributedStateStore {
                 .ExecuteAffrowsAsync();
             if (ins > 0) { return true; }
         } catch (Exception _ex) {
+            // best-effort: ignore non-fatal transport send/flush failure
         }
         int upd = await db.Update<SysVerifyCode>()
             .Set("codeHash", hash)

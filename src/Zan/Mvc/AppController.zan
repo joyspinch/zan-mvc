@@ -467,6 +467,7 @@ public abstract class AppController : Controller {
             try {
                 if (ctx != null) { ctx.Discard(db); }
             } catch (Exception _discardError) {
+                // best-effort: isolate optional callback/listener failure
             }
         }
     }
