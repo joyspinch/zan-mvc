@@ -66,11 +66,23 @@
     "src": "tests/conformance/server_collab_db.zan"
   },
   "server_mvc_admin_gate": {
+    "env": {
+      "ZAN_NO_PULLIN_FILTER": "1"
+    },
+    "flags": [
+      "@root/tests/server_mvc/framework_imports.zan"
+    ],
     "mvc": "framework",
     "out": "tests/server_mvc/admin_gate.out",
     "src": "tests/server_mvc/admin_gate.zan"
   },
   "server_mvc_admin_ui_shell": {
+    "env": {
+      "ZAN_NO_PULLIN_FILTER": "1"
+    },
+    "flags": [
+      "@root/tests/server_mvc/framework_imports.zan"
+    ],
     "mvc": "framework",
     "out": "tests/server_mvc/admin_ui_shell.out",
     "src": "tests/server_mvc/admin_ui_shell.zan"
@@ -84,6 +96,12 @@
     "src": "tests/server_mvc/data_grant.zan"
   },
   "server_mvc_extensibility_hooks": {
+    "env": {
+      "ZAN_NO_PULLIN_FILTER": "1"
+    },
+    "flags": [
+      "@root/tests/server_mvc/framework_imports.zan"
+    ],
     "mvc": "framework",
     "out": "tests/server_mvc/extensibility_hooks.out",
     "src": "tests/server_mvc/extensibility_hooks.zan"
@@ -104,6 +122,12 @@
     "src": "tests/server_mvc/metrics_flush_retry.zan"
   },
   "server_mvc_permission_branches": {
+    "env": {
+      "ZAN_NO_PULLIN_FILTER": "1"
+    },
+    "flags": [
+      "@root/tests/server_mvc/framework_imports.zan"
+    ],
     "mvc": "app",
     "out": "tests/server_mvc/permission_branches.out",
     "src": "tests/server_mvc/permission_branches.zan"
@@ -113,6 +137,12 @@
     "src": "tests/server_mvc/readonly_action_lease.zan"
   },
   "server_mvc_route_verbs": {
+    "env": {
+      "ZAN_NO_PULLIN_FILTER": "1"
+    },
+    "flags": [
+      "@root/tests/server_mvc/framework_imports.zan"
+    ],
     "mvc": "app",
     "out": "tests/server_mvc/route_verbs.out",
     "src": "tests/server_mvc/route_verbs.zan"
@@ -130,6 +160,12 @@
     "src": "tests/server_mvc/security_http_policy.zan"
   },
   "server_mvc_security_routes": {
+    "env": {
+      "ZAN_NO_PULLIN_FILTER": "1"
+    },
+    "flags": [
+      "@root/tests/server_mvc/framework_imports.zan"
+    ],
     "mvc": "framework",
     "out": "tests/server_mvc/security_routes.out",
     "src": "tests/server_mvc/security_routes.zan"
