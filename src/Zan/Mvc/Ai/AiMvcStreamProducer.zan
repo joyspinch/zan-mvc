@@ -20,11 +20,13 @@ internal class AiMvcStreamProducer {
     private object sync;
     private Gate doneGate;
     private bool done;
+    internal long taskHandle;
 
     public AiMvcStreamProducer() {
         this.sync = new object();
         this.doneGate = null;
         this.done = false;
+        this.taskHandle = 0;
     }
 
     public async int RunAsync(HttpClient http, string path, string body, SseSink sink) {

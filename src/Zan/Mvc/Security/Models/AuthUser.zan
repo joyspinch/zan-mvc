@@ -286,7 +286,7 @@ public class AuthUser {
     public static void Forget(string uid) {
         ForgetLocal(uid);
         if (ClusterBus.Enabled()) {
-            Task.Spawn(ClusterBus.PublishEvictUser(uid));
+            ClusterBus.TrackTask(Task.Spawn(ClusterBus.PublishEvictUser(uid)));
         }
     }
 
@@ -298,7 +298,7 @@ public class AuthUser {
     public static void ForgetAll() {
         ForgetAllLocal();
         if (ClusterBus.Enabled()) {
-            Task.Spawn(ClusterBus.PublishEvictAll());
+            ClusterBus.TrackTask(Task.Spawn(ClusterBus.PublishEvictAll()));
         }
     }
 
@@ -310,7 +310,7 @@ public class AuthUser {
         try {
             await PermTable.LoadRolesWithRetry(ZanSql.FromConnection(db), Orm());
         } finally {
-            if (ClusterBus.Enabled()) { Task.Spawn(ClusterBus.PublishRolesChanged()); }
+            if (ClusterBus.Enabled()) { ClusterBus.TrackTask(Task.Spawn(ClusterBus.PublishRolesChanged())); }
         }
     }
 
@@ -318,7 +318,7 @@ public class AuthUser {
         try {
             await PermTable.LoadRoles(roles, grants);
         } finally {
-            if (ClusterBus.Enabled()) { Task.Spawn(ClusterBus.PublishRolesChanged()); }
+            if (ClusterBus.Enabled()) { ClusterBus.TrackTask(Task.Spawn(ClusterBus.PublishRolesChanged())); }
         }
     }
 

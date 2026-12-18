@@ -698,7 +698,7 @@ public class Ai {
             return false;
         });
         AiMvcStreamProducer producer = new AiMvcStreamProducer();
-        Task.Spawn(producer.RunAsync(http, ep.Path() + "/chat/completions", w.ToJson(), sink));
+        producer.taskHandle = Task.Spawn(producer.RunAsync(http, ep.Path() + "/chat/completions", w.ToJson(), sink));
 
         StringBuilder full = new StringBuilder();
         /* B-ID164：行分帧收拢到 Zan.Net 的 SseLineReader——原先这里手写的

@@ -19,6 +19,7 @@ public class Settings {
     private static Dictionary<int, StrMap> ownCacheByTenant = new Dictionary<int, StrMap>();
     private static Dictionary<int, long> ownExpiresByTenant = new Dictionary<int, long>();
     private static long localEpoch = 0L;
+    private static long lastEpochTask = 0;
 
     private static async void SyncEpochAsync(IDbConnection connection) {
         if (!DistributedStateStore.CanUseDb()) { return; }
@@ -213,14 +214,14 @@ public class Settings {
     public static void Forget() {
         ForgetLocal();
         if (DistributedStateStore.CanUseDb()) {
-            Task.Spawn(DistributedStateStore.IncrementWindowAsync("settings:epoch", 1L, 31536000));
+            lastEpochTask = Task.Spawn(DistributedStateStore.IncrementWindowAsync("settings:epoch", 1L, 31536000));
         }
     }
 
     public static void ForgetTenant(int tenantId) {
         ForgetTenantLocal(tenantId);
         if (DistributedStateStore.CanUseDb()) {
-            Task.Spawn(DistributedStateStore.IncrementWindowAsync("settings:epoch", 1L, 31536000));
+            lastEpochTask = Task.Spawn(DistributedStateStore.IncrementWindowAsync("settings:epoch", 1L, 31536000));
         }
     }
 

@@ -23,6 +23,7 @@ public class PermTable {
     private static const int UserBuckets = 64;
     private static SharedTable roles = null;
     private static SharedTable users = null;
+    private static long retryReloadTask = 0;
 
     private static object openLock = new object();
 
@@ -103,7 +104,7 @@ public class PermTable {
             if (await ReloadRoles(fsql, version)) { return; }
         } finally {
             if (retryOrm != null && RoleReloadPending(version)) {
-                Task.Spawn(RetryRoleReload(retryOrm, version));
+                retryReloadTask = Task.Spawn(RetryRoleReload(retryOrm, version));
             }
         }
     }

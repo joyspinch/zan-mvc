@@ -21,6 +21,14 @@ public class ClusterBus {
     private static long refreshVersion = 0;
     private static RedisClient subscriber = null;
     private static const int RefreshSeconds = 30;
+    private static long listenTask = 0;
+    private static long reconcileTask = 0;
+    private static long refreshTask = 0;
+    private static long lastPublishTask = 0;
+
+    internal static void TrackTask(long handle) {
+        lastPublishTask = handle;
+    }
 
     public static void Init(ClusterCfg cfg, RedisPool redisPool) {
         enabled = (cfg != null && cfg.enabled && redisPool != null);
@@ -39,8 +47,8 @@ public class ClusterBus {
         if (!enabled || listening) { return; }
         PermTable.SetClusterOnline(false);
         listening = true;
-        Task.Spawn(ListenLoop());
-        Task.Spawn(ReconcileLoop());
+        listenTask = Task.Spawn(ListenLoop());
+        reconcileTask = Task.Spawn(ReconcileLoop());
     }
 
     public static void Stop() {
@@ -134,7 +142,7 @@ public class ClusterBus {
             if (refreshing) { return; }
             refreshing = true;
         }
-        Task.Spawn(RefreshRoles());
+        refreshTask = Task.Spawn(RefreshRoles());
     }
 
     private static async void RefreshRoles() {
