@@ -5,15 +5,16 @@ description = "[migration-in-progress] Enterprise Web MVC framework and admin co
 author = "Zan Team"
 license = "MIT"
 generator = "zan-mvc"
+capabilities = ["File", "Native", "Net", "Process"]
 
 [dependencies]
-Zan.Caching = "^1.0.0"
-Zan.Data = "^1.0.0"
-Zan.Diagnostics = "^1.0.0"
-Zan.IO = "^1.0.0"
-Zan.Json = "^1.0.0"
-Zan.Linq = "^1.0.0"
-Zan.Net = "^1.0.0"
-Zan.Security = "^1.0.0"
-Zan.Text = "^1.0.0"
-Zan.Web = "^1.0.0"
+Zan.Caching = { version = "^1.0.0", source = "github:joyspinch/zan-caching#main" }
+Zan.Data = { version = "^1.0.0", source = "github:joyspinch/zan-data#main" }
+Zan.Diagnostics = { version = "^1.0.0", source = "github:joyspinch/zan-diagnostics#main" }
+Zan.IO = { version = "^1.0.0", source = "github:joyspinch/zan-io#main" }
+Zan.Json = { version = "^1.0.0", source = "github:joyspinch/zan-json#main" }
+Zan.Linq = { version = "^1.0.0", source = "github:joyspinch/zan-linq#main" }
+Zan.Net = { version = "^1.0.0", source = "github:joyspinch/zan-net#main" }
+Zan.Security = { version = "^1.0.0", source = "github:joyspinch/zan-security#main" }
+Zan.Text = { version = "^1.0.0", source = "github:joyspinch/zan-text#main" }
+Zan.Web = { version = "^1.0.0", source = "github:joyspinch/zan-web#main" }

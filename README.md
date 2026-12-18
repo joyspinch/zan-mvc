@@ -749,8 +749,8 @@ logged at the `[log].slowSqlMs` / `[log].slowMs` thresholds.
   `admin-widgets.js`, `admin-monitor.js`, `admin-assistant.js`,
   `admin-request-traces.js`, `admin-request-traces.css`, `admin-route-diagnostics.js`,
   and the layout together. The built-in monitoring routes use the `framework`
-  registration mode. See the [request and process
-  diagnostics guide](../../docs/ZANC_CLI.md#17-zanweb-请求诊断).
+  registration mode. See the `request and process
+  diagnostics guide` (`github:joyspinch/zan-lang`: `docs/ZANC_CLI.md#17-zanweb-请求诊断`).
 - **Live and daily metrics.** The date picker changes the stored UTC day.
   Live trends show the last 120 seconds, with the newest buckets still being
   aggregated. HTTP 5xx, cumulative HTTP 4xx/5xx, and cumulative 429 have their
