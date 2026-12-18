@@ -1,0 +1,234 @@
+{
+  "mvc_auto_route_and_repo": {
+    "arc": true,
+    "out": "tests/conformance/mvc_auto_route_and_repo.out",
+    "src": "tests/conformance/mvc_auto_route_and_repo.zan"
+  },
+  "mvc_commit_response": {
+    "arc": true,
+    "out": "tests/conformance/mvc_commit_response.out",
+    "src": "tests/conformance/mvc_commit_response.zan"
+  },
+  "mvc_hardening": {
+    "arc": true,
+    "out": "tests/conformance/mvc_hardening.out",
+    "src": "tests/conformance/mvc_hardening.zan"
+  },
+  "mvc_listpage_null_values": {
+    "arc": true,
+    "out": "tests/conformance/mvc_listpage_null_values.out",
+    "src": "tests/conformance/mvc_listpage_null_values.zan"
+  },
+  "mvc_password_safety": {
+    "arc": true,
+    "out": "tests/conformance/mvc_password_safety.out",
+    "src": "tests/conformance/mvc_password_safety.zan"
+  },
+  "mvc_session_revocation": {
+    "arc": true,
+    "out": "tests/conformance/mvc_session_revocation.out",
+    "src": "tests/conformance/mvc_session_revocation.zan"
+  },
+  "policy_external_target": {
+    "out": "tests/server_mvc/external_policy.out",
+    "src": "tests/server_mvc/external_policy.zan"
+  },
+  "policy_http_client": {
+    "out": "tests/server_mvc/http_client_policy.out",
+    "src": "tests/server_mvc/http_client_policy.zan"
+  },
+  "policy_http_media": {
+    "out": "tests/server_mvc/http_media_policy.out",
+    "src": "tests/server_mvc/http_media_policy.zan"
+  },
+  "policy_server_mvc_ai_endpoint": {
+    "flags": [
+      "@root/src/Zan/Mvc/Ai/AiEndpointPolicy.zan"
+    ],
+    "out": "tests/server_mvc/ai_endpoint_allowlist.out",
+    "src": "tests/server_mvc/ai_endpoint_allowlist.zan"
+  },
+  "policy_sse_sink": {
+    "out": "tests/server_mvc/sse_sink_policy.out",
+    "src": "tests/server_mvc/sse_sink_policy.zan"
+  },
+  "server_collab_db": {
+    "arc": true,
+    "flags": [
+      "--publish",
+      "--strict-runtime",
+      "@sdk/templates/server/server-collab/src/Modules/Crm/Dao/Crm/CrmCustomerDao.zan",
+      "@sdk/templates/server/server-collab/src/Modules/Crm/Model/Crm/CrmCustomer.zan",
+      "@sdk/templates/server/server-collab/src/Modules/Oa/Dao/Oa/OaAttachUsageDao.zan",
+      "@sdk/templates/server/server-collab/src/Modules/Oa/Model/Oa/OaAttachUsage.zan"
+    ],
+    "out": "tests/conformance/server_collab_db.out",
+    "src": "tests/conformance/server_collab_db.zan"
+  },
+  "server_mvc_admin_gate": {
+    "mvc": "framework",
+    "out": "tests/server_mvc/admin_gate.out",
+    "src": "tests/server_mvc/admin_gate.zan"
+  },
+  "server_mvc_admin_ui_shell": {
+    "mvc": "framework",
+    "out": "tests/server_mvc/admin_ui_shell.out",
+    "src": "tests/server_mvc/admin_ui_shell.zan"
+  },
+  "server_mvc_ai_stream_parse": {
+    "out": "tests/server_mvc/ai_stream_parse.out",
+    "src": "tests/server_mvc/ai_stream_parse.zan"
+  },
+  "server_mvc_data_grant": {
+    "out": "tests/server_mvc/data_grant.out",
+    "src": "tests/server_mvc/data_grant.zan"
+  },
+  "server_mvc_extensibility_hooks": {
+    "mvc": "framework",
+    "out": "tests/server_mvc/extensibility_hooks.out",
+    "src": "tests/server_mvc/extensibility_hooks.zan"
+  },
+  "server_mvc_generator_sources": {
+    "args": [
+      "@root/build"
+    ],
+    "out": "tests/server_mvc/generator_sources.out",
+    "src": "tests/server_mvc/generator_sources.zan"
+  },
+  "server_mvc_geo_sources": {
+    "out": "tests/server_mvc/geo_sources.out",
+    "src": "tests/server_mvc/geo_sources.zan"
+  },
+  "server_mvc_metrics_flush_retry": {
+    "out": "tests/server_mvc/metrics_flush_retry.out",
+    "src": "tests/server_mvc/metrics_flush_retry.zan"
+  },
+  "server_mvc_permission_branches": {
+    "mvc": "app",
+    "out": "tests/server_mvc/permission_branches.out",
+    "src": "tests/server_mvc/permission_branches.zan"
+  },
+  "server_mvc_readonly_action_lease": {
+    "out": "tests/server_mvc/readonly_action_lease.out",
+    "src": "tests/server_mvc/readonly_action_lease.zan"
+  },
+  "server_mvc_route_verbs": {
+    "mvc": "app",
+    "out": "tests/server_mvc/route_verbs.out",
+    "src": "tests/server_mvc/route_verbs.zan"
+  },
+  "server_mvc_security_bootstrap": {
+    "out": "tests/server_mvc/security_bootstrap.out",
+    "src": "tests/server_mvc/security_bootstrap.zan"
+  },
+  "server_mvc_security_csp": {
+    "out": "tests/server_mvc/security_csp.out",
+    "src": "tests/server_mvc/security_csp.zan"
+  },
+  "server_mvc_security_http_policy": {
+    "out": "tests/server_mvc/security_http_policy.out",
+    "src": "tests/server_mvc/security_http_policy.zan"
+  },
+  "server_mvc_security_routes": {
+    "mvc": "framework",
+    "out": "tests/server_mvc/security_routes.out",
+    "src": "tests/server_mvc/security_routes.zan"
+  },
+  "server_mvc_security_verify_code": {
+    "out": "tests/server_mvc/security_verify_code.out",
+    "src": "tests/server_mvc/security_verify_code.zan"
+  },
+  "server_mvc_startup_hooks": {
+    "out": "tests/server_mvc/startup_hooks.out",
+    "src": "tests/server_mvc/startup_hooks.zan"
+  },
+  "server_mvc_timezone": {
+    "arc": true,
+    "flags": [
+      "@root/src/Zan/Mvc/Fmt.zan"
+    ],
+    "out": "tests/conformance/server_mvc_timezone.out",
+    "src": "tests/conformance/server_mvc_timezone.zan"
+  },
+  "server_mvc_verify_code_issuance": {
+    "out": "tests/server_mvc/verify_code_issuance.out",
+    "src": "tests/server_mvc/verify_code_issuance.zan"
+  },
+  "web_api_docs": {
+    "arc": true,
+    "mvc": "app",
+    "out": "tests/conformance/web_api_docs.out",
+    "src": "tests/conformance/web_api_docs.zan"
+  },
+  "web_app_dispatch_identity": {
+    "arc": true,
+    "args": [
+      "@root/tests/conformance/web_app_dispatch_identity/views"
+    ],
+    "flags": [
+      "@root/tests/conformance/web_app_dispatch_identity/site.zan",
+      "@root/tests/conformance/web_app_dispatch_identity/api.zan",
+      "@root/tests/conformance/web_app_dispatch_identity/before.zan"
+    ],
+    "mvc": "app",
+    "out": "tests/conformance/web_app_dispatch_identity.out",
+    "src": "tests/conformance/web_app_dispatch_identity.zan"
+  },
+  "web_config_extensibility": {
+    "arc": true,
+    "mvc": "app",
+    "out": "tests/conformance/web_config_extensibility.out",
+    "src": "tests/conformance/web_config_extensibility.zan"
+  },
+  "web_controller_origin": {
+    "arc": true,
+    "mvc": "app",
+    "out": "tests/conformance/web_controller_origin.out",
+    "src": "tests/conformance/web_controller_origin.zan"
+  },
+  "web_framework_dispatch": {
+    "arc": true,
+    "mvc": "framework",
+    "out": "tests/conformance/web_framework_dispatch.out",
+    "src": "tests/conformance/web_framework_dispatch.zan"
+  },
+  "web_list_protocol": {
+    "arc": true,
+    "mvc": "app",
+    "out": "tests/conformance/web_list_protocol.out",
+    "src": "tests/conformance/web_list_protocol.zan"
+  },
+  "web_menu_attrs": {
+    "arc": true,
+    "mvc": "app",
+    "out": "tests/conformance/web_menu_attrs.out",
+    "src": "tests/conformance/web_menu_attrs.zan"
+  },
+  "web_mvc_base_routes": {
+    "arc": true,
+    "mvc": "app",
+    "out": "tests/conformance/web_mvc_base_routes.out",
+    "src": "tests/conformance/web_mvc_base_routes.zan"
+  },
+  "web_mvc_data_round6_hardening": {
+    "arc": true,
+    "out": "tests/conformance/web_mvc_data_round6_hardening.out",
+    "src": "tests/conformance/web_mvc_data_round6_hardening.zan"
+  },
+  "web_route_regex": {
+    "arc": true,
+    "out": "tests/conformance/web_route_regex.out",
+    "src": "tests/conformance/web_route_regex.zan"
+  },
+  "web_typed_binding": {
+    "arc": true,
+    "mvc": "app",
+    "out": "tests/conformance/web_typed_binding.out",
+    "src": "tests/conformance/web_typed_binding.zan"
+  },
+  "web_zero_reg_mvc": {
+    "arc": true,
+    "out": "tests/conformance/web_zero_reg_mvc.out",
+    "src": "tests/conformance/web_zero_reg_mvc.zan"
+  }
+}
