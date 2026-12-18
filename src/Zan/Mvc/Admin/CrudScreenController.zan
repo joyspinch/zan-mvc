@@ -297,6 +297,7 @@ public abstract class CrudScreenController : AdminController {
             StrMap def = CrudOps.Find(lp, f.name);
             if (def == null) {
                 this.Fail(500, "9999", "表单字段 " + f.name + " 未列入 EditFields 写白名单");
+                return;
             }
             string v = this.InAny(f.name);
             if (def.Get("type") == "int") { row.Set(f.name, Filter.ToLong(v, 0)); }
