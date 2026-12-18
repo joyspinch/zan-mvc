@@ -814,7 +814,7 @@ live-name 闭包所致，修复后纯 `using` 引用即可），当前消费配�
 
 ```sh
 zanc src/main.zan src/**/*.zan \
-     packages/Zan.Mvc/src/Zan/Web/**/*.zan \
+     .zan-packages/Zan.Mvc/src/Zan/Web/**/*.zan \
      --auto-stdlib -o build/app.exe
 ```
 

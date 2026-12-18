@@ -101,7 +101,7 @@ partial class MvcRoutesGenerator {
         int idx = fileIdx.AsInt(-1);
         if (idx < 0 || idx >= files.Count()) { return false; }
         string path = files.At(idx).AsString("").Replace("\\", "/");
-        return path.StartsWith("packages/Zan.Mvc/src/") || path.Contains("/packages/Zan.Mvc/src/");
+        return path.StartsWith(".zan-packages/Zan.Mvc/src/") || path.Contains("/.zan-packages/Zan.Mvc/src/") || path.StartsWith("src/Zan/Mvc/");
     }
 
     static List<JsonValue> CollectControllers(JsonValue types, JsonValue files, bool fromPackage) {
