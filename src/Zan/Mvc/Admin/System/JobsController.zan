@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using Zan.Data;
 using Zan.Data.Orm;
 using Zan.Diagnostics;
@@ -24,12 +25,15 @@ namespace Zan.Mvc.Admin.System;
 [Description("定时任务")]
 public class JobsController : CrudScreenController {
     protected override CrudConf Def() {
-        string kindOpts = "";
+        StringBuilder kindSb = new StringBuilder();
         List<string> kinds = JobHost.Kinds();
         for (int i = 0; i < kinds.Count; i = i + 1) {
-            if (i > 0) { kindOpts = kindOpts + ","; }
-            kindOpts = kindOpts + kinds[i] + "=" + JobHost.KindName(kinds[i]);
+            if (i > 0) { kindSb.Append(","); }
+            kindSb.Append(kinds[i]);
+            kindSb.Append("=");
+            kindSb.Append(JobHost.KindName(kinds[i]));
         }
+        string kindOpts = kindSb.ToString();
         return CrudConf.Of("sys_job", "定时任务", "admin/system/jobs")
             .Order("id", false)
             .Label("name")
