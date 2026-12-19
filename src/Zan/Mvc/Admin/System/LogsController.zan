@@ -179,7 +179,7 @@ public class LogsController : AdminController {
         w.WritePropertyName("Tools");
         w.WriteStartArray();
         if (this.Tenant().userTenantId == 0) {
-            AdminUiProtocol.WriteConfirmAction(w, "清空登录日志", "Custom", "danger", this.ActionUrl("clear"), "清空后不可恢复，确认清空全部登录日志吗？", false, false, "{\"kind\":\"login\"}", "");
+            AdminUiProtocol.WriteConfirmAction(w, "清空登录日志", "Custom", "danger", "/admin/system/logs/clear", "清空后不可恢复，确认清空全部登录日志吗？", false, false, "{\"kind\":\"login\"}", "");
         }
         w.WriteEndArray();
 
