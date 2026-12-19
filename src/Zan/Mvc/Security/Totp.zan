@@ -72,7 +72,7 @@ public class Totp {
         }
         byte[] res = new byte[outPos];
         if (outPos > 0) {
-            NativeMemory.Copy((nint)res, (nint)tmp, outPos);
+            Buffer.BlockCopy(tmp, 0, res, 0, outPos);
         }
         return res;
     }

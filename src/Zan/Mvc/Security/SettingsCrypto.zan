@@ -26,11 +26,11 @@ public class SettingsCrypto {
         byte[] cipher = AesGcm.Encrypt(key, 32, iv, Aad, Aad.Length, plain, plain.Length, tag);
         if (cipher == null) { throw new InvalidOperationException("Settings encryption failed"); }
         byte[] packed = new byte[12 + cipher.Length + 16];
-        NativeMemory.Copy((nint)packed, (nint)iv, 12);
+        Buffer.BlockCopy(iv, 0, packed, 0, 12);
         if (cipher.Length > 0) {
-            NativeMemory.Copy((nint)packed + (nint)12, (nint)cipher, cipher.Length);
+            Buffer.BlockCopy(cipher, 0, packed, 12, cipher.Length);
         }
-        NativeMemory.Copy((nint)packed + (nint)(12 + cipher.Length), (nint)tag, 16);
+        Buffer.BlockCopy(tag, 0, packed, 12 + cipher.Length, 16);
         return Prefix + AuthToken.EncodeUrl(packed, packed.Length);
     }
 
@@ -47,23 +47,23 @@ public class SettingsCrypto {
         byte[] iv = new byte[12];
         byte[] cipher = new byte[cipherLen];
         byte[] tag = new byte[16];
-        NativeMemory.Copy((nint)iv, (nint)packed, 12);
+        Buffer.BlockCopy(packed, 0, iv, 0, 12);
         if (cipherLen > 0) {
-            NativeMemory.Copy((nint)cipher, (nint)packed + (nint)12, cipherLen);
+            Buffer.BlockCopy(packed, 12, cipher, 0, cipherLen);
         }
-        NativeMemory.Copy((nint)tag, (nint)packed + (nint)(12 + cipherLen), 16);
+        Buffer.BlockCopy(packed, 12 + cipherLen, tag, 0, 16);
         byte[] key = AuthToken.Key();
         List<int> ok = new List<int>(); ok.Add(0);
         byte[] plainBytes = AesGcm.Decrypt(key, 32, iv, Aad, Aad.Length, cipher, cipherLen, tag, ok);
         if (ok[0] == 0 || plainBytes == null) {
             if (plainBytes != null && plainBytes.Length > 0) {
-                NativeMemory.Fill((nint)plainBytes, 0, plainBytes.Length);
+                Buffer.Fill(plainBytes, 0, plainBytes.Length, (byte)0);
             }
             return "";
         }
         string result = plainBytes.ToStr(0, cipherLen);
         if (plainBytes.Length > 0) {
-            NativeMemory.Fill((nint)plainBytes, 0, plainBytes.Length);
+            Buffer.Fill(plainBytes, 0, plainBytes.Length, (byte)0);
         }
         return result;
     }

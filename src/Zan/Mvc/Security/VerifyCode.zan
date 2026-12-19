@@ -81,11 +81,11 @@ public class VerifyCode {
                 }
             }
             if (raw.Length > 0) {
-                NativeMemory.Fill((nint)raw, 0, raw.Length);
+                Buffer.Fill(raw, 0, raw.Length, (byte)0);
             }
         }
         string res = outBuf.ToStr(0, n);
-        NativeMemory.Fill((nint)outBuf, 0, n);
+        Buffer.Fill(outBuf, 0, n, (byte)0);
         return res;
     }
 }
