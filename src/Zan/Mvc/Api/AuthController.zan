@@ -54,6 +54,17 @@ public class AuthController : ApiController {
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
         w.WriteProperty("token", token);
+        w.WriteProperty("serverUnix", WebApp.NowSeconds());
+        if (MvcHooks.HasAuthPayloadWriterHooks()) {
+            string loginUid = await AuthToken.Resolve(token);
+            await MvcHooks.RunAuthPayloadWriterHooks(
+                this.DbReady() ? this.Held() : null,
+                this.Ctx(),
+                loginUid,
+                this.Tenant(),
+                "login",
+                w);
+        }
         w.WriteEndObject();
         this.Ok(w.ToString());
     }
@@ -61,7 +72,7 @@ public class AuthController : ApiController {
     [HttpGet]
     [Custom(Authorization = CustomAuthorization.Login)]
     [Description("当前用户")]
-    public void Me() {
+    public async void Me() {
         TenantScope ts = this.Tenant();
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
@@ -69,6 +80,71 @@ public class AuthController : ApiController {
         w.WriteProperty("tenantId", ts.userTenantId);
         w.WriteProperty("activeTenantId", ts.activeTenantId);
         w.WriteProperty("isImpersonating", ts.isImpersonating);
+        w.WriteProperty("serverUnix", WebApp.NowSeconds());
+        if (MvcHooks.HasAuthPayloadWriterHooks()) {
+            await MvcHooks.RunAuthPayloadWriterHooks(
+                this.DbReady() ? this.Held() : null,
+                this.Ctx(),
+                this.uid,
+                ts,
+                "me",
+                w);
+        }
+        w.WriteEndObject();
+        this.Ok(w.ToString());
+    }
+
+    [HttpPost]
+    [Route("/api/auth/entitlements/verify")]
+    [Custom(Authorization = CustomAuthorization.Login)]
+    [Description("实时校验商业权益")]
+    public async void VerifyEntitlement() {
+        if (!MvcHooks.HasAuthEntitlementVerifyHooks()) {
+            this.Fail(501, "1005", "entitlement verification hook not configured");
+            return;
+        }
+        string product = this.InAny("product").Trim();
+        string feature = this.InAny("feature").Trim();
+        string deviceId = this.InAny("deviceId").Trim();
+        JsonWriter w = new JsonWriter();
+        w.WriteStartObject();
+        bool handled = await MvcHooks.RunAuthEntitlementVerifyHooks(
+            this.DbReady() ? this.Held() : null,
+            this.Ctx(),
+            this.uid,
+            this.Tenant(),
+            product,
+            feature,
+            deviceId,
+            w);
+        w.WriteEndObject();
+        if (!handled) {
+            this.Fail(501, "1005", "entitlement verification hook did not handle request");
+            return;
+        }
+        this.Ok(w.ToString());
+    }
+
+    [HttpGet]
+    [Route("/api/auth/entitlements/public-key")]
+    [Custom(Authorization = CustomAuthorization.None)]
+    [Description("获取权益验签公钥")]
+    public async void EntitlementPublicKey() {
+        if (!MvcHooks.HasAuthPublicKeyHooks()) {
+            this.Fail(404, "1006", "entitlement public key not configured");
+            return;
+        }
+        string pem = await MvcHooks.RunAuthPublicKeyHooks(
+            this.DbReady() ? this.Held() : null,
+            this.Ctx());
+        if (pem == null || pem.Length == 0) {
+            this.Fail(404, "1006", "entitlement public key not configured");
+            return;
+        }
+        JsonWriter w = new JsonWriter();
+        w.WriteStartObject();
+        w.WriteProperty("alg", "RS256");
+        w.WriteProperty("publicKeyPem", pem);
         w.WriteEndObject();
         this.Ok(w.ToString());
     }

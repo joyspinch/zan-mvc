@@ -38,6 +38,9 @@ public class MvcHooks {
     private static List<StorageProbeHookFn> storageProbeHooks = new List<StorageProbeHookFn>();
     private static List<AiBillingPreCheckFn> aiBillingPreChecks = new List<AiBillingPreCheckFn>();
     private static List<AiBillingSettleFn> aiBillingSettles = new List<AiBillingSettleFn>();
+    private static List<AuthPayloadWriterHookFn> authPayloadWriters = new List<AuthPayloadWriterHookFn>();
+    private static List<AuthEntitlementVerifyHookFn> authEntitlementVerifiers = new List<AuthEntitlementVerifyHookFn>();
+    private static List<AuthPublicKeyHookFn> authPublicKeyHooks = new List<AuthPublicKeyHookFn>();
 
     public static void OnLoginCheck(LoginGuardFn fn) {
         if (fn != null) { loginGuards.Add(fn); }
@@ -151,6 +154,18 @@ public class MvcHooks {
         if (fn != null) { aiBillingSettles.Add(fn); }
     }
 
+    public static void OnAuthPayloadWriter(AuthPayloadWriterHookFn fn) {
+        if (fn != null) { authPayloadWriters.Add(fn); }
+    }
+
+    public static void OnAuthEntitlementVerify(AuthEntitlementVerifyHookFn fn) {
+        if (fn != null) { authEntitlementVerifiers.Add(fn); }
+    }
+
+    public static void OnAuthPublicKey(AuthPublicKeyHookFn fn) {
+        if (fn != null) { authPublicKeyHooks.Add(fn); }
+    }
+
     public static void Clear() {
         loginGuards.Clear();
         loginEvents.Clear();
@@ -180,6 +195,9 @@ public class MvcHooks {
         storageProbeHooks.Clear();
         aiBillingPreChecks.Clear();
         aiBillingSettles.Clear();
+        authPayloadWriters.Clear();
+        authEntitlementVerifiers.Clear();
+        authPublicKeyHooks.Clear();
     }
 
     public static bool HasLoginGuards() { return loginGuards.Count > 0; }
@@ -210,6 +228,9 @@ public class MvcHooks {
     public static bool HasStorageProbeHooks() { return storageProbeHooks.Count > 0; }
     public static bool HasAiBillingPreChecks() { return aiBillingPreChecks.Count > 0; }
     public static bool HasAiBillingSettles() { return aiBillingSettles.Count > 0; }
+    public static bool HasAuthPayloadWriterHooks() { return authPayloadWriters.Count > 0; }
+    public static bool HasAuthEntitlementVerifyHooks() { return authEntitlementVerifiers.Count > 0; }
+    public static bool HasAuthPublicKeyHooks() { return authPublicKeyHooks.Count > 0; }
 
     public static async string RunLoginGuards(IDbConnection db, SysUser user) {
         for (int i = 0; i < loginGuards.Count; i = i + 1) {
@@ -425,5 +446,29 @@ public class MvcHooks {
         for (int i = 0; i < aiBillingSettles.Count; i = i + 1) {
             await aiBillingSettles[i](db, tenantId, endpoint, modelCode, rawResponseJson, promptChars, completionChars, isPerRequest);
         }
+    }
+
+    public static async void RunAuthPayloadWriterHooks(IDbConnection db, HttpContext ctx, string uid, TenantScope scope, string action, JsonWriter writer) {
+        if (writer == null) { return; }
+        for (int i = 0; i < authPayloadWriters.Count; i = i + 1) {
+            await authPayloadWriters[i](db, ctx, uid, scope, action, writer);
+        }
+    }
+
+    public static async bool RunAuthEntitlementVerifyHooks(IDbConnection db, HttpContext ctx, string uid, TenantScope scope, string product, string feature, string deviceId, JsonWriter writer) {
+        if (writer == null) { return false; }
+        for (int i = 0; i < authEntitlementVerifiers.Count; i = i + 1) {
+            bool handled = await authEntitlementVerifiers[i](db, ctx, uid, scope, product, feature, deviceId, writer);
+            if (handled) { return true; }
+        }
+        return false;
+    }
+
+    public static async string RunAuthPublicKeyHooks(IDbConnection db, HttpContext ctx) {
+        for (int i = 0; i < authPublicKeyHooks.Count; i = i + 1) {
+            string pem = await authPublicKeyHooks[i](db, ctx);
+            if (pem != null && pem.Length > 0) { return pem; }
+        }
+        return "";
     }
 }

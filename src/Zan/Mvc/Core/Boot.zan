@@ -77,6 +77,9 @@ public partial class Boot {
     public static void OnTenantMenu(TenantMenuHookFn fn) { MvcHooks.OnTenantMenu(fn); }
     public static void OnTenantQuota(TenantQuotaHookFn fn) { MvcHooks.OnTenantQuota(fn); }
     public static void OnPermissionsReady(PermissionsReadyHookFn fn) { MvcHooks.OnPermissionsReady(fn); }
+    public static void OnAuthPayloadWriter(AuthPayloadWriterHookFn fn) { MvcHooks.OnAuthPayloadWriter(fn); }
+    public static void OnAuthEntitlementVerify(AuthEntitlementVerifyHookFn fn) { MvcHooks.OnAuthEntitlementVerify(fn); }
+    public static void OnAuthPublicKey(AuthPublicKeyHookFn fn) { MvcHooks.OnAuthPublicKey(fn); }
 
     private static string defaultSiteTitle = "ZanWeb 企业平台";
     private static string defaultSiteSubtitle = "ZanWeb 企业应用管理与协同工作台";

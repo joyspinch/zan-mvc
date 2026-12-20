@@ -21,6 +21,15 @@ public async delegate void AiBillingSettleFn(IDbConnection db, int tenantId, str
 /* 操作审计扩展点：操作日志入库前执行。返回 false 可拦截默认入库（例如改由异步总线投递）。 */
 public async delegate bool AuditHookFn(IDbConnection db, SysOperationLog entry);
 
+/* 认证响应扩展点：在 /api/auth/login（action="login"）与 /api/auth/me（action="me"）输出 JSON 对象结束前注入附加字段（如 collabJwt、entitlementToken、entitlements、displayName 等）。 */
+public async delegate void AuthPayloadWriterHookFn(IDbConnection db, HttpContext ctx, string uid, TenantScope scope, string action, JsonWriter writer);
+
+/* 权益实时校验扩展点：在 POST /api/auth/entitlements/verify 中校验当前登录主体对 product/feature/deviceId 的商业权益并向 writer 写入响应字段；返回 true 表示已处理。 */
+public async delegate bool AuthEntitlementVerifyHookFn(IDbConnection db, HttpContext ctx, string uid, TenantScope scope, string product, string feature, string deviceId, JsonWriter writer);
+
+/* 权益验签公钥扩展点：在 GET /api/auth/entitlements/public-key 中返回用于离线验签的公钥 PEM（如 RS256）。 */
+public async delegate string AuthPublicKeyHookFn(IDbConnection db, HttpContext ctx);
+
 /* 资源数据域解析扩展点：在基础 sys_user_scope 解析完成后执行，可用于按当前租户/公司动态收窄或计算 RowScope。 */
 public async delegate void GrantResolveFn(IDbConnection db, int userId, string key, DataScope dept, RowScope scope);
 
