@@ -18,6 +18,8 @@ class MvcBuild {
         if (depth >= 8) { throw new Exception("Argument file nested too deeply: " + path); }
 
         // Match zanc's @file syntax. ReadAllText strips the UTF-8 BOM.
+        long argSize = File.GetSize64(path);
+        if (argSize < 0L || argSize > 4194304L) { throw new Exception("Argument file too large: " + path); }
         string text = File.ReadAllText(path);
         int i = 0;
         while (i < text.Length) {
@@ -83,6 +85,8 @@ class MvcBuild {
     }
 
     static int GenerateFromFile(string mode, string metaPath, string outPath) {
+        long metaSize = File.GetSize64(metaPath);
+        if (metaSize < 0L || metaSize > 67108864L) { throw new Exception("Metadata file too large: " + metaPath); }
         JsonValue unit = JsonValue.Parse(File.ReadAllText(metaPath));
         string generated = MvcRoutesGenerator.Generate(unit, mode);
         string dir = Path.GetDirectoryName(outPath);
@@ -112,6 +116,8 @@ class MvcBuild {
         try {
             int result = RunCompiler(compiler, metadataArgs);
             if (result != 0) { return result; }
+            long metaSize = File.GetSize64(metadata);
+            if (metaSize < 0L || metaSize > 67108864L) { throw new Exception("Metadata file too large: " + metadata); }
             JsonValue unit = JsonValue.Parse(File.ReadAllText(metadata));
             string content = MvcRoutesGenerator.Generate(unit, mode);
             args.Add("--no-pkg-gen");
