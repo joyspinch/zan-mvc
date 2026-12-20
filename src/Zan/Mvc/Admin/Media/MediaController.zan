@@ -121,6 +121,13 @@ public class MediaController : AdminController {
         if (disk.Length == 0 || !File.Exists(disk) || Directory.Exists(disk) || File.IsReparsePoint(disk)) {
             this.Fail(404, "0404", "文件不存在或已清理"); return;
         }
+        long sz = -1L;
+        try { sz = File.GetSize64(disk); } catch (Exception _ex) {
+            this.Fail(404, "0404", "文件不存在或已清理"); return;
+        }
+        if (sz < 0L || sz > 67108864L) {
+            this.Fail(413, "0004", "文件过大"); return;
+        }
         byte[] bytes = File.ReadAllBytes(disk);
         string mime = MimeOf(m.ext);
         this.Ctx().SetHeader("X-Content-Type-Options", "nosniff");

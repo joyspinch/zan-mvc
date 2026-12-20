@@ -25,17 +25,27 @@ public class Cfg {
     public static bool IsLoaded() { return loaded; }
 
     /* 依次查找约定的配置文件，找到后叠加到内置默认值之上。 */
+    private static const long MaxConfigFileBytes = 16777216L;
+
     public static void Load(string relPath) {
         loaded = true;
         List<string> cands = new List<string>();
-        if (relPath.Length > 0) { cands.Add(relPath); }
+        if (relPath != null && relPath.Length > 0) { cands.Add(relPath); }
         cands.Add("config/app.json");
         cands.Add("app.json");
         cands.Add("../config/app.json");
         JsonDoc root = null;
         for (int i = 0; i < cands.Count; i = i + 1) {
             if (File.Exists(cands[i])) {
-                string txt = File.ReadAllText(cands[i]);
+                string txt = "";
+                try {
+                    long sz = File.GetSize64(cands[i]);
+                    if (sz >= 0L && sz <= MaxConfigFileBytes) {
+                        txt = File.ReadAllText(cands[i]);
+                    }
+                } catch (Exception _ex) {
+                    txt = "";
+                }
                 if (txt.Length > 0) {
                     root = JsonDoc.Parse(txt);
                     Console.WriteLine("[config] loaded " + cands[i]);

@@ -32,6 +32,8 @@ public class Lang {
         LoadLanguage(lang);
     }
 
+    private static const long MaxPackFileBytes = 16777216L;
+
     internal static void LoadLanguage(string lang) {
         if (!Known(lang)) { lang = "zh-CN"; }
         if (lang == loaded) { return; }
@@ -40,13 +42,24 @@ public class Lang {
             /* 语言包随 wwwroot 发布（--publish 整目录携带），路径相对工作目录。 */
             string path = "wwwroot/i18n/" + lang + ".json";
             if (File.Exists(path)) {
-                JsonDoc doc = JsonDoc.Parse(File.ReadAllText(path));
-                if (doc != null) {
-                    int count = doc.Count(doc.root);
-                    for (int i = 0; i < count; i = i + 1) {
-                        int v = doc.ValAt(doc.root, i);
-                        if (v >= 0 && doc.KindAt(v) == 3) {
-                            pack.Set(doc.KeyAt(doc.root, i), doc.StrOfSlot(v));
+                string raw = "";
+                try {
+                    long sz = File.GetSize64(path);
+                    if (sz >= 0L && sz <= MaxPackFileBytes) {
+                        raw = File.ReadAllText(path);
+                    }
+                } catch (Exception _ex) {
+                    raw = "";
+                }
+                if (raw.Length > 0) {
+                    JsonDoc doc = JsonDoc.Parse(raw);
+                    if (doc != null) {
+                        int count = doc.Count(doc.root);
+                        for (int i = 0; i < count; i = i + 1) {
+                            int v = doc.ValAt(doc.root, i);
+                            if (v >= 0 && doc.KindAt(v) == 3) {
+                                pack.Set(doc.KeyAt(doc.root, i), doc.StrOfSlot(v));
+                            }
                         }
                     }
                 }
