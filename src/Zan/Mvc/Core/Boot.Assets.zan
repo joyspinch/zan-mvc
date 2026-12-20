@@ -51,6 +51,8 @@ public partial class Boot {
         }
     }
 
+    private static const long MaxViewFileBytes = 16777216L;
+
     private static void OverlayViews(View target, string d, string prefix) {
         if (target == null || !Directory.Exists(d)) { return; }
         List<string> files = Directory.GetFileNames(d);
@@ -58,9 +60,22 @@ public partial class Boot {
             string fn = files[i];
             if (fn.Length > 5 && fn.Substring(fn.Length - 5, 5) == ".html") {
                 string stem = fn.Substring(0, fn.Length - 5);
-                string body = File.ReadAllText(d + "/" + fn);
-                target.Put(prefix + stem, body);
-                if (stem == "layout" && prefix.Length == 0) { target.Put("layout", body); }
+                string full = d + "/" + fn;
+                string body = "";
+                bool ok = false;
+                try {
+                    long sz = File.GetSize64(full);
+                    if (sz >= 0L && sz <= MaxViewFileBytes) {
+                        body = File.ReadAllText(full);
+                        ok = true;
+                    }
+                } catch (Exception _ex) {
+                    ok = false;
+                }
+                if (ok) {
+                    target.Put(prefix + stem, body);
+                    if (stem == "layout" && prefix.Length == 0) { target.Put("layout", body); }
+                }
             }
         }
         List<string> dirs = Directory.GetDirectories(d);
