@@ -163,6 +163,7 @@ public partial class MonitorController : AdminController {
 
     /* 与屏同窗的 SQL 统计导出；同一条目上限，查询串不能一次拉走整库。 */
     [HttpGet]
+    [Route("/admin/monitor/monitor/sql/sqlexport")]
     [Custom(Perm = PermBit.Export)]
     [Description("导出 SQL 统计")]
     public async void SqlExport() {
