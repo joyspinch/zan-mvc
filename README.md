@@ -1105,7 +1105,7 @@ sitemap joins the aggregation — it does not write a route.
   `<url>` per published post with `<lastmod>` from the row's update date.
 - **`GET /robots.txt`** — `User-agent: *` / `Allow: /` / `Disallow: /admin/` /
   `Disallow: /api/admin/`, explicit allow rules for the AI crawlers (GPTBot,
-  PerplexityBot, ClaudeBot, Google-Extended, Bytespider) and — when the public
+  PerplexityBot, Google-Extended, Bytespider) and — when the public
   address is known — the `Sitemap:` and `llms.txt:` pointers.
 - **`GET /llms.txt`** and **`GET /.well-known/llms.txt`** — the LLM-readable
   site guide: site title and summary, a `## 站点导航` section (home, blog) and
