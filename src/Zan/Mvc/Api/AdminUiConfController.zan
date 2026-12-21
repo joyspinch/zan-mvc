@@ -90,9 +90,7 @@ public class AdminUiConfController : Zan.Mvc.AdminApiController {
         if (MvcHooks.HasShellMetaHooks()) {
             Dictionary<string, string> extra = new Dictionary<string, string>();
             await MvcHooks.RunShellMetaHooks(this.Ctx(), this.DbReady() ? this.Held() : null, extra);
-            List<string> keys = extra.Keys;
-            for (int i = 0; i < keys.Count; i = i + 1) {
-                string k = keys[i];
+            foreach (string k in extra) {
                 if (k == null || k.Length == 0 || k == "protocolVersion" || k == "backend" || k == "capabilities") {
                     continue;
                 }

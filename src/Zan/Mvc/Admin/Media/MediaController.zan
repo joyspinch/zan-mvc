@@ -172,7 +172,7 @@ public class MediaController : AdminController {
                 }
                 quotaReserved = true;
             }
-            byte[] random = RandomNumberGenerator.GetBytes(16);
+            byte[]? random = RandomNumberGenerator.GetBytes(16);
             if (random == null) { throw new IOException("无法分配媒体文件名"); }
             SysMediaFile m = new SysMediaFile();
             m.tenantId = tid;

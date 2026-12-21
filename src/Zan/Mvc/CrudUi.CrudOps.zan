@@ -226,7 +226,7 @@ public class CrudOps {
                 string bUrl = btnUrl.Length > 0 ? btnUrl : "batch";
                 string bType = b.value == "0" ? "warning" : "success";
                 AdminUiProtocol.WriteConfirmAction(w, b.name, "BatchConfirm", bType,
-                    bUrl, b.confirm, true, false, "{\"value\":\"" + GeoSchema.JsonEscape(b.value) + "\"}", "");
+                    bUrl, b.confirm, true, false, Json.Obj("value", b.value), "");
             } else if (b.type == "download") {
                 AdminUiProtocol.WriteDownloadAction(w, b.name, "info", btnUrl);
             } else if (b.type == "custom") {
@@ -314,7 +314,7 @@ public class CrudOps {
                 string bUrl = btnUrl.Length > 0 ? btnUrl : "batch";
                 string bType = b.value == "0" ? "warning" : "success";
                 AdminUiProtocol.WriteConfirmAction(w, b.name, "BatchConfirm", bType,
-                    bUrl, b.confirm, true, false, "{\"value\":\"" + GeoSchema.JsonEscape(b.value) + "\"}", "");
+                    bUrl, b.confirm, true, false, Json.Obj("value", b.value), "");
             }
         }
         if (hasDelete || (!hasAdd && !hasEdit && !hasDelete && lp.Edits().Count > 0)) {

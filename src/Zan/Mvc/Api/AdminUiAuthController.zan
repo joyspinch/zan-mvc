@@ -154,7 +154,7 @@ public class AdminUiAuthController : Zan.Mvc.AdminApiController {
             .Set(a => a.updatedAt, now)
             .Where(a => a.id == uidInt)
             .ExecuteAffrowsAsync();
-        AdminUiProtocol.Ok(this, "{\"mfaEnabled\":false}");
+        AdminUiProtocol.Ok(this, "mfaEnabled", false);
     }
 
     private static bool LooksLikeEmailAddr(string s) {
@@ -221,7 +221,7 @@ public class AdminUiAuthController : Zan.Mvc.AdminApiController {
         bool matched = u != null && u.status == AuthUser.Active && u.userType == 0
             && u.email != null && u.email.Trim().ToLower() == email;
         if (!matched) {
-            AdminUiProtocol.Ok(this, "{\"sent\":true}");
+            AdminUiProtocol.Ok(this, "sent", true);
             return;
         }
 
@@ -245,7 +245,7 @@ public class AdminUiAuthController : Zan.Mvc.AdminApiController {
             AdminUiProtocol.Error(this, 502, "0502", mr.Message());
             return;
         }
-        AdminUiProtocol.Ok(this, "{\"sent\":true}");
+        AdminUiProtocol.Ok(this, "sent", true);
     }
 
     [HttpPost]
@@ -333,7 +333,7 @@ public class AdminUiAuthController : Zan.Mvc.AdminApiController {
         await AdminSession.WriteNote(this.Held(), this.Ctx(), ts, tenantId,
             u.id, u.username, "自助重设密码(API)",
             "#" + Convert.ToString(u.id) + " " + u.username, true, email);
-        AdminUiProtocol.Ok(this, "{\"reset\":true}");
+        AdminUiProtocol.Ok(this, "reset", true);
     }
 
     private async Task HandleLogin() {
@@ -452,9 +452,7 @@ public class AdminUiAuthController : Zan.Mvc.AdminApiController {
             if (handled) {
                 JsonWriter cw = new JsonWriter();
                 cw.WriteStartObject();
-                List<string> keys = custom.Keys;
-                for (int i = 0; i < keys.Count; i = i + 1) {
-                    string k = keys[i];
+                foreach (string k in custom) {
                     if (k == null || k.Length == 0) { continue; }
                     string v = "";
                     custom.TryGetValue(k, out v);

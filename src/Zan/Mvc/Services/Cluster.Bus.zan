@@ -195,16 +195,16 @@ public class ClusterBus {
     public static async void PublishEvictUser(string uid) {
         int id = AuthUser.ToInt(uid);
         if (id > 0) {
-            await Publish("{\"type\":\"evict_user\",\"uid\":\"" + Convert.ToString(id) + "\"}");
+            await Publish(Json.Obj("type", "evict_user", "uid", Convert.ToString(id)));
         }
     }
 
     public static async void PublishEvictAll() {
-        await Publish("{\"type\":\"evict_all\"}");
+        await Publish(Json.Obj("type", "evict_all"));
     }
 
     public static async void PublishRolesChanged() {
-        await Publish("{\"type\":\"roles_changed\"}");
+        await Publish(Json.Obj("type", "roles_changed"));
     }
 
     private static async void Publish(string message) {

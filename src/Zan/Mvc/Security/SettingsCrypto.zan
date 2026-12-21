@@ -21,7 +21,8 @@ public class SettingsCrypto {
         if (IsEncrypted(plain)) { return plain; }
         if (!AuthToken.Ready()) { throw new InvalidOperationException("Settings encryption key is unavailable"); }
         byte[] key = AuthToken.Key();
-        byte[] iv = RandomNumberGenerator.GetBytes(12);
+        byte[]? iv = RandomNumberGenerator.GetBytes(12);
+        if (iv == null) { throw new InvalidOperationException("Settings encryption IV failed"); }
         byte[] tag = new byte[16];
         byte[] cipher = AesGcm.Encrypt(key, 32, iv, Aad, Aad.Length, plain, plain.Length, tag);
         if (cipher == null) { throw new InvalidOperationException("Settings encryption failed"); }

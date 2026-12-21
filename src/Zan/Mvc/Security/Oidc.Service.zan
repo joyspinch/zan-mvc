@@ -163,8 +163,8 @@ public class OidcService {
     }
 
     public static string NewNonce() {
-        byte[] raw = RandomNumberGenerator.GetBytes(16);
-        return Hex.Encode(raw, 16);
+        byte[]? raw = RandomNumberGenerator.GetBytes(16);
+        return raw != null ? Hex.Encode(raw, 16) : "";
     }
 
     private static byte[] DeriveStateKey() {
@@ -435,7 +435,8 @@ public class OidcService {
         }
 
         long now = WebApp.NowSeconds();
-        string randPass = Hex.Encode(RandomNumberGenerator.GetBytes(16), 16);
+        byte[]? randBytes = RandomNumberGenerator.GetBytes(16);
+        string randPass = randBytes != null ? Hex.Encode(randBytes, 16) : OidcService.NewNonce();
         SysUser nu = new SysUser();
         nu.tenantId = tenantId;
         nu.username = finalName;

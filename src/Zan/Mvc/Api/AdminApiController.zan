@@ -27,7 +27,7 @@ public class AdminApiController : Zan.Mvc.AdminApiController {
             outp.Add(new MenuNodeDoc(
                 n.Title(), n.Path(), n.Group(), n.Icon(), n.Active()));
         }
-        this.Ok(Json.Serialize<List<MenuNodeDoc>>(outp));
+        this.OkData(outp);
     }
 
     private static bool ContainsMenuPath(List<MenuNode> nodes, string target) {
@@ -87,9 +87,7 @@ public class AdminApiController : Zan.Mvc.AdminApiController {
                 }
                 Dictionary<string, string> extra = new Dictionary<string, string>();
                 await MvcHooks.RunSummaryHooks(this.Held(), sc, extra);
-                List<string> keys = extra.Keys;
-                for (int i = 0; i < keys.Count; i = i + 1) {
-                    string k = keys[i];
+                foreach (string k in extra) {
                     if (k == null || k.Length == 0 || k == "users" || k == "db"
                         || k == "uptime" || k == "requests" || k == "errors" || k == "avg_us") {
                         continue;

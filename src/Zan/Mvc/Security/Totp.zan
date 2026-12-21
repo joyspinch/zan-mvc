@@ -16,8 +16,8 @@ public class Totp {
     public static const int Digits = 6;
 
     public static string GenerateSecret() {
-        byte[] raw = RandomNumberGenerator.GetBytes(20);
-        return Base32Encode(raw);
+        byte[]? raw = RandomNumberGenerator.GetBytes(20);
+        return raw != null ? Base32Encode(raw) : "";
     }
 
     public static string Base32Encode(byte[] data) {

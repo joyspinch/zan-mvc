@@ -36,7 +36,9 @@ public class AuthUser {
     public static string NewHash(string password) {
         int iter = Cfg.Auth.iter;
         if (iter < 1000) { iter = 300000; }
-        string salt = Hex.Encode(RandomNumberGenerator.GetBytes(16), 16);
+        byte[]? saltBytes = RandomNumberGenerator.GetBytes(16);
+        if (saltBytes == null) { throw new InvalidOperationException("CSPRNG salt failed"); }
+        string salt = Hex.Encode(saltBytes, 16);
         string hex = Pbkdf2.Hex(password, salt, iter);
         return "pbkdf2$" + Convert.ToString(iter) + "$" + salt + "$" + hex;
     }
@@ -185,7 +187,8 @@ public class AuthUser {
         int n = count > 0 ? count : 8;
         List<string> codes = new List<string>();
         for (int i = 0; i < n; i = i + 1) {
-            byte[] raw = RandomNumberGenerator.GetBytes(8);
+            byte[]? raw = RandomNumberGenerator.GetBytes(8);
+            if (raw == null) { throw new InvalidOperationException("CSPRNG recovery code failed"); }
             StringBuilder sb = new StringBuilder();
             for (int j = 0; j < 8; j = j + 1) {
                 int idx = (int)raw[j] & 31;

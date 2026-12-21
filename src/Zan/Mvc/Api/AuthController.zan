@@ -175,6 +175,6 @@ public class AuthController : ApiController {
             }
         }
         this.Ctx().SetCookie(Cfg.Auth.cookieName, "", 0);
-        this.Ok("{\"logout\":true}");
+        this.Ok("logout", true);
     }
 }

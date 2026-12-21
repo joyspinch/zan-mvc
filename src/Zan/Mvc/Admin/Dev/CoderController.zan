@@ -779,7 +779,8 @@ public class CoderController : AdminController {
        先删后链——「覆盖重新生成」是显式确认过的人工动作，可接受窗口期。 */
     public static void WriteSources(List<string> paths, List<string> sources, bool force) {
         if (paths.Count != sources.Count) { throw new Exception("生成文件数不一致"); }
-        string token = Hex.Encode(RandomNumberGenerator.GetBytes(16), 16);
+        byte[]? rndBytes = RandomNumberGenerator.GetBytes(16);
+        string token = rndBytes != null ? Hex.Encode(rndBytes, 16) : "00000000";
         List<string> staged = new List<string>();
         List<string> published = new List<string>();
         try {

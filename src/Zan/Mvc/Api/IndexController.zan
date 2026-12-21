@@ -26,6 +26,6 @@ public class IndexController : ApiController {
     [HttpGet]
     [Description("健康检查")]
     public void Ping() {
-        this.Ok("{\"pong\":1}");
+        this.Ok("pong", 1);
     }
 }

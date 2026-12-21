@@ -204,7 +204,7 @@ public class JobsController : CrudScreenController {
         if (id > 0) {
             AdminUiProtocol.WriteConfirmAction(w, "清空运行历史", "Custom", "danger",
                 this.ActionUrl("clear"), "确认清空该任务的全部运行历史吗？", false, false,
-                "{\"id\":" + Convert.ToString(id) + "}", "");
+                Json.Obj("id", id), "");
         }
         w.WriteEndArray();
 

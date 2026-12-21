@@ -71,7 +71,7 @@ public class VerifyCode {
         int filled = 0;
         int chunk = n < 16 ? 16 : (n * 2);
         while (filled < n) {
-            byte[] raw = RandomNumberGenerator.GetBytes(chunk);
+            byte[]? raw = RandomNumberGenerator.GetBytes(chunk);
             if (raw == null || raw.Length == 0) { return ""; }
             for (int i = 0; i < raw.Length && filled < n; i = i + 1) {
                 int v = raw[i] & 255;

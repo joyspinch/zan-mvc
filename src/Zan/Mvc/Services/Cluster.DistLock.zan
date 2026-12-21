@@ -21,7 +21,7 @@ public class DistLock {
         if (cached.Length > 0) { return cached; }
         lock (holderLock) {
             if (instanceHolder.Length == 0) {
-                byte[] rnd = RandomNumberGenerator.GetBytes(16);
+                byte[]? rnd = RandomNumberGenerator.GetBytes(16);
                 if (rnd == null || rnd.Length < 16) {
                     throw new InvalidOperationException("DistLock: CSPRNG failed to generate 128-bit holder nonce");
                 }

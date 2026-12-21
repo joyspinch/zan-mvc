@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Zan.Json;
 using Zan.Web;
 
@@ -12,8 +13,57 @@ public class AdminUiProtocol {
     public static const string OkCode = "0000";
 
     /* 统一成功信封：{ resp_code:"0000", status:200, msg, url:"", dynamicToken:"", t:0, data } */
+    public static void Ok(Controller c) {
+        OkData<JsonRaw>(c, Json.Raw("{}"));
+    }
+
     public static void Ok(Controller c, string dataJson) {
         OkMsg(c, "ok", dataJson);
+    }
+
+    public static void OkData<T>(Controller c, T data) {
+        OkMsgData<T>(c, "ok", data);
+    }
+
+    public static void OkMsgData<T>(Controller c, string msg, T data) {
+        JsonWriter w = new JsonWriter();
+        w.WriteStartObject();
+        w.WriteProperty("resp_code", OkCode);
+        w.WriteProperty("status", 200);
+        w.WriteProperty("msg", msg != null && msg.Length > 0 ? msg : "ok");
+        w.WriteProperty("url", "");
+        w.WriteProperty("dynamicToken", "");
+        w.WriteProperty("t", 0);
+        w.WritePropertyName("data");
+        w.WriteEntity<T>(data);
+        w.WriteEndObject();
+        c.Json(w.ToString());
+    }
+
+    public static void Ok<T1>(Controller c, string k1, T1 v1) {
+        OkData<JsonRaw>(c, Json.Raw(Json.Obj<T1>(k1, v1)));
+    }
+
+    public static void Ok<T1, T2>(Controller c, string k1, T1 v1, string k2, T2 v2) {
+        OkData<JsonRaw>(c, Json.Raw(Json.Obj<T1, T2>(k1, v1, k2, v2)));
+    }
+
+    public static void Ok<T1, T2, T3>(Controller c, string k1, T1 v1, string k2, T2 v2, string k3, T3 v3) {
+        OkData<JsonRaw>(c, Json.Raw(Json.Obj<T1, T2, T3>(k1, v1, k2, v2, k3, v3)));
+    }
+
+    public static void Ok<T1, T2, T3, T4>(Controller c, string k1, T1 v1, string k2, T2 v2, string k3, T3 v3, string k4, T4 v4) {
+        OkData<JsonRaw>(c, Json.Raw(Json.Obj<T1, T2, T3, T4>(k1, v1, k2, v2, k3, v3, k4, v4)));
+    }
+
+    public static void Ok<T1, T2, T3, T4, T5>(
+        Controller c, string k1, T1 v1, string k2, T2 v2, string k3, T3 v3, string k4, T4 v4, string k5, T5 v5) {
+        OkData<JsonRaw>(c, Json.Raw(Json.Obj<T1, T2, T3, T4, T5>(k1, v1, k2, v2, k3, v3, k4, v4, k5, v5)));
+    }
+
+    public static void Ok<T1, T2, T3, T4, T5, T6>(
+        Controller c, string k1, T1 v1, string k2, T2 v2, string k3, T3 v3, string k4, T4 v4, string k5, T5 v5, string k6, T6 v6) {
+        OkData<JsonRaw>(c, Json.Raw(Json.Obj<T1, T2, T3, T4, T5, T6>(k1, v1, k2, v2, k3, v3, k4, v4, k5, v5, k6, v6)));
     }
 
     public static void OkMsg(Controller c, string msg, string dataJson) {
@@ -150,14 +200,45 @@ public class AdminUiProtocol {
         w.WriteEndObject();
     }
 
-    /* 通用列表分页数据信封：{ total, data: [...] } */
+    /* 通用列表分页数据信封（单遍零中间字符串流式直出）：{ total, data: [...] } */
     public static void WriteListData(Controller c, int total, string rowsArrayJson) {
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
+        w.WriteProperty("resp_code", OkCode);
+        w.WriteProperty("status", 200);
+        w.WriteProperty("msg", "ok");
+        w.WriteProperty("url", "");
+        w.WriteProperty("dynamicToken", "");
+        w.WriteProperty("t", 0);
+        w.Obj("data");
         w.WriteProperty("total", total);
         w.WriteRawProperty("data", rowsArrayJson != null && rowsArrayJson.Length > 0 ? rowsArrayJson : "[]");
+        w.EndObj();
         w.WriteEndObject();
-        Ok(c, w.ToString());
+        c.Json(w.ToString());
+    }
+
+    public static void WriteListData<T>(Controller c, int total, List<T> rows) {
+        JsonWriter w = new JsonWriter();
+        w.WriteStartObject();
+        w.WriteProperty("resp_code", OkCode);
+        w.WriteProperty("status", 200);
+        w.WriteProperty("msg", "ok");
+        w.WriteProperty("url", "");
+        w.WriteProperty("dynamicToken", "");
+        w.WriteProperty("t", 0);
+        w.Obj("data");
+        w.WriteProperty("total", total);
+        w.Arr("data");
+        if (rows != null) {
+            for (int i = 0; i < rows.Count; i = i + 1) {
+                w.WriteEntity<T>(rows[i]);
+            }
+        }
+        w.EndArr();
+        w.EndObj();
+        w.WriteEndObject();
+        c.Json(w.ToString());
     }
 
     /* v1.1 直发批量/行确认动作原语（mode: "confirm"），覆盖批量启停、批量删除、自定义直发操作。 */
@@ -175,6 +256,24 @@ public class AdminUiProtocol {
         if (confirmText != null && confirmText.Length > 0) { w.WriteProperty("confirmText", confirmText); }
         if (argsTemplate != null && argsTemplate.Length > 0) { w.WriteProperty("argsTemplate", argsTemplate); }
         if (payloadJson != null && payloadJson.Length > 0) { w.WriteRawProperty("payload", payloadJson); }
+        w.WriteEndObject();
+    }
+
+    public static void WriteConfirmActionData<T>(JsonWriter w, string name, string action, string btnType,
+                                                 string actionUrl, string confirmText, bool needRow,
+                                                 bool dangerGuard, T payload, string argsTemplate) {
+        w.WriteStartObject();
+        w.WriteProperty("Name", name);
+        w.WriteProperty("Action", action);
+        w.WriteProperty("Type", btnType);
+        w.WriteProperty("mode", "confirm");
+        if (needRow) { w.WriteProperty("needRow", true); }
+        if (dangerGuard) { w.WriteProperty("dangerGuard", true); }
+        if (actionUrl != null && actionUrl.Length > 0) { w.WriteProperty("actionUrl", actionUrl); }
+        if (confirmText != null && confirmText.Length > 0) { w.WriteProperty("confirmText", confirmText); }
+        if (argsTemplate != null && argsTemplate.Length > 0) { w.WriteProperty("argsTemplate", argsTemplate); }
+        w.WritePropertyName("payload");
+        w.WriteEntity<T>(payload);
         w.WriteEndObject();
     }
 

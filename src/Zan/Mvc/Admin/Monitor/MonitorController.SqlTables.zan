@@ -379,6 +379,6 @@ public partial class MonitorController : AdminController {
         AdminUiProtocol.WriteSummaryItem(sum, "高压表", Convert.ToString(pressure));
         sum.WriteEndArray();
 
-        AdminUiProtocol.Ok(this, "{\"total\":" + Convert.ToString(n) + ",\"data\":" + rows.ToString() + ",\"Summary\":" + sum.ToString() + "}");
+        AdminUiProtocol.Ok(this, "total", n, "data", Json.Raw(rows.ToString()), "Summary", Json.Raw(sum.ToString()));
     }
 }

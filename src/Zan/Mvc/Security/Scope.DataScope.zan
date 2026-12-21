@@ -57,9 +57,7 @@ public class DataScope {
 
     public void ApplyTags(Dictionary<string, string> claims) {
         if (claims == null || claims.Count == 0) { return; }
-        List<string> keys = claims.Keys;
-        for (int i = 0; i < keys.Count; i = i + 1) {
-            string k = keys[i];
+        foreach (string k in claims) {
             string v = "";
             claims.TryGetValue(k, out v);
             this.SetTag(k, v);
