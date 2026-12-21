@@ -67,12 +67,14 @@ public class Fmt {
         if (email == null || email.Length == 0) { return email; }
         int at = email.IndexOf("@");
         if (at <= 1) { return email; }
-        string name = email.Substring(0, at);
-        string domain = email.Substring(at, email.Length - at);
-        if (name.Length <= 2) {
-            return name.Substring(0, 1) + "***" + domain;
+        StringBuilder sb = new StringBuilder(email.Length + 3);
+        sb.Append(email, 0, 1);
+        sb.Append("***");
+        if (at > 2) {
+            sb.Append(email, at - 1, 1);
         }
-        return name.Substring(0, 1) + "***" + name.Substring(name.Length - 1, 1) + domain;
+        sb.Append(email, at, email.Length - at);
+        return sb.ToString();
     }
 
     public static string Text(string v, string fallback) {

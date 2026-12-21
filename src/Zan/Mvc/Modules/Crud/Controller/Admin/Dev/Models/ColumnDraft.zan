@@ -179,7 +179,9 @@ public class ColumnDraft {
                     sb.Append(snake.Substring(segStart, i - segStart));
                     segStart = -1;
                 }
-                sb.Append(snake.Substring(i, 1).ToUpper());
+                int cb = snake[i] & 255;
+                if (cb >= 97 && cb <= 122) { sb.Append((char)(cb - 32)); }
+                else { sb.Append(snake, i, 1); }
                 up = false;
             } else if (segStart < 0) {
                 segStart = i;
