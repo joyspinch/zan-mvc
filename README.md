@@ -27,54 +27,33 @@ structure, an external config file, and the ORM and cache wired in by default.
 ## Layout
 
 ```
-zan.pkg                 包清单（版本随包演进）
-src/Zan/Web/            包源码。目录是工程组织（Framework/Modules 两块），
-                        命名空间与目录同构（Zan.Mvc.*），不随目录加深
-  Framework/              框架层：所有模块共享的件；业务模块只依赖它
-    Core/                   基建：Boot 引导 · Cfg 配置 · Db/DbContext · Schema
-    Services/               业务支撑：JobHost 任务宿主 · Cache/CacheContext · Metrics ·
-                            Mailer · ClusterBus/Presence · Settings · Geo（GEO 内容）
-    Security/               横切·安全：Auth · Perm/PermTable · DataScope · Keys ·
-                            LoginThrottle · VerifyCode
-    Ai/                     横切·AI：AI 助手注册与端点策略
-    *.zan                   接入层基座：App/Api/AdminController 三基类 · AppServices ·
-                            Fmt/Lang/Prose/Rows 渲染与格式化件
-  Modules/                业务模块，一个目录一个模块（垂直切片：Controller+Model+Dao）
-    Sys/
-      Controller/           接入层：目录=URL 族（Account/ Admin/ Api/
-                            Health/ Index/），一类一文件
-      Model/  Dao/          数据层：sys_* 实体与 DAO；DAO 统一封装实体业务操作，
-                            与普通查询共用实体访问器，见「DB 访问规范」
-      Services/             模块内非控制器业务件（GEO 内容源、业务种子等），
-                            不进 Controller/，见「Controller/ 纯净与端点纪律」
-    Crud/                   CRUD 模块：声明式 CRUD 引擎、配置驱动管理屏与表单设计器
-      Engine/               引擎件：CrudOps 写网关 · FormPage 声明式表单页与校验 ·
-                            ListPage 声明式列表页与表格配置 · Gen 表设计器与代码生成引擎
-      Controller/Admin/     CrudScreenController.zan（通用屏基座）·
-                            Dev/CoderController.zan（表设计器，/admin/dev/coder）
-      Model/                CrudConf.zan（屏面声明模型）·
-                            SysGenTable.zan / SysGenColumn.zan（设计器表与字段模型）
-      Dao/                  SysGenTableDao.zan / SysGenColumnDao.zan（设计器 DAO）
-views/                  页面模板，按控制器模块分目录（随包资产）
-  layout.html             全站布局；模块自有 layout.html 仅覆盖本模块
-wwwroot/                唯一 Web 可达目录，挂载在 /static（css/js/vendor/i18n）
+zan.pkg                 包清单（namespace_layout = "directory"，按导入精确加载）
+src/Zan/Mvc/            包源码（目录层级 == namespace 层级 == 路由/职责边界）
+  Core/                   基建：Boot 引导 · Cfg 配置 · Db/DbContext/RequestDbConnection ·
+                          Schema · Gen 表设计器代码生成 · AdminShell · EndpointHttpPool
+  Services/               业务支撑：JobHost 任务宿主 · Cache · Metrics · Mailer ·
+                          ClusterBus/Presence · Settings · Geo（GEO 内容）
+  Security/               横切·安全：Auth · Perm/PermTable · DataScope/DataGrant ·
+                          LoginThrottle · OidcService · PasswordPolicy · VerifyCode
+  Ai/                     横切·AI：AI 助手注册与端点策略
+  AdminUi/  Web/          AdminUI JSON 协议封装、渲染与格式化支撑
+  Admin/  Account/  Api/  接入层控制器：目录 == namespace == URL 区段（如 Admin/System/UsersController.zan
+  Front/  Health/  Index/   ↔ Zan.Mvc.Admin.System ↔ /admin/system/users/*），一类一文件
+  Model/  Dao/            数据层：sys_* 强类型实体与包含领域写语义的 DAO
+  *.zan                   根基座：App/Api/Admin/CrudScreenController · AppServices ·
+                          CrudOps · ListPage/FormPage · __AttrRoutes
+tools/                  编译期路由/参数契约生成器（MvcRoutesGenerator · MvcBuild）
+views/                  公开前台与登录认证 SSR 页面模板（管理后台已由 AdminUI SPA 接管）
+wwwroot/                静态资源目录，挂载在 /static
 ```
 
-两条不变式：
+三条不变式：
 
-1. **命名同构（扁平）**：URL ↔ Controller ↔ Model/Dao ↔ 表名一一对齐
-   （`/admin/system/*` ↔ `ZanWeb.Admin.System` ↔ `SysUsers` ↔
-   `sys_user`；`/health` ↔ `Health`）。目录负责工程分层，命名空间负责
-   URL 语义——两者解耦后，挪文件不引起改名，改名不引起挪文件。
-2. **依赖单向**：`Modules/* → Framework/*`；Framework 不引用任何模块，
-   控制器基类、屏幕原语、基础设施全部住在 Framework，新模块照 Sys 的
-   形状即可接入，不产生模块间依赖。
-3. **`Controller/` 的成员资格机械可查**：继承 `AppController` 的类
-   （路由控制器与控制器基座）进 `Controller/`，其余类型（声明、实体、
-   DAO、视图助手）不进——判定看类声明的继承链，不看是否自带路由属性。
-
-视图键由 `View.LoadRec` 按目录路径推导（`views/Admin/System/SysUsersController.Index.html`
-→ `Admin.System.SysUsersController.Index`），与控制器命名空间同构——看到路径即知键名。
+1. **四元单跳同构**：URL ↔ 目录/`namespace`/控制器 ↔ Model/Dao ↔ 物理表一一对齐
+   （`/admin/system/users/*` ↔ `Zan.Mvc.Admin.System.UsersController` ↔ `this.SysUser` (`SysUser`/`SysUserDao`) ↔
+   `sys_user`；`/health` ↔ `HealthController`）。URL 的模块段已承载域语义，控制器不叠 `Sys` 前缀；`sys_` 域前缀只归数据层。
+2. **依赖单向**：接入层控制器 → 领域服务/DAO → `Core`/`Security`/`Zan.Web` 基座；基座不反向引用具体业务屏。
+3. **控制器目录纯净且机械可查**：路由区目录（`Admin/`、`Api/`、`Account/`、`Front/` 等）下只放继承 `Controller`/`AppController` 的控制器类，数据模型进 `Model/`，领域仓储进 `Dao/`，支撑服务进 `Services/`。
 
 ## 代码规范
 
@@ -468,54 +447,35 @@ batch/delete/options）、服务端下发表格配置、列即表单。借鉴落
 疑 zanc 对该形态的 ARC 处理有漏）；应答对象请在动作内就地
 `NewObject`+`Put` 构建（DoEdit/DoFormConf 即此写法）。
 
-## Attribute-driven routes
+## Convention & attribute-driven routes
 
-Controllers declare routing with **attributes** instead of hand-wiring in the
-composition root (the Zan equivalent of the PHP `@title/@auth/@rank` docblocks).
-`zan-mvc` reads declarations and method-body expressions from `zanc` metadata,
-then generates the typed dispatch, request parameter descriptions and
-`MvcRoutes.Register(app)` for the application. Build with
-`zan-mvc zanc app src --auto-stdlib -o build/app.exe`.
-Use `framework` mode and call `MvcRoutes.RegisterFramework(app)` before
-`MvcRoutes.Register(app)` to include the built-in framework routes.
+Controllers project routes directly from their **namespace/directory + controller short name** (`__AttrRoutes.ConventionPath`, stripping `Zan`/`Mvc`/`Web`/`Controller` namespace segments and any trailing `Controller` suffix) and declare endpoint contracts with **attributes** instead of hand-wiring a route table. `zan-mvc` reads declarations and method-body `In*`/`Need*` expressions from `zanc` metadata, then generates typed dispatch trampolines, OpenAPI parameter schemas and `[ModuleInitializer]` auto-registration.
 
 ```zan
-[Route("api/data/[action]")]
+namespace Zan.Mvc.Api;
+
+// Convention path projects /api/data/<action> automatically (omit redundant [Route])
 [Custom(Authorization = CustomAuthorization.None)]
-class DataController : ApiController {
-    [HttpPost]
-    [Description("收集数据")]
-    [Custom(Authorization = CustomAuthorization.Login, Lock = "user")]
+public class DataController : ApiController {
+    [Api("POST", "收集数据", Auth = CustomAuthorization.Login, Lock = "user")]
     public void Gather() {
         this.Ok("{}");
     }   // -> POST /api/data/gather
 }
 ```
 
-Use the current attribute names and named `Custom` properties:
+Prefer the unified `[Api(...)]` single-attribute declaration (split `[Http*]` + `[Custom(...)]` + `[Description]` + `[Tx]` remain supported):
 
 | Attribute | Effect |
 |---|---|
-| `[HttpGet] [HttpPost] [HttpPut] [HttpDelete] [HttpPatch]` | HTTP verb |
-| `[Route("/custom")]` | explicit route or class-level route template |
-| `[Description("...")]` | human-readable title |
-| `[Custom(Authorization = CustomAuthorization.None)]` | anonymous access |
-| `[Custom(Authorization = CustomAuthorization.Login)]` | logged-in principal required |
-| `[Custom(Authorization = CustomAuthorization.Grant, Perm = PermBit.View)]` | RBAC permission check; choose the operation's permission bit |
-| `[Custom(Lock = "user")]` | per-user request lock |
-| `[Custom(ApiMax = 100)]` | per-route rate limit |
-| `[Custom(Upload = true)]` | stream the request body to disk |
-| `[Custom(IsMenu = true)]` | include the route in the permission-filtered menu |
-| `[Tx]` | commit after the action prepares a response, roll back on action failure or a missing response |
+| `[Api("POST", "标题", Perm = ..., Auth = ..., Lock = "user", LockMs = 1000, ApiMax = 100, Menu = true, Tx = true)]` | Single-source declaration of verb, optional path override, title, menu, RBAC permission, auth gate, lock, rate limit and transaction |
+| `[HttpGet] [HttpPost] [HttpPut] [HttpDelete] [HttpPatch]` | Explicit HTTP verb (when using split attributes) |
+| `[Route("/custom")]` | Non-convention override or path-parameter route (omit when identical to convention path) |
+| `[Description("...")]` | Human-readable title |
+| `[Custom(Authorization = ..., Perm = ..., Lock = ..., ApiMax = ..., Upload = ..., IsMenu = ...)]` | Split metadata properties |
+| `[Tx]` / `[ReadOnly]` | Automatic transaction commit/rollback or read-replica lease hint |
 
-An automatic `/index` alias shares the primary route's authorization, upload settings,
-rate limit and request lock. The menu lists the primary route once.
-
-The source examples are `Modules/Sys/Controller/Api/DataController.zan` and the
-admin controllers. Use explicit class-level route templates such as
-`[Route("api/data/[action]")]`; physical source directories alone do not declare
-URLs. The old `[Post]`/`[Auth]`/`[Rank]`/`[Api(...)]` examples and
-`RankResolver` configuration are not the current public route API.
+An automatic `/index` alias shares the primary route's authorization, upload settings, rate limit and request lock. The menu lists the primary route once. Source examples live under `src/Zan/Mvc/Api/DataController.zan` and `src/Zan/Mvc/Admin/System/UsersController.zan` (legacy `[Post]`/`[Auth]`/`[Rank]` and `RankResolver` are retired).
 
 ## Safe request input
 
@@ -814,7 +774,7 @@ live-name 闭包所致，修复后纯 `using` 引用即可），当前消费配�
 
 ```sh
 zanc src/main.zan src/**/*.zan \
-     .zan-packages/Zan.Mvc/src/Zan/Web/**/*.zan \
+     .zan-packages/Zan.Mvc/src/Zan/Mvc/**/*.zan \
      --auto-stdlib -o build/app.exe
 ```
 
