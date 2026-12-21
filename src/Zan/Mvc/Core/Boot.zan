@@ -316,6 +316,7 @@ public partial class Boot {
         }
         WebHost.Use(app);
         app.AuthResolver(AuthToken.Resolve);
+        app.SyncPermissionResolver(AuthUser.TryAllowSync);
         app.ScopedPermissionResolver(AuthUser.AllowInScope);
         app.LoginPath(Cfg.Security.loginPath.Length > 0 ? Cfg.Security.loginPath : Routes.Login);
         /* 全站安全响应头，放在一切可能短路应答的中间件之前，让 403/204

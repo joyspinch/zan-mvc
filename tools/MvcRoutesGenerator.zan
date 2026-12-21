@@ -86,7 +86,7 @@ partial class MvcRoutesGenerator {
         JsonValue attrs = method.Get("attrs");
         for (int i = 0; i < attrs.Count(); i++) {
             string attr = AttrName(attrs.At(i));
-            if (attr == "Route" || attr == "Custom" || attr == "Description" || attr == "Action"
+            if (attr == "Api" || attr == "Route" || attr == "Custom" || attr == "Description" || attr == "Action"
                 || attr == "HttpGet" || attr == "HttpPost" || attr == "HttpPut" || attr == "HttpPatch"
                 || attr == "HttpDelete" || attr == "HttpHead" || attr == "HttpOptions") { return true; }
         }
@@ -199,6 +199,37 @@ partial class MvcRoutesGenerator {
         return ExprSymbol(expr);
     }
 
+    static void StoreAttrKV(Dict<string, string> values, List<string> keys, string key, string value, bool isStr) {
+        if (key == "Authorization" || key == "Custom.Authorization" || key == "Api.Auth" || key == "Api.Authorization") {
+            key = "Authorization";
+            if (value.StartsWith("Zan.Web.CustomAuthorization.")) {
+                value = value.Substring("Zan.Web.CustomAuthorization.".Length);
+            } else if (value.StartsWith("CustomAuthorization.")) {
+                value = value.Substring("CustomAuthorization.".Length);
+            }
+            if (value.Length == 0) { value = "Unknown"; }
+        } else if ((key == "Lock" || key == "Custom.Lock" || key == "Api.Lock") && !isStr) {
+            key = "Custom.Lock";
+            value = "Unknown";
+        } else if (key == "Api.Title") {
+            key = "Description";
+        } else if (key == "Api.Path") {
+            key = "Route";
+        } else if (key == "Api.Menu" || key == "Api.IsMenu") {
+            key = "Custom.IsMenu";
+        } else if (key == "Api.Tx") {
+            key = "Tx";
+        } else if (key == "Api.ReadOnly") {
+            key = "ReadOnly";
+        } else if (key.StartsWith("Api.") && key != "Api.Method") {
+            key = "Custom." + key.Substring(4);
+        }
+        if (!values.ContainsKey(key)) {
+            values.Add(key, value);
+            keys.Add(key);
+        }
+    }
+
     static Dict<string, string> ReadAttrs(JsonValue item, out List<string> keys) {
         Dict<string, string> values = new Dict<string, string>();
         keys = new List<string>();
@@ -216,6 +247,13 @@ partial class MvcRoutesGenerator {
                 }
                 continue;
             }
+            int posTotal = 0;
+            if (name == "Api") {
+                for (int j = 0; j < args.Count(); j++) {
+                    if (Text(args.At(j), "k") != "assign") { posTotal = posTotal + 1; }
+                }
+            }
+            int posIdx = 0;
             for (int j = 0; j < args.Count(); j++) {
                 JsonValue arg = args.At(j);
                 string key = name;
@@ -224,24 +262,19 @@ partial class MvcRoutesGenerator {
                     string argName = Text(arg.Get("l"), "n");
                     if (argName.Length > 0) { key = name + "." + argName; }
                     rhs = arg.Get("r");
+                } else if (name == "Api") {
+                    if (posTotal == 1) {
+                        key = "Api.Title";
+                    } else if (posTotal == 2) {
+                        key = posIdx == 0 ? "Api.Method" : "Api.Title";
+                    } else {
+                        key = posIdx == 0 ? "Api.Method" : (posIdx == 1 ? "Api.Path" : "Api.Title");
+                    }
+                    posIdx = posIdx + 1;
                 }
                 bool isStr;
                 string value = ArgValue(rhs, out isStr);
-                if (key == "Authorization" || key == "Custom.Authorization") {
-                    key = "Authorization";
-                    if (value.StartsWith("Zan.Web.CustomAuthorization.")) {
-                        value = value.Substring("Zan.Web.CustomAuthorization.".Length);
-                    } else if (value.StartsWith("CustomAuthorization.")) {
-                        value = value.Substring("CustomAuthorization.".Length);
-                    }
-                    if (value.Length == 0) { value = "Unknown"; }
-                } else if ((key == "Lock" || key == "Custom.Lock") && !isStr) {
-                    value = "Unknown";
-                }
-                if (!values.ContainsKey(key)) {
-                    values.Add(key, value);
-                    keys.Add(key);
-                }
+                StoreAttrKV(values, keys, key, value, isStr);
             }
         }
         return values;
@@ -280,6 +313,8 @@ partial class MvcRoutesGenerator {
     }
 
     static string ExtractVerb(Dict<string, string> attrs) {
+        string apiVerb = AttrVal(attrs, "Api.Method").Trim().ToUpper();
+        if (apiVerb.Length > 0) { return apiVerb; }
         if (AttrVal(attrs, "HttpPost") == "true") { return "POST"; }
         if (AttrVal(attrs, "HttpPut") == "true") { return "PUT"; }
         if (AttrVal(attrs, "HttpPatch") == "true") { return "PATCH"; }
@@ -290,7 +325,8 @@ partial class MvcRoutesGenerator {
     }
 
     static bool IsCoreRouteAttr(string name) {
-        return name == "Route" || name == "RouteR" || name == "Description"
+        return name == "Api" || name == "Api.Method"
+            || name == "Route" || name == "RouteR" || name == "Description"
             || name == "Authorization" || name == "Perm" || name == "IsMenu"
             || name == "Upload" || name == "ReadOnly" || name == "NonAction"
             || name == "Action" || name == "HttpGet" || name == "HttpPost"

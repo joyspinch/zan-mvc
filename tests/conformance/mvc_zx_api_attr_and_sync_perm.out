@@ -1,0 +1,8 @@
+perm_open=true
+try_sync=1:1|1:0
+menu=1:订单工作台|mdi:cart|/admin/orders|deny=0
+ping=200:pong
+idx_101=200:{"code":"0000","msg":"ok","data":{"screen":"orders"}}
+save_102=403
+save_empty=400:msg_ok
+save_ok=200|contend=429:tpl_ok

@@ -74,7 +74,10 @@ public class __AttrRoutes {
                     if (directLifecycle) {
                         controller.After();
                     } else if (!controller.TryAfterSync()) {
-                        controller.OnAfter();
+                        try { controller.OnAfter(); }
+                        finally { controller.ReleaseHeldLocks(); }
+                    } else {
+                        controller.ReleaseHeldLocks();
                     }
                 } catch (Exception cleanupFailure) {
                     if (trace != null) { trace.Fail(afterStage, "exception"); }
@@ -151,8 +154,12 @@ public class __AttrRoutes {
         } finally {
             int afterStage = trace != null ? trace.Begin("controller_after") : -1;
             try {
-                if (!syncLifecycle || !controller.TryAfterSync()) {
-                    await controller.OnAfterAsync();
+                try {
+                    if (!syncLifecycle || !controller.TryAfterSync()) {
+                        await controller.OnAfterAsync();
+                    }
+                } finally {
+                    controller.ReleaseHeldLocks();
                 }
             } catch (Exception cleanupFailure) {
                 if (trace != null) { trace.Fail(afterStage, "exception"); }
@@ -228,8 +235,12 @@ public class __AttrRoutes {
         } finally {
             int afterStage = trace != null ? trace.Begin("controller_after") : -1;
             try {
-                if (!syncLifecycle || !controller.TryAfterSync()) {
-                    await controller.OnAfterAsync();
+                try {
+                    if (!syncLifecycle || !controller.TryAfterSync()) {
+                        await controller.OnAfterAsync();
+                    }
+                } finally {
+                    controller.ReleaseHeldLocks();
                 }
             } catch (Exception cleanupFailure) {
                 if (trace != null) { trace.Fail(afterStage, "exception"); }
@@ -343,11 +354,9 @@ public class __AttrRoutes {
         }
         if (path.Length == 0) { path = "/"; }
         if (prefixAliases != null) {
-            List<string> keys = prefixAliases.Keys;
             string bestFrom = "";
             string bestTo = "";
-            for (int i = 0; i < keys.Count; i = i + 1) {
-                string from = keys[i];
+            foreach (string from in prefixAliases) {
                 if (from.Length > bestFrom.Length && (path == from || path.StartsWith(from + "/"))) {
                     bestFrom = from;
                     prefixAliases.TryGetValue(from, out bestTo);

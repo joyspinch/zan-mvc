@@ -1,0 +1,128 @@
+using System;
+using Zan.Data;
+using Zan.Data.Orm;
+using Zan.Net.Http;
+using Zan.Web;
+using Zan.Mvc;
+using Zan.Mvc.Core;
+using Zan.Mvc.Model;
+using Zan.Mvc.Security;
+
+[Route("admin/orders/[action]")]
+[Api("订单管理", Auth = CustomAuthorization.Grant)]
+class ZxOrdersController : AppController {
+    [Api("GET", "/admin/orders", "订单工作台", Menu = true, Icon = "mdi:cart", Perm = PermBit.View, ReadOnly = true)]
+    public void Index() {
+        this.Ok("{\"screen\":\"orders\"}");
+    }
+
+    [Api("POST", "保存订单", Perm = PermBit.Update, Lock = "user", LockMs = 2000, ApiMax = 50)]
+    public void Save() {
+        string sn = this.In("sn");
+        this.CheckEmpty(sn, "订单号不能为空");
+        this.LockKey("sn:" + sn, 1500, "订单锁定中，剩余 {#s} 秒");
+        this.Ok("{\"sn\":\"" + sn + "\"}");
+        this.UnlockKey(180);
+    }
+
+    [Api("公开探针", Auth = CustomAuthorization.None)]
+    public void Ping() {
+        this.Text("pong");
+    }
+}
+
+class Program {
+    static async int Run() {
+        WebApp app = new WebApp("127.0.0.1", 0);
+        WebHost.Use(app);
+        app.UseSessions();
+        app.SyncPermissionResolver(AuthUser.TryAllowSync);
+        app.ScopedPermissionResolver(AuthUser.AllowInScope);
+        MvcRoutes.Register(app);
+
+        bool opened = PermTable.Open();
+        Console.WriteLine("perm_open=" + (opened ? "true" : "false"));
+        Perm.Index(app);
+
+        List<SysRole> roles = new List<SysRole>();
+        SysRole r1 = new SysRole();
+        r1.id = 3;
+        r1.status = 1;
+        r1.dataScope = 1;
+        r1.scopeDepts = "";
+        roles.Add(r1);
+
+        List<SysRoleGrant> grants = new List<SysRoleGrant>();
+        SysRoleGrant g1 = new SysRoleGrant();
+        g1.id = 1;
+        g1.roleId = 3;
+        g1.action = "ZxOrdersController";
+        g1.mask = (int)(PermBit.View | PermBit.Update);
+        grants.Add(g1);
+
+        await PermTable.LoadRoles(roles, grants);
+        PermTable.SetUser("101", false, ",3,");
+        PermTable.SetUser("102", false, ",9,");
+
+        // Verify TryAllowSync hits Worker-local PermTable mask cache with zero DB lease
+        bool allow101View = false;
+        bool syncHit1 = AuthUser.TryAllowSync("101", "ZxOrdersController.Index", out allow101View);
+        bool allow102Save = true;
+        bool syncHit2 = AuthUser.TryAllowSync("102", "ZxOrdersController.Save", out allow102Save);
+        Console.WriteLine("try_sync=" + (syncHit1 ? "1" : "0") + ":" + (allow101View ? "1" : "0")
+            + "|" + (syncHit2 ? "1" : "0") + ":" + (allow102Save ? "1" : "0"));
+
+        // Verify MenuBuilder reads [Api(..., Menu = true, Icon = "mdi:cart")]
+        List<MenuNode> menu101 = await MenuBuilder.ForUser(app, "101", "/admin/orders");
+        List<MenuNode> menu102 = await MenuBuilder.ForUser(app, "102", "/admin/orders");
+        Console.WriteLine("menu=" + Convert.ToString(menu101.Count) + ":"
+            + (menu101.Count > 0 ? (menu101[0].Title() + "|" + menu101[0].Icon() + "|" + menu101[0].Path()) : "")
+            + "|deny=" + Convert.ToString(menu102.Count));
+
+        // Public [Api(..., Auth = CustomAuthorization.None)] route
+        HttpResponse rPing = await app.DispatchRequest(HttpRequest.Parse("GET /admin/orders/ping HTTP/1.1\r\nHost: t\r\n\r\n"));
+        Console.WriteLine("ping=" + Convert.ToString(rPing.statusCode) + ":" + rPing.body);
+        rPing.Dispose();
+
+        string tok101 = app.Sessions().Issue("101", 0, 3600);
+        string tok102 = app.Sessions().Issue("102", 0, 3600);
+
+        // Authorized Index
+        HttpResponse rIdx = await app.DispatchRequest(HttpRequest.Parse(
+            "GET /admin/orders HTTP/1.1\r\nHost: t\r\nAuthorization: Bearer " + tok101 + "\r\n\r\n"));
+        Console.WriteLine("idx_101=" + Convert.ToString(rIdx.statusCode) + ":" + rIdx.body);
+        rIdx.Dispose();
+
+        // Unauthorized 403 for user 102 via synchronous gate
+        HttpResponse rDeny = await app.DispatchRequest(HttpRequest.Parse(
+            "POST /admin/orders/save?sn=A100 HTTP/1.1\r\nHost: t\r\nAuthorization: Bearer " + tok102 + "\r\n\r\n"));
+        Console.WriteLine("save_102=" + Convert.ToString(rDeny.statusCode));
+        rDeny.Dispose();
+
+        // CheckEmpty short-circuit (whitespace sn) -> 400
+        HttpResponse rEmpty = await app.DispatchRequest(HttpRequest.Parse(
+            "POST /admin/orders/save?sn=%20%20 HTTP/1.1\r\nHost: t\r\nAuthorization: Bearer " + tok101 + "\r\n\r\n"));
+        Console.WriteLine("save_empty=" + Convert.ToString(rEmpty.statusCode)
+            + ":" + (rEmpty.body.IndexOf("订单号不能为空") >= 0 ? "msg_ok" : "msg_bad"));
+        rEmpty.Dispose();
+
+        // Save with LockKey + UnlockKey(180ms) succeeds once, then immediately contends with 429 + formatted {#s}
+        HttpResponse rSave1 = await app.DispatchRequest(HttpRequest.Parse(
+            "POST /admin/orders/save?sn=ORD9 HTTP/1.1\r\nHost: t\r\nAuthorization: Bearer " + tok101 + "\r\n\r\n"));
+        HttpResponse rSave2 = await app.DispatchRequest(HttpRequest.Parse(
+            "POST /admin/orders/save?sn=ORD9 HTTP/1.1\r\nHost: t\r\nAuthorization: Bearer " + tok101 + "\r\n\r\n"));
+        Console.WriteLine("save_ok=" + Convert.ToString(rSave1.statusCode)
+            + "|contend=" + Convert.ToString(rSave2.statusCode)
+            + ":" + (rSave2.body.IndexOf("订单锁定中，剩余 1 秒") >= 0 ? "tpl_ok" : rSave2.body));
+        rSave1.Dispose();
+        rSave2.Dispose();
+
+        WebHost.Use(null);
+        app.Dispose();
+        return 0;
+    }
+
+    static void Main() {
+        int _r = await Program.Run();
+    }
+}

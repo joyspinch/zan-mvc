@@ -29,6 +29,12 @@
     "out": "tests/conformance/mvc_session_revocation.out",
     "src": "tests/conformance/mvc_session_revocation.zan"
   },
+  "mvc_zx_api_attr_and_sync_perm": {
+    "arc": true,
+    "mvc": "app",
+    "out": "tests/conformance/mvc_zx_api_attr_and_sync_perm.out",
+    "src": "tests/conformance/mvc_zx_api_attr_and_sync_perm.zan"
+  },
   "policy_external_target": {
     "out": "tests/server_mvc/external_policy.out",
     "src": "tests/server_mvc/external_policy.zan"

@@ -374,14 +374,17 @@ public class Ai {
         w.WriteEndObject();
 
         string raw = "";
-        using (HttpClient http = Ai.CreateHttpClient(ep)) {
-            http.SetCallPolicy(CallPolicy(ep, false));
+        string poolKey = Ai.PoolKeyOf(ep);
+        HttpClient http = Ai.RentHttpClient(ep, poolKey);
+        bool httpOk = false;
+        try {
             http.SetHeader("Content-Type", "application/json");
             http.SetHeader("Accept", "application/json");
             if (key.Length > 0) { http.SetHeader("Authorization", "Bearer " + key); }
 
             try {
                 using (HttpResponse resp = await http.SendAsync("POST", ep.Path() + "/images/generations", w.ToString())) {
+                    httpOk = resp != null && resp.statusCode > 0;
                     raw = resp.body;
                     if (resp.statusCode >= 500) {
                         return AiImageReply.Bad("生图服务返回 " + Convert.ToString(resp.statusCode));
@@ -390,6 +393,8 @@ public class Ai {
             } catch (Exception e) {
                 return AiImageReply.Bad("请求生图服务失败：" + e.Message);
             }
+        } finally {
+            EndpointHttpPool.ReturnCurrent(poolKey, http, httpOk);
         }
         if (raw == null || raw.Length == 0) { return AiImageReply.Bad("生图服务没有返回内容"); }
 
@@ -456,14 +461,17 @@ public class Ai {
         w.WriteEndObject();
 
         string raw = "";
-        using (HttpClient http = Ai.CreateHttpClient(ep)) {
-            http.SetCallPolicy(CallPolicy(ep, false));
+        string poolKey = Ai.PoolKeyOf(ep);
+        HttpClient http = Ai.RentHttpClient(ep, poolKey);
+        bool httpOk = false;
+        try {
             http.SetHeader("Content-Type", "application/json");
             http.SetHeader("Accept", "application/json");
             if (key.Length > 0) { http.SetHeader("Authorization", "Bearer " + key); }
 
             try {
                 using (HttpResponse resp = await http.SendAsync("POST", ep.Path() + "/embeddings", w.ToString())) {
+                    httpOk = resp != null && resp.statusCode > 0;
                     if (resp.statusCode < 200 || resp.statusCode >= 300) {
                         return AiEmbedReply.Bad("向量服务返回 " + Convert.ToString(resp.statusCode));
                     }
@@ -472,6 +480,8 @@ public class Ai {
             } catch (Exception e) {
                 return AiEmbedReply.Bad("请求向量服务失败：" + e.Message);
             }
+        } finally {
+            EndpointHttpPool.ReturnCurrent(poolKey, http, httpOk);
         }
         if (raw == null || raw.Length == 0) { return AiEmbedReply.Bad("向量服务没有返回内容"); }
 
@@ -604,8 +614,10 @@ public class Ai {
         w.WriteEndObject();
 
         string raw = "";
-        using (HttpClient http = Ai.CreateHttpClient(ep)) {
-            http.SetCallPolicy(CallPolicy(ep, false));
+        string poolKey = Ai.PoolKeyOf(ep);
+        HttpClient http = Ai.RentHttpClient(ep, poolKey);
+        bool httpOk = false;
+        try {
             http.SetHeader("Content-Type", "application/json");
             http.SetHeader("Accept", "application/json");
             if (key.Length > 0) { http.SetHeader("Authorization", "Bearer " + key); }
@@ -613,6 +625,7 @@ public class Ai {
             try {
                 using (HttpResponse resp = await http.SendAsync("POST",
                 ep.Path() + "/chat/completions", w.ToString())) {
+                    httpOk = resp != null && resp.statusCode > 0;
                     raw = resp.body;
                     if (resp.statusCode >= 500) {
                         return AiReply.Bad("AI 服务返回 "
@@ -622,6 +635,8 @@ public class Ai {
             } catch (Exception e) {
                 return AiReply.Bad("请求 AI 服务失败：" + e.Message);
             }
+        } finally {
+            EndpointHttpPool.ReturnCurrent(poolKey, http, httpOk);
         }
         if (raw == null || raw.Length == 0) { return AiReply.Bad("AI 服务没有返回内容"); }
 
@@ -836,23 +851,36 @@ public class Ai {
         return ep.Tls() ? HttpClient.CreateHttps(ep.Host(), ep.Port()) : new HttpClient(ep.Host(), ep.Port());
     }
 
+    private static string PoolKeyOf(AiEndpoint ep) {
+        return EndpointHttpPool.KeyOf(ep.Tls(), ep.Host(), ep.Port(), ep.Local() ? "ai_local" : "ai_sync");
+    }
+
+    private static HttpClient RentHttpClient(AiEndpoint ep, string poolKey) {
+        return EndpointHttpPool.RentCurrent(poolKey, ep.Host(), ep.Port(), ep.Tls(), CallPolicy(ep, false));
+    }
+
     /* 读取服务商 /models 端点返回的模型列表。 */
     public static async List<string> Models(string baseUrl, string key) {
         List<string> ids = new List<string>();
         AiEndpoint ep = AiEndpoint.Parse(baseUrl);
         if (ep == null) { return ids; }
         string raw = "";
-        using (HttpClient http = Ai.CreateHttpClient(ep)) {
-            http.SetCallPolicy(CallPolicy(ep, false));
+        string poolKey = Ai.PoolKeyOf(ep);
+        HttpClient http = Ai.RentHttpClient(ep, poolKey);
+        bool httpOk = false;
+        try {
             http.SetHeader("Accept", "application/json");
             if (key.Length > 0) { http.SetHeader("Authorization", "Bearer " + key); }
             try {
                 using (HttpResponse resp = await http.SendAsync("GET", ep.Path() + "/models", "")) {
+                    httpOk = resp != null && resp.statusCode > 0;
                     raw = resp.body;
                 }
             } catch (Exception e) {
                 return ids;
             }
+        } finally {
+            EndpointHttpPool.ReturnCurrent(poolKey, http, httpOk);
         }
         if (raw == null || raw.Length == 0) { return ids; }
         JsonDoc root = null;

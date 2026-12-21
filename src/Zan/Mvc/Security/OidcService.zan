@@ -108,10 +108,11 @@ public class OidcService {
                     return "OIDC Issuer 地址不合法或违反外呼安全策略";
                 }
                 string path = OidcService.PathWithQuery(dt);
-                using (HttpClient http = new HttpClient(dt.Host(), dt.Port())) {
-                    if (dt.IsTls()) { http.UseTls(); }
+                string poolKey = EndpointHttpPool.KeyOf(dt.IsTls(), dt.Host(), dt.Port(), "oidc");
+                HttpClient http = EndpointHttpPool.RentCurrent(poolKey, dt.Host(), dt.Port(), dt.IsTls(), OidcService.BuildPolicy(dt));
+                bool httpOk = false;
+                try {
                     http.SetTimeout(10000);
-                    http.SetCallPolicy(OidcService.BuildPolicy(dt));
                     HttpResponse resp = null;
                     try {
                         resp = await http.SendAsync("GET", path, "");
@@ -122,6 +123,7 @@ public class OidcService {
                     if (resp == null || resp.statusCode == 0) {
                         return "OIDC Discovery 端点无响应";
                     }
+                    httpOk = true;
                     using (resp) {
                         if (resp.statusCode < 200 || resp.statusCode >= 300) {
                             return "OIDC Discovery HTTP " + Convert.ToString(resp.statusCode);
@@ -132,6 +134,8 @@ public class OidcService {
                             return "OIDC Discovery 返回非有效 JSON";
                         }
                     }
+                } finally {
+                    EndpointHttpPool.ReturnCurrent(poolKey, http, httpOk);
                 }
                 if (meta == null || !meta.IsObject()) {
                     return "OIDC Discovery 响应必须是 JSON 对象";
@@ -249,10 +253,11 @@ public class OidcService {
         form["redirect_uri"] = callbackUrl;
 
         string path = OidcService.PathWithQuery(target);
-        using (HttpClient http = new HttpClient(target.Host(), target.Port())) {
-            if (target.IsTls()) { http.UseTls(); }
+        string poolKey = EndpointHttpPool.KeyOf(target.IsTls(), target.Host(), target.Port(), "oidc");
+        HttpClient http = EndpointHttpPool.RentCurrent(poolKey, target.Host(), target.Port(), target.IsTls(), OidcService.BuildPolicy(target));
+        bool httpOk = false;
+        try {
             http.SetTimeout(12000);
-            http.SetCallPolicy(OidcService.BuildPolicy(target));
             http.SetHeader("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8");
             http.SetHeader("Accept", "application/json");
             HttpResponse resp = null;
@@ -264,6 +269,7 @@ public class OidcService {
             if (resp == null || resp.statusCode == 0) {
                 return "OIDC Token 端点无响应";
             }
+            httpOk = true;
             using (resp) {
                 string raw = resp.body != null ? resp.body : "";
                 JsonValue root = null;
@@ -290,6 +296,8 @@ public class OidcService {
                 }
                 return "";
             }
+        } finally {
+            EndpointHttpPool.ReturnCurrent(poolKey, http, httpOk);
         }
     }
 
@@ -300,10 +308,11 @@ public class OidcService {
             return "OIDC UserInfo 端点不合法或违反外呼安全策略";
         }
         string path = OidcService.PathWithQuery(target);
-        using (HttpClient http = new HttpClient(target.Host(), target.Port())) {
-            if (target.IsTls()) { http.UseTls(); }
+        string poolKey = EndpointHttpPool.KeyOf(target.IsTls(), target.Host(), target.Port(), "oidc");
+        HttpClient http = EndpointHttpPool.RentCurrent(poolKey, target.Host(), target.Port(), target.IsTls(), OidcService.BuildPolicy(target));
+        bool httpOk = false;
+        try {
             http.SetTimeout(12000);
-            http.SetCallPolicy(OidcService.BuildPolicy(target));
             http.SetHeader("Authorization", "Bearer " + accessToken);
             http.SetHeader("Accept", "application/json");
             HttpResponse resp = null;
@@ -315,6 +324,7 @@ public class OidcService {
             if (resp == null || resp.statusCode == 0) {
                 return "OIDC UserInfo 端点无响应";
             }
+            httpOk = true;
             using (resp) {
                 string raw = resp.body != null ? resp.body : "";
                 if (resp.statusCode < 200 || resp.statusCode >= 300) {
@@ -355,6 +365,8 @@ public class OidcService {
                 ident = outId;
                 return "";
             }
+        } finally {
+            EndpointHttpPool.ReturnCurrent(poolKey, http, httpOk);
         }
     }
 
@@ -487,13 +499,15 @@ public class OidcService {
     private static string FormEncode(Dictionary<string, string> fields) {
         if (fields == null || fields.Count == 0) { return ""; }
         StringBuilder sb = new StringBuilder();
-        List<string> keys = fields.Keys;
-        for (int i = 0; i < keys.Count; i = i + 1) {
-            if (i > 0) { sb.Append("&"); }
-            string k = keys[i];
+        bool first = true;
+        foreach (string k in fields) {
+            if (!first) { sb.Append("&"); }
+            first = false;
+            string v = "";
+            fields.TryGetValue(k, out v);
             sb.Append(Encoding.UrlEncode(k));
             sb.Append("=");
-            sb.Append(Encoding.UrlEncode(fields[k] != null ? fields[k] : ""));
+            sb.Append(Encoding.UrlEncode(v != null ? v : ""));
         }
         return sb.ToString();
     }

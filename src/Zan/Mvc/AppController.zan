@@ -416,10 +416,25 @@ public abstract class AppController : Controller {
                 if (failure == null) { failure = new Exception("non-Exception throw"); }
             }
         }
+        try { this.ReleaseHeldLocks(); }
+        catch (Exception lockError) {
+            if (failure == null) { failure = lockError; }
+        } catch {
+            if (failure == null) { failure = new Exception("non-Exception throw"); }
+        }
         if (failure != null) {
             if (!this.commitFailed) { throw failure; }
             MvcFailure.Report(this.BoundTrace(), "mvc.cleanup", failure);
         }
+    }
+
+    /* 直接输出 ORM 三段式分页结果 JSON（零中间字典转换）。 */
+    public void OkPage<T>(PageResult<T> page) {
+        if (page == null) {
+            this.Ok("{\"Total\":0,\"Page\":1,\"PageSize\":0,\"Items\":[]}");
+            return;
+        }
+        this.Ok(page.ToJson());
     }
 
     /* 无未提交事务时同步释放租约与清理，消除 OnAfterAsync 协程帧开销。 */
@@ -658,9 +673,7 @@ public abstract class AppController : Controller {
         if (tok.Length == 0) { return ""; }
         this.tokenClaims = new Dictionary<string, string>();
         if (claims != null) {
-            List<string> keys = claims.Keys;
-            for (int i = 0; i < keys.Count; i = i + 1) {
-                string k = keys[i];
+            foreach (string k in claims) {
                 string v = "";
                 claims.TryGetValue(k, out v);
                 this.tokenClaims[k] = v;

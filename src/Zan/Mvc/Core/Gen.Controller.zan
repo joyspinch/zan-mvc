@@ -114,7 +114,7 @@ public partial class Gen {
             b.Append("    public async void Delete() {\n");
             b.Append("        int id = this.InAnyInt(\"id\", 0);\n");
             b.Append("        int n = await this." + t.entityName
-                + ".Delete().Where(a => a.id == id).ExecuteAffrowsAsync();\n");
+                + ".DeleteByIdAsync(id);\n");
             b.Append("        await this.Note(\"删除" + Literal(t.title)
                 + "\", Convert.ToString(id), n > 0, \"\");\n");
             b.Append("        this.Saved(\"已删除\");\n    }\n");
@@ -412,13 +412,12 @@ public partial class Gen {
         b.Append("        ListQuery q = this.PagedAny(\"" + orderCol + "\", "
             + Convert.ToString(PageSizeOf(t)) + ");\n");
         string listWhereLines = FilterEmit(b, cols, designed, tabCol);
-        b.Append("        int total = await this." + t.entityName + "\n");
-        b.Append(listWhereLines);
-        b.Append("            .CountAsync();\n");
-        b.Append("        List<" + mdl + "> rows = await this." + t.entityName + "\n");
+        b.Append("        PageResult<" + mdl + "> page = await this." + t.entityName + "\n");
         b.Append(listWhereLines);
         b.Append("            ." + orderCall + "\n");
-        b.Append("            .Skip(q.Skip()).Take(q.Limit()).ToListAsync();\n");
+        b.Append("            .ToPageAutoAsync(q.Page(), q.Limit());\n");
+        b.Append("        int total = page.Total;\n");
+        b.Append("        List<" + mdl + "> rows = page.Items;\n");
         b.Append("        List<StrMap> items = new List<StrMap>();\n");
         b.Append("        Rows.Project(rows, items);\n");
         for (int i = 0; i < cols.Count; i = i + 1) {
@@ -446,12 +445,7 @@ public partial class Gen {
         b.Append("        JsonWriter arr = new JsonWriter();\n");
         b.Append("        arr.WriteStartArray();\n");
         b.Append("        for (int i = 0; i < items.Count; i = i + 1) {\n");
-        b.Append("            arr.WriteStartObject();\n");
-        b.Append("            List<string> ks = items[i].Keys();\n");
-        b.Append("            for (int k = 0; k < ks.Count; k = k + 1) {\n");
-        b.Append("                arr.WriteProperty(ks[k], items[i].Get(ks[k]));\n");
-        b.Append("            }\n");
-        b.Append("            arr.WriteEndObject();\n");
+        b.Append("            items[i].WriteJsonObject(arr);\n");
         b.Append("        }\n");
         b.Append("        arr.WriteEndArray();\n");
         b.Append("        AdminUiProtocol.WriteListData(this, total, arr.ToString());\n");
@@ -672,7 +666,7 @@ public partial class Gen {
                 if (c.name == "id" || c.inEdit != 1) { continue; }
                 b.Append("                .Set(a => a." + c.name + ", e." + c.name + ")\n");
             }
-            b.Append("                .Where(a => a.id == id).ExecuteAffrowsAsync();\n");
+            b.Append("                .WherePk(id).ExecuteAffrowsAsync();\n");
         } else {
             b.Append("            int n = 0;\n");
         }

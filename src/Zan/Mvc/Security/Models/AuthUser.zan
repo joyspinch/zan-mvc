@@ -189,7 +189,7 @@ public class AuthUser {
             StringBuilder sb = new StringBuilder();
             for (int j = 0; j < 8; j = j + 1) {
                 int idx = (int)raw[j] & 31;
-                sb.Append(RecoveryAlphabet.Substring(idx, 1));
+                sb.Append((char)(RecoveryAlphabet[idx] & 255));
             }
             codes.Add(sb.ToString());
         }
@@ -249,7 +249,8 @@ public class AuthUser {
             int aff = await db.Update<SysUser>()
                 .Set(a => a.mfaRecoveryHashes, nextCsv)
                 .Set(a => a.updatedAt, WebApp.NowSeconds())
-                .Where(a => a.id == uid && a.mfaRecoveryHashes == oldCsv)
+                .WherePk(uid)
+                .WhereEq(a => a.mfaRecoveryHashes, oldCsv)
                 .ExecuteAffrowsAsync();
             if (aff == 1) {
                 row.mfaRecoveryHashes = nextCsv;
@@ -322,6 +323,23 @@ public class AuthUser {
         }
     }
 
+    /* 同步共享内存零协程鉴权快路径：共享内存已缓存当前账号角色时直接 O(1) 位掩码终判，
+       WebApp 全程走 TryDispatchSync 零协程帧分配；缓存未命中或版本并发变更时返回 false 回退异步回填。 */
+    public static bool TryAllowSync(string uid, string action, out bool allowed) {
+        allowed = false;
+        if (action == null || action.Length == 0) { return true; }
+        int id = ToInt(uid);
+        long version = PermTable.UserVersion(uid);
+        if (id <= 0 || version == 0) { return true; }
+        string normUid = Convert.ToString(id);
+        string hit = PermTable.UserRoles(normUid);
+        if (hit.Length == 0) { return false; }
+        bool ok = hit == "*" || PermTable.RolesAllow(hit, action);
+        if (PermTable.UserVersion(normUid) != version) { return false; }
+        allowed = ok;
+        return true;
+    }
+
     /* 调度器和菜单共用的权限解析：账号是否可执行该 action。Bootstrap 账号绕过查找。
        持有请求租约的调用方（控制器动作内）必须走 <see cref="Allow"/> 的
        带连接重载——嵌套租借（持一条再等第二条）在高并发下会把池拖成
@@ -387,7 +405,7 @@ public class AuthUser {
         }
         try {
             if (PermTable.UserVersion(uid) != version) { return ""; }
-            SysUser me = await db.Select<SysUser>().Where(a => a.id == id).FirstAsync();
+            SysUser me = await db.Select<SysUser>().WherePk(id).FirstAsync();
             if (me == null || me.status != Active) { return ""; }
             if (me.isSuper == 1) {
                 return PermTable.SetUserIfCurrent(uid, true, "", version) ? "*" : "";
@@ -403,14 +421,16 @@ public class AuthUser {
     private static async string RoleIds(IDbConnection db, SysUser me) {
         List<int> roleIds = new List<int>();
         List<SysUserRole> mine = await db.Select<SysUserRole>()
-            .Where(a => a.userId == me.id).ToListAsync();
+            .WhereEq(a => a.userId, me.id).ToListAsync();
         for (int i = 0; i < mine.Count; i = i + 1) {
             AddId(roleIds, mine[i].roleId);
         }
         int dept = me.departmentId;
         if (dept > 0) {
             List<SysDepartment> allDepts = await db.Select<SysDepartment>()
-                .Where(a => a.tenantId == me.tenantId && a.status == 1).ToListAsync();
+                .WhereEq(a => a.tenantId, me.tenantId)
+                .WhereEq(a => a.status, 1)
+                .ToListAsync();
             List<int> visited = new List<int>();
             int curId = dept;
             bool isDirect = true;
@@ -423,7 +443,7 @@ public class AuthUser {
                 if (cur == null) { break; }
                 int dId = cur.id;
                 List<SysDepartmentRole> byDept = await db.Select<SysDepartmentRole>()
-                    .Where(a => a.departmentId == dId).ToListAsync();
+                    .WhereEq(a => a.departmentId, dId).ToListAsync();
                 for (int i = 0; i < byDept.Count; i = i + 1) {
                     if (isDirect || byDept[i].inheritChildren == 1) {
                         AddId(roleIds, byDept[i].roleId);
@@ -438,10 +458,12 @@ public class AuthUser {
         StringBuilder outp = new StringBuilder();
         outp.Append(",");
         List<SysRole> roles = await db.Select<SysRole>()
-            .Where(a => a.tenantId == me.tenantId).ToListAsync();
+            .WhereEq(a => a.tenantId, me.tenantId)
+            .WhereEq(a => a.status, 1)
+            .ToListAsync();
         for (int i = 0; i < roles.Count; i = i + 1) {
             SysRole r = roles[i];
-            if (r.status != 1 || !HasId(roleIds, r.id)) { continue; }
+            if (!HasId(roleIds, r.id)) { continue; }
             outp.Append(Convert.ToString(r.id));
             outp.Append(",");
         }

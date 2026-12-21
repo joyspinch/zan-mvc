@@ -26,6 +26,9 @@ public class PermTable {
     private static long retryReloadTask = 0;
 
     private static object openLock = new object();
+    private static object maskCacheLock = new object();
+    private static long cachedMaskRoleVer = 0;
+    private static Dictionary<string, int> roleScreenMaskCache = new Dictionary<string, int>();
 
     public static bool Open() {
         lock (openLock) {
@@ -267,15 +270,49 @@ public class PermTable {
         return (RolesMask(roleIds, Perm.ScreenOf(action)) & bit) != 0;
     }
 
+    private static int RoleScreenMask(string roleId, string screen, long version) {
+        if (roleId == null || roleId.Length == 0) { return 0; }
+        string cacheKey = roleId + "|" + screen;
+        lock (maskCacheLock) {
+            if (cachedMaskRoleVer != version) {
+                roleScreenMaskCache.Clear();
+                cachedMaskRoleVer = version;
+            } else {
+                int cached = 0;
+                if (roleScreenMaskCache.TryGetValue(cacheKey, out cached)) {
+                    return cached;
+                }
+            }
+        }
+        string acts = AtVersion(roles.GetString(roleId, "acts"), version);
+        int m = acts.Length == 0 ? 0 : Perm.MaskIn(acts, screen);
+        if (RoleVersion() != version) { return 0; }
+        lock (maskCacheLock) {
+            if (cachedMaskRoleVer != version) {
+                roleScreenMaskCache.Clear();
+                cachedMaskRoleVer = version;
+            }
+            if (roleScreenMaskCache.Count >= 16384) {
+                roleScreenMaskCache.Clear();
+            }
+            roleScreenMaskCache[cacheKey] = m;
+        }
+        return m;
+    }
+
     public static int RolesMask(string roleIds, string screen) {
         long version = RoleVersion();
-        if (version == 0 || screen.Length == 0) { return 0; }
+        if (version == 0 || screen == null || screen.Length == 0 || roleIds == null || roleIds.Length == 0) { return 0; }
         int mask = 0;
-        List<string> ids = Split(roleIds);
-        for (int i = 0; i < ids.Count; i = i + 1) {
-            string acts = AtVersion(roles.GetString(ids[i], "acts"), version);
-            if (acts.Length == 0) { continue; }
-            mask = mask | Perm.MaskIn(acts, screen);
+        int start = 0;
+        int len = roleIds.Length;
+        for (int i = 0; i <= len; i = i + 1) {
+            if (i == len || (roleIds[i] & 255) == 44) {
+                if (i > start) {
+                    mask = mask | RoleScreenMask(roleIds.Substring(start, i - start), screen, version);
+                }
+                start = i + 1;
+            }
         }
         return RoleVersion() == version ? mask : 0;
     }
@@ -356,6 +393,10 @@ public class PermTable {
     }
 
     public static void ForgetAll() {
+        lock (maskCacheLock) {
+            cachedMaskRoleVer = 0;
+            roleScreenMaskCache.Clear();
+        }
         if (!Ready()) { return; }
         long _version = users.Increment(State, "userVersion", 1);
     }
