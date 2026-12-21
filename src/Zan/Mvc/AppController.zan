@@ -1,15 +1,16 @@
-using System;
 using System.Collections.Generic;
-using Zan.Data;
-using Zan.Data.Orm;
 using System.Text;
-using Zan.Web;
+using System.Threading;
+using System;
+using Zan.Data.Orm;
+using Zan.Data;
 using Zan.Json;
 using Zan.Mvc.Core;
 using Zan.Mvc.Dao;
 using Zan.Mvc.Model;
 using Zan.Mvc.Security;
 using Zan.Mvc.Services;
+using Zan.Web;
 
 namespace Zan.Mvc;
 
@@ -684,5 +685,26 @@ public abstract class AppController : Controller {
             this.Ctx().SetCookie(Cfg.Auth.cookieName, tok, Cfg.Auth.ttlSeconds);
         }
         return tok;
+    }
+}
+
+// 保留主错误或已提交的结果。数据库与清理异常的消息可能包含业务数据。
+internal class MvcFailure {
+    internal static void Report(RequestTrace trace, string source, Exception failure = null) {
+        string code = failure == null ? "NonException" : "Exception";
+        long id = trace == null ? 0L : trace.Id();
+        if (!ExceptionManager.Report(source, new Exception(code), id)) {
+            try { Console.WriteLine("[MVC ERROR] " + source + " " + code); } catch { /* best-effort: ignore non-fatal log/telemetry write failure */ }
+        }
+    }
+}
+
+internal class RequestSqlObserver : IDbStatementObserver {
+    private RequestTrace trace;
+
+    public RequestSqlObserver(RequestTrace trace) { this.trace = trace; }
+    public int Begin(string operation, long startUs) { return this.trace.BeginSql(operation, startUs); }
+    public void Complete(int span, long startUs, long endUs, string failure) {
+        this.trace.CompleteSql(span, startUs, endUs, failure);
     }
 }

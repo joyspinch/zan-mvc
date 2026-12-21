@@ -1,0 +1,307 @@
+using System.Collections.Generic;
+using System;
+using Zan.Data.Orm;
+using Zan.Json;
+
+namespace Zan.Mvc.Services;
+
+/* 持久化的服务端错误记录。 */
+[Table(Name = "metrics_error")]
+[Index(Name = "ix_metrics_error_ts", Fields = "ts")]
+public class MetricError {
+    [Column(IsPrimary = true, IsIdentity = true)]
+    public long id;
+    public long ts;
+    [Column(StringLength = 64)]
+    public string origin;
+    public string detail;
+}
+
+/* 每个工作进程的实时快照行，按 worker id 主键覆盖更新。 */
+[Table(Name = "metrics_live")]
+public class MetricLive {
+    [Column(IsPrimary = true, IsIdentity = false)]
+    public int worker;
+    public int pid;
+    public long updated;
+    public string snapshot;
+    public string series;
+}
+
+/* 单接口单分钟流量指标（调用/错误/耗时/流式帧数/字节），同时作为 metrics_minute 表实体。 */
+[Table(Name = "metrics_minute")]
+public class MetricMinute {
+    [Column(IsPrimary = true)]
+    public long minute;  // 截断到分钟的 epoch 秒
+    /* 接口由 method + path 两个字段组成，method 为请求方法，path 为路由或静态资源路径。 */
+    [Column(IsPrimary = true, StringLength = 16)]
+    public string method;
+    [Column(IsPrimary = true, StringLength = 400)]
+    public string path;
+    public long calls;
+    public long errors;
+    /* 微秒单位，避免毫秒级快接口被归零。 */
+    [Column(Name = "total_us")]
+    public long totalUs;
+    [Column(Name = "max_us")]
+    public long maxUs;
+    /* 该桶请求的 P95 耗时（微秒）：内存里按固定档位直方图累计，刷写时取 第 95 百分位所在档位的上沿。分位数不可加，多进程/多次刷写按最大 值合并——是全桶真值的上界，不会把慢请求算丢。 */
+    [Column(Name = "p95_us")]
+    public long p95Us;
+    /* 长连接推送的帧数与字节数（SSE/WebSocket），以帧/字节代替延迟度量流式接口。 */
+    public long frames;
+    public long bytes;
+}
+
+[Table(Name = "metrics_route_diagnostics")]
+[Index(Name = "ix_metrics_route_diagnostics_route", Fields = "route, method, minute")]
+public class MetricRouteDiagnostic {
+    [Column(IsPrimary = true)]
+    public long minute;
+    [Column(IsPrimary = true, StringLength = 16)]
+    public string method;
+    [Column(IsPrimary = true, StringLength = 400)]
+    public string route;
+    public long samples;
+    [Column(Name = "elapsed_us")]
+    public long elapsedUs;
+    [Column(Name = "max_us")]
+    public long maxUs;
+    public long failed;
+    public long incomplete;
+    [Column(Name = "sql_calls")]
+    public long sqlCalls;
+    [Column(Name = "sql_completed")]
+    public long sqlCompleted;
+    [Column(Name = "sql_us")]
+    public long sqlUs;
+    [Column(Name = "sql_failed")]
+    public long sqlFailed;
+    [Column(Ignore = true)]
+    internal MetricRouteResource[] resources;
+
+    internal MetricRouteResource Resource(string coverage, string cpuUnit) {
+        int slot = MetricRouteResource.GroupSlot(coverage, cpuUnit);
+        if (slot < 0) { return null; }
+        if (this.resources == null) { this.resources = new MetricRouteResource[MetricRouteResource.GroupCount]; }
+        MetricRouteResource row = this.resources[slot];
+        if (row == null) {
+            row = new MetricRouteResource();
+            row.minute = this.minute;
+            row.method = this.method;
+            row.route = this.route;
+            row.coverage = coverage;
+            row.cpuUnit = cpuUnit;
+            this.resources[slot] = row;
+        }
+        return row;
+    }
+
+    internal void Add(MetricRouteDiagnostic other) {
+        this.samples += other.samples;
+        this.elapsedUs += other.elapsedUs;
+        if (other.maxUs > this.maxUs) { this.maxUs = other.maxUs; }
+        this.failed += other.failed;
+        this.incomplete += other.incomplete;
+        this.sqlCalls += other.sqlCalls;
+        this.sqlCompleted += other.sqlCompleted;
+        this.sqlUs += other.sqlUs;
+        this.sqlFailed += other.sqlFailed;
+        if (other.resources == null) { return; }
+        foreach (MetricRouteResource resource in other.resources) {
+            if (resource != null) { this.AddResource(resource); }
+        }
+    }
+
+    internal void AddResource(MetricRouteResource other) {
+        MetricRouteResource row = this.Resource(other.coverage, other.cpuUnit);
+        if (row != null) { row.Add(other); }
+    }
+
+    internal void WriteCounts(JsonWriter w) {
+        w.WriteProperty("samples", this.samples);
+        w.WriteProperty("elapsed_us", this.elapsedUs);
+        w.WriteProperty("max_us", this.maxUs);
+        w.WriteProperty("failed", this.failed);
+        w.WriteProperty("incomplete", this.incomplete);
+        w.WriteProperty("sql_calls", this.sqlCalls);
+        w.WriteProperty("sql_completed", this.sqlCompleted);
+        w.WriteProperty("sql_us", this.sqlUs);
+        w.WriteProperty("sql_failed", this.sqlFailed);
+        if (this.resources != null) {
+            w.WritePropertyName("resources").WriteStartArray();
+            foreach (MetricRouteResource resource in this.resources) {
+                if (resource != null) { resource.WriteCounts(w); }
+            }
+            w.WriteEndArray();
+        }
+    }
+}
+
+[Table(Name = "metrics_route_resources")]
+[Index(Name = "ix_metrics_route_resources_route", Fields = "route, method, minute")]
+public class MetricRouteResource {
+    internal static const string HeaderToCleanup = "header-to-cleanup";
+    internal static const string Application = "application";
+    internal static const string ReadLoopToCleanup = "read-loop-to-cleanup";
+    internal static const int GroupCount = 6;
+
+    [Column(IsPrimary = true)]
+    public long minute;
+    [Column(IsPrimary = true, StringLength = 16)]
+    public string method;
+    [Column(IsPrimary = true, StringLength = 400)]
+    public string route;
+    [Column(IsPrimary = true, StringLength = 24)]
+    public string coverage;
+    [Column(Name = "cpu_unit", IsPrimary = true, StringLength = 8)]
+    public string cpuUnit;
+    public long samples;
+    [Column(Name = "cpu_samples")]
+    public long cpuSamples;
+    public long cpu;
+    [Column(Name = "allocated_bytes")]
+    public long allocatedBytes;
+    public long slices;
+    [Column(Name = "unfinished_tasks")]
+    public long unfinishedTasks;
+
+    internal static int GroupSlot(string coverage, string cpuUnit) {
+        int offset;
+        if (coverage == HeaderToCleanup) { offset = 0; }
+        else if (coverage == Application) { offset = 2; }
+        else if (coverage == ReadLoopToCleanup) { offset = 4; }
+        else { return -1; }
+        if (cpuUnit == "cycles") { return offset; }
+        if (cpuUnit == "ns") { return offset + 1; }
+        return -1;
+    }
+
+    internal void Observe(long cpu, long bytes, long slices, long unfinishedTasks) {
+        this.samples += 1;
+        if (cpu >= 0) {
+            this.cpuSamples += 1;
+            this.cpu += cpu;
+        }
+        this.allocatedBytes += bytes;
+        this.slices += slices;
+        this.unfinishedTasks += unfinishedTasks;
+    }
+
+    internal void Add(MetricRouteResource other) {
+        this.samples += other.samples;
+        this.cpuSamples += other.cpuSamples;
+        this.cpu += other.cpu;
+        this.allocatedBytes += other.allocatedBytes;
+        this.slices += other.slices;
+        this.unfinishedTasks += other.unfinishedTasks;
+    }
+
+    internal void WriteCounts(JsonWriter w) {
+        w.WriteStartObject();
+        w.WriteProperty("coverage", this.coverage);
+        w.WriteProperty("cpu_unit", this.cpuUnit);
+        w.WriteProperty("samples", this.samples);
+        w.WriteProperty("cpu_samples", this.cpuSamples);
+        w.WriteProperty("cpu", this.cpuSamples > 0 ? this.cpu : -1);
+        w.WriteProperty("allocated_bytes", this.allocatedBytes);
+        w.WriteProperty("slices", this.slices);
+        w.WriteProperty("unfinished_tasks", this.unfinishedTasks);
+        w.WriteEndObject();
+    }
+}
+
+[Table(Name = "metrics_route_stages")]
+[Index(Name = "ix_metrics_route_stages_route", Fields = "route, method, minute")]
+public class MetricRouteStage {
+    [Column(IsPrimary = true)]
+    public long minute;
+    [Column(IsPrimary = true, StringLength = 16)]
+    public string method;
+    [Column(IsPrimary = true, StringLength = 400)]
+    public string route;
+    [Column(IsPrimary = true, StringLength = 32)]
+    public string stage;
+    public long calls;
+    public long completed;
+    [Column(Name = "elapsed_us")]
+    public long elapsedUs;
+    [Column(Name = "max_us")]
+    public long maxUs;
+    public long failed;
+
+    internal void Observe(long elapsed, bool failed) {
+        this.calls += 1;
+        if (failed) { this.failed += 1; }
+        if (elapsed < 0) { return; }
+        this.completed += 1;
+        this.elapsedUs += elapsed;
+        if (elapsed > this.maxUs) { this.maxUs = elapsed; }
+    }
+
+    internal void Add(MetricRouteStage other) {
+        this.calls += other.calls;
+        this.completed += other.completed;
+        this.elapsedUs += other.elapsedUs;
+        if (other.maxUs > this.maxUs) { this.maxUs = other.maxUs; }
+        this.failed += other.failed;
+    }
+}
+
+/* 单日单 SQL 模板的指标（调用/慢次数/耗时），SQL 已规范化，不存储用户输入。 */
+[Table(Name = "metrics_sql_day")]
+public class MetricSql {
+    [Column(IsPrimary = true)]
+    public long day;  // 截断到午夜的 epoch 秒
+    [Column(IsPrimary = true, StringLength = 400)]
+    public string sql;  // 规范化的语句模板
+    public long calls;
+    public long slow;  // 达到 [log].slowSqlMs 阈值的执行
+    [Column(Name = "total_us")]
+    public long totalUs;  // 微秒单位
+    [Column(Name = "max_us")]
+    public long maxUs;
+}
+
+/* 内存分钟桶：实体行 + 同一批请求的耗时直方图。直方图是 p95 的载体，
+   不落列——刷写时算一次档位上沿存进行里，随后桶连同直方图一起丢弃。 */
+public class MinuteBucket {
+    public MetricMinute row;
+    public long[] hist;
+}
+
+internal class RouteDiagnosticBucket {
+    public MetricRouteDiagnostic row = new MetricRouteDiagnostic();
+    public MetricRouteStage[] stages;
+
+    public RouteDiagnosticBucket(long minute, string method, string route, int stageCount) {
+        this.row.minute = minute;
+        this.row.method = method;
+        this.row.route = route;
+        this.stages = new MetricRouteStage[stageCount];
+    }
+
+    public MetricRouteStage Stage(int index, string name) {
+        MetricRouteStage stage = this.stages[index];
+        if (stage == null) {
+            stage = new MetricRouteStage();
+            stage.minute = this.row.minute;
+            stage.method = this.row.method;
+            stage.route = this.row.route;
+            stage.stage = name;
+            this.stages[index] = stage;
+        }
+        return stage;
+    }
+
+    public void Add(RouteDiagnosticBucket other) {
+        this.row.Add(other.row);
+        for (int i = 0; i < this.stages.Length; i += 1) {
+            MetricRouteStage stage = other.stages[i];
+            if (stage == null) { continue; }
+            MetricRouteStage current = this.stages[i];
+            if (current == null) { this.stages[i] = stage; }
+            else { current.Add(stage); }
+        }
+    }
+}

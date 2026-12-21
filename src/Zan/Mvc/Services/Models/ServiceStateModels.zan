@@ -1,9 +1,29 @@
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System;
-using Zan.Web;
+using Zan.Data.Orm;
+using Zan.Data;
+using Zan.Linq;
 using Zan.Mvc.Core;
+using Zan.Mvc.Model;
 using Zan.Mvc.Security;
+using Zan.Mvc;
+using Zan.Web;
 
 namespace Zan.Mvc.Services;
+
+public class JobRunResult {
+    public bool claimed;
+    public bool ok;
+    public string message;
+
+    public JobRunResult(bool claimed, bool ok, string message) {
+        this.claimed = claimed;
+        this.ok = ok;
+        this.message = message;
+    }
+}
 
 /* OEM 白标视图装配器：将 TenantScope 携带的通用 OEM 属性安全映射到 ViewData。 */
 public class OemBrand {
@@ -105,3 +125,23 @@ public class OemBrand {
         }
     }
 }
+
+public class ClusterTopEntry {
+    public string key = "";
+    public long count;
+    public long errors;
+    public long failed;
+    public long rejected;
+    public long totalUs;
+    public long maxUs;
+    public long avgUs;
+}
+
+public class LiveRow {
+    public int worker;
+    public long age;
+    public string json;
+}
+
+/* 内存分钟桶：实体行 + 同一批请求的耗时直方图。直方图是 p95 的载体，
+ 不落列——刷写时算一次档位上沿存进行里，随后桶连同直方图一起丢弃。 */

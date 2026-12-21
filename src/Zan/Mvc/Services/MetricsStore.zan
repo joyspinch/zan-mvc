@@ -1,5 +1,8 @@
-using System;
 using System.Collections.Generic;
+using System;
+using Zan.Data.Orm;
+using Zan.Data;
+using Zan.Json;
 using Zan.Web;
 
 namespace Zan.Mvc.Services;
@@ -870,5 +873,411 @@ public class MetricsStore {
         loopGen = loopGen + 1;
         configuredRouteEvery = -1;
         pool = null;
+    }
+}
+
+internal class RouteDiagnosticReport {
+    private static const string RouteSums = "SUM(samples), SUM(elapsed_us), MAX(max_us), "
+    + "SUM(failed), SUM(incomplete), SUM(sql_calls), SUM(sql_completed), SUM(sql_us), SUM(sql_failed)";
+    private static const string ResourceSums = "SUM(samples), SUM(cpu_samples), SUM(cpu), "
+    + "SUM(allocated_bytes), SUM(slices), SUM(unfinished_tasks), 0, 0, 0, coverage, cpu_unit";
+    private static const int RouteRow = 0;
+    private static const int StageRow = 1;
+    private static const int SeriesRow = 2;
+    private static const int ResourceRouteRow = 3;
+    private static const int ResourceSeriesRow = 4;
+    private long from;
+    private long to;
+    private long step;
+    private string method;
+    private string route;
+    private bool details;
+    private bool storageReadable;
+    private long localPending;
+    internal long localDropped;
+    private Dict<string, MetricRouteDiagnostic> routes = new Dict<string, MetricRouteDiagnostic>();
+    private Dict<string, MetricRouteStage> stages = new Dict<string, MetricRouteStage>();
+    private Dict<long, MetricRouteDiagnostic> series = new Dict<long, MetricRouteDiagnostic>();
+
+    internal RouteDiagnosticReport(int hours, long to, string method, string route) {
+        int minutes = 1;
+        switch (hours) {
+            case 1: break;
+            case 6: break;
+            case 24: minutes = 5; break;
+            case 168: minutes = 60; break;
+            case 720: minutes = 120; break;
+            default: hours = 1; break;
+        }
+        this.to = to + 60;
+        this.from = this.to - (long)hours * 3600;
+        this.step = (long)minutes * 60;
+        this.method = method != null ? method : "";
+        this.route = route != null ? route : "";
+        this.details = this.method.Length > 0 || this.route.Length > 0;
+    }
+
+    internal bool Includes(MetricRouteDiagnostic row) {
+        return row.minute >= this.from && row.minute < this.to
+        && (this.method.Length == 0 || this.method == row.method)
+        && (this.route.Length == 0 || this.route == row.route);
+    }
+
+    internal void AddPending(RouteDiagnosticBucket bucket) {
+        MetricRouteDiagnostic row = bucket.row;
+        this.localPending += row.samples;
+        this.Route(row.method, row.route).Add(row);
+        if (!this.details) { return; }
+        long minute = row.minute - ((row.minute - this.from) % this.step);
+        this.Point(minute).Add(row);
+        for (int i = 0; i < bucket.stages.Length; i += 1) {
+            MetricRouteStage stage = bucket.stages[i];
+            if (stage != null) { this.Stage(stage.stage).Add(stage); }
+        }
+    }
+
+    private MetricRouteDiagnostic Route(string method, string route) {
+        string key = RouteDiagnosticsBuffer.RouteKey(method, route);
+        MetricRouteDiagnostic row = null;
+        if (!this.routes.TryGetValue(key, out row)) {
+            row = new MetricRouteDiagnostic();
+            row.method = method;
+            row.route = route;
+            this.routes[key] = row;
+        }
+        return row;
+    }
+
+    private MetricRouteStage Stage(string name) {
+        MetricRouteStage row = null;
+        if (!this.stages.TryGetValue(name, out row)) {
+            row = new MetricRouteStage();
+            row.stage = name;
+            this.stages[name] = row;
+        }
+        return row;
+    }
+
+    private MetricRouteDiagnostic Point(long minute) {
+        MetricRouteDiagnostic row = null;
+        if (!this.series.TryGetValue(minute, out row)) {
+            row = new MetricRouteDiagnostic();
+            row.minute = minute;
+            this.series[minute] = row;
+        }
+        return row;
+    }
+
+    private void BindWindow(DbParams args) {
+        args.AddLong(this.from).AddLong(this.to);
+        if (this.method.Length > 0) { args.Add(this.method); }
+        if (this.route.Length > 0) { args.Add(this.route); }
+    }
+
+    /* One SQLite statement sees a single WAL snapshot across all aggregates. */
+    internal async bool Load(IDbConnection db) {
+        string window = " WHERE minute >= ? AND minute < ?";
+        if (this.method.Length > 0) { window += " AND method = ?"; }
+        if (this.route.Length > 0) { window += " AND route = ?"; }
+        DbParams args = new DbParams();
+        this.BindWindow(args);
+        this.BindWindow(args);
+        string sql = "SELECT 0, method, route, 0, " + RouteSums + ", '', ''"
+        + " FROM metrics_route_diagnostics" + window + " GROUP BY method, route"
+        + " UNION ALL SELECT 3, method, route, 0, " + ResourceSums
+        + " FROM metrics_route_resources" + window + " GROUP BY method, route, coverage, cpu_unit";
+        if (this.details) {
+            this.BindWindow(args);
+            args.AddLong(this.from).AddLong(this.step);
+            this.BindWindow(args);
+            args.AddLong(this.from).AddLong(this.step);
+            this.BindWindow(args);
+            sql += " UNION ALL SELECT 1, stage, '', 0, SUM(calls), SUM(elapsed_us), MAX(max_us),"
+            + " SUM(failed), SUM(completed), 0, 0, 0, 0, '', ''"
+            + " FROM metrics_route_stages" + window + " GROUP BY stage"
+            + " UNION ALL SELECT 2, '', '', minute - ((minute - ?) % ?), " + RouteSums + ", '', ''"
+            + " FROM metrics_route_diagnostics" + window + " GROUP BY 4"
+            + " UNION ALL SELECT 4, '', '', minute - ((minute - ?) % ?), " + ResourceSums
+            + " FROM metrics_route_resources" + window + " GROUP BY 4, coverage, cpu_unit";
+        }
+        DbResult rows = await db.QueryAsync(sql, args);
+        for (int i = 0; i < rows.RowCount(); i += 1) {
+            long kind = rows.GetLong(i, 0);
+            if (kind == StageRow) {
+                MetricRouteStage stage = this.Stage(rows.GetString(i, 1));
+                stage.calls += rows.GetLong(i, 4);
+                stage.elapsedUs += rows.GetLong(i, 5);
+                long max = rows.GetLong(i, 6);
+                if (max > stage.maxUs) { stage.maxUs = max; }
+                stage.failed += rows.GetLong(i, 7);
+                stage.completed += rows.GetLong(i, 8);
+            } else if (kind == ResourceRouteRow || kind == ResourceSeriesRow) {
+                MetricRouteDiagnostic target = kind == ResourceRouteRow
+                    ? this.Route(rows.GetString(i, 1), rows.GetString(i, 2))
+                    : this.Point(rows.GetLong(i, 3));
+                MetricRouteResource resource = target.Resource(rows.GetString(i, 13), rows.GetString(i, 14));
+                if (resource == null) { continue; }
+                resource.samples += rows.GetLong(i, 4);
+                resource.cpuSamples += rows.GetLong(i, 5);
+                resource.cpu += rows.GetLong(i, 6);
+                resource.allocatedBytes += rows.GetLong(i, 7);
+                resource.slices += rows.GetLong(i, 8);
+                resource.unfinishedTasks += rows.GetLong(i, 9);
+            } else {
+                MetricRouteDiagnostic row = new MetricRouteDiagnostic();
+                row.samples = rows.GetLong(i, 4);
+                row.elapsedUs = rows.GetLong(i, 5);
+                row.maxUs = rows.GetLong(i, 6);
+                row.failed = rows.GetLong(i, 7);
+                row.incomplete = rows.GetLong(i, 8);
+                row.sqlCalls = rows.GetLong(i, 9);
+                row.sqlCompleted = rows.GetLong(i, 10);
+                row.sqlUs = rows.GetLong(i, 11);
+                row.sqlFailed = rows.GetLong(i, 12);
+                if (kind == RouteRow) {
+                    this.Route(rows.GetString(i, 1), rows.GetString(i, 2)).Add(row);
+                } else if (kind == SeriesRow) {
+                    this.Point(rows.GetLong(i, 3)).Add(row);
+                }
+            }
+        }
+        this.storageReadable = true;
+        return true;
+    }
+
+    internal string ToJson(bool enabled, int sampleEvery) {
+        JsonWriter w = new JsonWriter();
+        w.WriteStartObject();
+        w.WriteProperty("enabled", enabled);
+        w.WriteProperty("sample_every", sampleEvery);
+        w.WriteProperty("from_minute", this.from / 60);
+        w.WriteProperty("to_minute", this.to / 60);
+        w.WriteProperty("bucket_minutes", this.step / 60);
+        w.WriteProperty("storage_readable", this.storageReadable);
+        w.WriteProperty("local_pending_samples", this.localPending);
+        w.WriteProperty("local_dropped_samples", this.localDropped);
+        w.WritePropertyName("routes");
+        w.WriteStartArray();
+        foreach (string key in this.routes) {
+            MetricRouteDiagnostic row = this.routes[key];
+            w.WriteStartObject();
+            w.WriteProperty("method", row.method);
+            w.WriteProperty("route", row.route);
+            row.WriteCounts(w);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        w.WritePropertyName("stages");
+        w.WriteStartArray();
+        foreach (string name in this.stages) {
+            MetricRouteStage row = this.stages[name];
+            w.WriteStartObject();
+            w.WriteProperty("name", name);
+            w.WriteProperty("calls", row.calls);
+            w.WriteProperty("completed", row.completed);
+            w.WriteProperty("elapsed_us", row.elapsedUs);
+            w.WriteProperty("max_us", row.maxUs);
+            w.WriteProperty("failed", row.failed);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        w.WritePropertyName("series");
+        w.WriteStartArray();
+        for (long minute = this.from; minute < this.to; minute += this.step) {
+            MetricRouteDiagnostic row = null;
+            if (!this.series.TryGetValue(minute, out row)) { continue; }
+            w.WriteStartObject();
+            w.WriteProperty("minute", minute / 60);
+            row.WriteCounts(w);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        w.WriteEndObject();
+        return w.ToString();
+    }
+}
+
+/* Stage names are stored only if they are fixed Web/MVC instrumentation labels. */
+internal class RouteDiagnosticsBuffer {
+    private static const int MaxBuckets = 2048;
+    private static const int Unattributed = 0;
+    private static Dict<string, int> stageSlots = RouteDiagnosticsBuffer.CreateStageSlots();
+    private object gate = new object();
+    private Dict<string, RouteDiagnosticBucket> active = new Dict<string, RouteDiagnosticBucket>();
+    private Dict<string, RouteDiagnosticBucket> retry = new Dict<string, RouteDiagnosticBucket>();
+    private long dropped;
+
+    private static Dict<string, int> CreateStageSlots() {
+        string[] names = new string[] {
+            "receive_head", "parse_head", "spool_upload", "receive_body", "dispatch_queue",
+            "parse_form", "match_route", "dispatch", "authenticate", "rate_limit",
+            "dispatch_gate", "request_lock", "handler", "controller_before", "mvc_action",
+            "controller_after", "db_borrow", "db_release", "db_discard", "tx_begin",
+            "tx_commit", "tx_rollback", "sql_query", "sql_execute", "sql_scalar",
+            "after_hooks", "pack_response", "http2_response", "send", "cleanup"
+        };
+        Dict<string, int> slots = new Dict<string, int>();
+        for (int i = 0; i < names.Length; i += 1) { slots[names[i]] = i + 1; }
+        return slots;
+    }
+
+    internal static string RouteKey(string method, string route) {
+        return Convert.ToString(method.Length) + ":" + method + route;
+    }
+
+    internal bool Record(RequestTrace trace, long minute) {
+        string route = trace.RoutePattern();
+        if (route.Length == 0) { return false; }
+        string method = trace.Method();
+        string key = Convert.ToString(minute) + ":" + RouteKey(method, route);
+        long elapsed = trace.ElapsedUs();
+        long unattributed = trace.UnattributedUs();
+        string outcome = trace.Outcome();
+        lock (this.gate) {
+            RouteDiagnosticBucket bucket = null;
+            if (!this.active.TryGetValue(key, out bucket)) {
+                if (this.active.Count >= MaxBuckets) {
+                    this.dropped += 1;
+                    return false;
+                }
+                bucket = new RouteDiagnosticBucket(minute, method, route, stageSlots.Count + 1);
+                this.active[key] = bucket;
+            }
+            MetricRouteDiagnostic row = bucket.row;
+            row.samples += 1;
+            row.elapsedUs += elapsed;
+            if (elapsed > row.maxUs) { row.maxUs = elapsed; }
+            if (trace.StatusCode() >= 400 || (outcome != "sent"
+            && outcome != "stream_handled" && outcome != "rejected")) {
+                row.failed += 1;
+            }
+            row.sqlCalls += trace.SqlCalls();
+            row.sqlCompleted += trace.SqlCompleted();
+            row.sqlUs += trace.SqlElapsedUs();
+            row.sqlFailed += trace.SqlFailed();
+            if (trace.ResourceState() == 1) {
+                MetricRouteResource resource = row.Resource(trace.ResourceCoverage(), trace.ResourceCpuUnit());
+                if (resource != null) {
+                    resource.Observe(trace.ResourceCpu(), trace.ResourceBytes(), trace.ResourceSlices(),
+                        trace.ResourceUnfinishedTasks());
+                }
+            }
+            bool incomplete = trace.OmittedStages() > 0 || trace.SqlCompleted() < trace.SqlCalls();
+            int count = trace.StageCount();
+            for (int i = 0; i < count; i += 1) {
+                long us = trace.StageElapsedUs(i);
+                if (us < 0) { incomplete = true; }
+                string name = trace.StageName(i);
+                int slot = 0;
+                if (stageSlots.TryGetValue(name, out slot)) {
+                    bucket.Stage(slot, name).Observe(us, trace.StageFailed(i));
+                }
+            }
+            if (incomplete) { row.incomplete += 1; }
+            bucket.Stage(Unattributed, "unattributed").Observe(unattributed, false);
+        }
+        return true;
+    }
+
+    internal int PendingRows() {
+        lock (this.gate) { return this.active.Count + this.retry.Count; }
+    }
+
+    /* Prefer newly buffered minutes when an extended outage fills the retry budget. */
+    internal void Detach(long retainFrom) {
+        lock (this.gate) {
+            Dict<string, RouteDiagnosticBucket> next = new Dict<string, RouteDiagnosticBucket>();
+            this.Merge(next, this.active, retainFrom);
+            this.Merge(next, this.retry, retainFrom);
+            this.retry = next;
+            this.active = new Dict<string, RouteDiagnosticBucket>();
+        }
+    }
+
+    private void Merge(Dict<string, RouteDiagnosticBucket> dest,
+    Dict<string, RouteDiagnosticBucket> source, long retainFrom) {
+        foreach (string key in source) {
+            RouteDiagnosticBucket add = source[key];
+            if (add.row.minute < retainFrom) { continue; }
+            RouteDiagnosticBucket hit = null;
+            if (dest.TryGetValue(key, out hit)) {
+                hit.Add(add);
+            } else if (dest.Count < MaxBuckets) {
+                dest[key] = add;
+            } else {
+                this.dropped += add.row.samples;
+            }
+        }
+    }
+
+    /* Flush owns the detached batch until commit or failure. New traces write to active. */
+    internal async int Persist(IZanSql fsql) {
+        Dict<string, RouteDiagnosticBucket> batch = this.retry;
+        if (batch.Count == 0) { return 0; }
+        List<MetricRouteDiagnostic> rows = new List<MetricRouteDiagnostic>();
+        List<MetricRouteStage> stageRows = new List<MetricRouteStage>();
+        List<MetricRouteResource> resourceRows = new List<MetricRouteResource>();
+        foreach (string key in batch) {
+            RouteDiagnosticBucket bucket = batch[key];
+            rows.Add(bucket.row);
+            for (int i = 0; i < bucket.stages.Length; i += 1) {
+                MetricRouteStage stage = bucket.stages[i];
+                if (stage != null) { stageRows.Add(stage); }
+            }
+            if (bucket.row.resources != null) {
+                foreach (MetricRouteResource resource in bucket.row.resources) {
+                    if (resource != null) { resourceRows.Add(resource); }
+                }
+            }
+        }
+        int count = await fsql.Insert<MetricRouteDiagnostic>(rows)
+        .OnConflict("minute").OnConflict("method").OnConflict("route")
+        .SetIncr("samples").SetIncr("elapsed_us").SetMax("max_us")
+        .SetIncr("failed").SetIncr("incomplete").SetIncr("sql_calls")
+        .SetIncr("sql_completed").SetIncr("sql_us").SetIncr("sql_failed")
+        .ExecuteAffrowsAsync();
+        int stageCount = await fsql.Insert<MetricRouteStage>(stageRows)
+        .OnConflict("minute").OnConflict("method").OnConflict("route").OnConflict("stage")
+        .SetIncr("calls").SetIncr("completed").SetIncr("elapsed_us")
+        .SetMax("max_us").SetIncr("failed").ExecuteAffrowsAsync();
+        int resourceCount = 0;
+        if (resourceRows.Count > 0) {
+            resourceCount = await fsql.Insert<MetricRouteResource>(resourceRows)
+            .OnConflict("minute").OnConflict("method").OnConflict("route")
+            .OnConflict("coverage").OnConflict("cpu_unit")
+            .SetIncr("samples").SetIncr("cpu_samples").SetIncr("cpu")
+            .SetIncr("allocated_bytes").SetIncr("slices").SetIncr("unfinished_tasks").ExecuteAffrowsAsync();
+        }
+        if (count != rows.Count || stageCount != stageRows.Count || resourceCount != resourceRows.Count) {
+            throw new Exception("route diagnostics flush did not write the complete batch");
+        }
+        return count + stageCount + resourceCount;
+    }
+
+    internal void Committed() {
+        lock (this.gate) { this.retry = new Dict<string, RouteDiagnosticBucket>(); }
+    }
+
+    internal void Snapshot(RouteDiagnosticReport report) {
+        lock (this.gate) {
+            this.AddPending(this.active, report);
+            this.AddPending(this.retry, report);
+            report.localDropped = this.dropped;
+        }
+    }
+
+    private void AddPending(Dict<string, RouteDiagnosticBucket> source, RouteDiagnosticReport report) {
+        foreach (string key in source) {
+            RouteDiagnosticBucket bucket = source[key];
+            if (report.Includes(bucket.row)) { report.AddPending(bucket); }
+        }
+    }
+
+    internal void Reset() {
+        lock (this.gate) {
+            this.active = new Dict<string, RouteDiagnosticBucket>();
+            this.retry = new Dict<string, RouteDiagnosticBucket>();
+            this.dropped = 0;
+        }
     }
 }

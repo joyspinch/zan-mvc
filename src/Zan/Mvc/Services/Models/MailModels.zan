@@ -1,7 +1,63 @@
-using System;
 using System.Collections.Generic;
+using System.Text;
+using System;
+using Zan.Mvc.Core;
+using Zan.Mvc.Security;
+using Zan.Net.External;
+using Zan.Net.Sockets;
+using Zan.Net.Tls;
+using Zan.Web;
 
 namespace Zan.Mvc.Services;
+
+/* 解析后的 SMTP 配置快照（按完整租户/平台源读取，绝不把租户自配主机与平台账号密码混用）。 */
+public class MailConfig {
+    public string source;
+    public string host;
+    public int port;
+    public bool secure;
+    public string user;
+    public string pass;
+    public string from;
+    public string fromName;
+
+    public MailConfig() {
+        this.source = "platform";
+        this.host = "";
+        this.port = 465;
+        this.secure = true;
+        this.user = "";
+        this.pass = "";
+        this.from = "";
+        this.fromName = "";
+    }
+}
+
+public class MailResult {
+    public bool ok;
+    public string message;
+
+    public MailResult() {
+        this.ok = false;
+        this.message = "";
+    }
+
+    public static MailResult Fail(string message) {
+        MailResult r = new MailResult();
+        r.message = message;
+        return r;
+    }
+
+    public static MailResult Good() {
+        MailResult r = new MailResult();
+        r.ok = true;
+        r.message = "已发送";
+        return r;
+    }
+
+    public bool Ok() { return this.ok; }
+    public string Message() { return this.message; }
+}
 
 public class MailSession {
     public TcpClient tcp;
