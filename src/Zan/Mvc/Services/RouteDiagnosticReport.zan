@@ -187,7 +187,7 @@ internal class RouteDiagnosticReport {
         w.WriteProperty("local_dropped_samples", this.localDropped);
         w.WritePropertyName("routes");
         w.WriteStartArray();
-        foreach (string key in this.routes.Keys) {
+        foreach (string key in this.routes) {
             MetricRouteDiagnostic row = this.routes[key];
             w.WriteStartObject();
             w.WriteProperty("method", row.method);
@@ -198,7 +198,7 @@ internal class RouteDiagnosticReport {
         w.WriteEndArray();
         w.WritePropertyName("stages");
         w.WriteStartArray();
-        foreach (string name in this.stages.Keys) {
+        foreach (string name in this.stages) {
             MetricRouteStage row = this.stages[name];
             w.WriteStartObject();
             w.WriteProperty("name", name);

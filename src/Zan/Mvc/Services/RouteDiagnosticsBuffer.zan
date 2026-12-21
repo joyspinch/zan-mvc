@@ -104,7 +104,7 @@ internal class RouteDiagnosticsBuffer {
 
     private void Merge(Dict<string, RouteDiagnosticBucket> dest,
     Dict<string, RouteDiagnosticBucket> source, long retainFrom) {
-        foreach (string key in source.Keys) {
+        foreach (string key in source) {
             RouteDiagnosticBucket add = source[key];
             if (add.row.minute < retainFrom) { continue; }
             RouteDiagnosticBucket hit = null;
@@ -125,7 +125,7 @@ internal class RouteDiagnosticsBuffer {
         List<MetricRouteDiagnostic> rows = new List<MetricRouteDiagnostic>();
         List<MetricRouteStage> stageRows = new List<MetricRouteStage>();
         List<MetricRouteResource> resourceRows = new List<MetricRouteResource>();
-        foreach (string key in batch.Keys) {
+        foreach (string key in batch) {
             RouteDiagnosticBucket bucket = batch[key];
             rows.Add(bucket.row);
             for (int i = 0; i < bucket.stages.Length; i += 1) {
@@ -175,7 +175,7 @@ internal class RouteDiagnosticsBuffer {
     }
 
     private void AddPending(Dict<string, RouteDiagnosticBucket> source, RouteDiagnosticReport report) {
-        foreach (string key in source.Keys) {
+        foreach (string key in source) {
             RouteDiagnosticBucket bucket = source[key];
             if (report.Includes(bucket.row)) { report.AddPending(bucket); }
         }
