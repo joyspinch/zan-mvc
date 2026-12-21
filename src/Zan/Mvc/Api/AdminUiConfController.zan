@@ -21,7 +21,7 @@ namespace Zan.Mvc.Api;
 [Route("api/shell/[action]")]
 [Custom(Authorization = CustomAuthorization.Login)]
 [Description("通用前端壳配置")]
-public class AdminUiConfController : Zan.Mvc.AdminApiController {
+public class AdminUiConfController : AdminController {
     [HttpGet]
     [Route("/api/shell/meta")]
     [Custom(Authorization = CustomAuthorization.None)]

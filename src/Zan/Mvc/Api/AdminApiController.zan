@@ -10,12 +10,36 @@ using Zan.Web;
 
 namespace Zan.Mvc.Api;
 
-/* 管理端纯 JSON API（继承无 HTML 视图耦合的 AdminApiController）：
+/* 管理端纯 JSON API（直承 ApiController，零中间重复基类）：
    菜单（权限过滤与扩展钩子处理后）与仪表盘摘要，统一答 {code,msg,data,traceId}。
-   菜单复用当前请求租约 this.Held() 查询权限，避免池耗尽下嵌套借用连接。 */
+   请求前在借连接租约前把角色预加载入 PermTable，菜单复用当前请求租约 this.Held()，杜绝池耗尽死锁。 */
 [Custom(Authorization = CustomAuthorization.Login)]
 [Description("管理壳")]
-public class AdminApiController : Zan.Mvc.AdminApiController {
+public class AdminApiController : ApiController {
+    private AdminSession adminSession;
+
+    override public bool TryBeforeSync(out bool proceed) {
+        if (this.uid.Length > 0 || MvcHooks.HasTenantResolvers() || MvcHooks.HasTenantGuards()) {
+            proceed = false;
+            return false;
+        }
+        return base.TryBeforeSync(out proceed);
+    }
+
+    override public async bool OnBeforeAsync() {
+        if (this.uid.Length > 0) {
+            await AuthUser.RolesOf(this.uid);
+        }
+        return await base.OnBeforeAsync();
+    }
+
+    private async DataScope Scope() {
+        if (this.adminSession == null) {
+            this.adminSession = new AdminSession(this);
+        }
+        return await this.adminSession.Scope();
+    }
+
     [HttpGet]
     [Description("侧边栏菜单")]
     public async void Menu() {

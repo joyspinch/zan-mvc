@@ -26,7 +26,7 @@ namespace Zan.Mvc.Api;
 [Route("api/shell/[action]")]
 [Custom(Authorization = CustomAuthorization.None)]
 [Description("通用前端壳认证")]
-public class AdminUiAuthController : Zan.Mvc.AdminApiController {
+public class AdminUiAuthController : AdminController {
     [HttpPost]
     [Route("/api/shell/login")]
     [Custom(Authorization = CustomAuthorization.None)]
@@ -68,13 +68,7 @@ public class AdminUiAuthController : Zan.Mvc.AdminApiController {
         string issuer = (Cfg.Server.name != null && Cfg.Server.name.Length > 0 && Cfg.Server.name != "{{NAME}}")
             ? Cfg.Server.name : Boot.DefaultSiteTitle();
         string uri = Totp.BuildOtpAuthUri(issuer, me.username, secret);
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("secret", secret);
-        w.WriteProperty("otpauthUri", uri);
-        w.WriteProperty("mfaEnabled", me.mfaEnabled == 1);
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.Ok(this, "secret", secret, "otpauthUri", uri, "mfaEnabled", me.mfaEnabled == 1);
     }
 
     [HttpPost]
@@ -506,12 +500,7 @@ public class AdminUiAuthController : Zan.Mvc.AdminApiController {
                 /* 未初始化 sys_site_setting 时降级返回空串，前端回退本地默认主题。 */
             }
         }
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("Theme", theme);
-        w.WriteProperty("Config", cfg);
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.Ok(this, "Theme", theme, "Config", cfg);
     }
 
     private async Task HandleSaveConfig() {

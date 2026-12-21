@@ -41,8 +41,7 @@ partial class MvcRoutesGenerator {
         for (int i = 0; i < bases.Count(); i++) {
             string parent = bases.At(i).AsString("");
             if (parent == "Controller" || parent == "Zan.Web.Controller" || parent == "AppController"
-                || parent == "AdminController" || parent == "AdminApiController"
-                || parent == "Zan.Mvc.AdminApiController" || parent == "ApiController") { return true; }
+                || parent == "AdminController" || parent == "ApiController") { return true; }
             JsonValue baseType = FindType(types, parent, Text(type, "ns"));
             if (baseType != null && IsController(types, baseType, depth - 1)) { return true; }
         }
@@ -129,7 +128,6 @@ partial class MvcRoutesGenerator {
     static bool IsAppLifecycleBase(string name) {
         return name == "AppController" || name == "Zan.Mvc.AppController"
             || name == "AdminController" || name == "Zan.Mvc.AdminController"
-            || name == "AdminApiController" || name == "Zan.Mvc.AdminApiController"
             || name == "ApiController" || name == "Zan.Mvc.ApiController";
     }
 

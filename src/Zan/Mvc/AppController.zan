@@ -429,15 +429,6 @@ public abstract class AppController : Controller {
         }
     }
 
-    /* 直接输出 ORM 三段式分页结果 JSON（零中间字典转换）。 */
-    public void OkPage<T>(PageResult<T> page) {
-        if (page == null) {
-            this.Ok("{\"Total\":0,\"Page\":1,\"PageSize\":0,\"Items\":[]}");
-            return;
-        }
-        this.Ok(page.ToJson());
-    }
-
     /* 无未提交事务时同步释放租约与清理，消除 OnAfterAsync 协程帧开销。 */
     override public bool TryAfterSync() {
         if (this.lease != null && this.inTx) {
@@ -491,109 +482,23 @@ public abstract class AppController : Controller {
     /* 供子类做每请求清理；覆盖此而非 OnAfterAsync()，后者负责释放连接。 */
     virtual void OnDone() { }
 
-    /* ---- 取参（JSON 体回退） ----------------------------------------
-       自研管理壳用表单编码提交，adminUI 系前端（axios）用 JSON 提交。
-       route/query/form 未命中时读 application/json 正文顶层字段，两类
-       客户端共用同一控制器动作；标量值转文本（数字按 token 原文、布
-       尔 true/false）。表单编码路径零行为变化。 */
-
-    /* 公开：ListPage/FormPage/CrudScreenController 等协作类经控制器实例取参，
-       与 stdlib In/InInt 同一可见性。基于高性能零分配 JsonDoc Flat Tape 结构，
-       完全消除读 JSON 请求体创建整棵 DOM 树的开销。 */
-    public string InAny(string name) {
-        string v = this.In(name);
-        if (v.Length > 0) { return v; }
-        JsonDoc doc = this.Ctx().JsonDoc();
-        if (doc == null) { return ""; }
-        int slot = doc.Get(doc.root, name);
-        if (slot < 0) { return ""; }
-        if (doc.KindAt(slot) == 4) {
-            StringBuilder sb = new StringBuilder();
-            int c = doc.FirstChild(slot);
-            int count = doc.Count(slot);
-            for (int i = 0; i < count && c >= 0; i = i + 1) {
-                string item = doc.StrAt(c, "").Trim();
-                if (item.Length > 0) {
-                    if (sb.Length > 0) { sb.Append(","); }
-                    sb.Append(item);
-                }
-                c = doc.NextSibling(c);
-            }
-            return sb.ToString();
-        }
-        return doc.StrAt(slot, "");
-    }
-
-    /* 保留换行符的文本取参（用于 Markdown/代码等正文）：表单走 InRaw，JSON 走 StrAt。 */
-    public string InAnyRaw(string name) {
-        string v = this.InRaw(name);
-        if (v.Length > 0) { return v; }
-        JsonDoc doc = this.Ctx().JsonDoc();
-        if (doc == null) { return ""; }
-        int slot = doc.Get(doc.root, name);
-        if (slot < 0) { return ""; }
-        return doc.StrAt(slot, "");
-    }
-
-    public int InAnyInt(string name) {
-        return this.InAnyInt(name, 0);
-    }
-
-    public int InAnyInt(string name, int fallback) {
-        string v = this.In(name);
-        if (v.Length > 0) { return HttpContext.ParseIntStrict(v, fallback); }
-        JsonDoc doc = this.Ctx().JsonDoc();
-        if (doc == null) { return fallback; }
-        int slot = doc.Get(doc.root, name);
-        if (slot < 0) { return fallback; }
-        string s = doc.StrAt(slot, "").Trim();
-        if (s.Length == 0) { return doc.IntAt(slot, fallback); }
-        return HttpContext.ParseIntStrict(s, fallback);
-    }
-
-    public long InAnyLong(string name, long fallback) {
-        string v = this.InAny(name).Trim();
-        if (v.Length == 0) { return fallback; }
-        return Filter.ToLong(v, fallback);
-    }
-
-    public double InAnyDouble(string name, double fallback) {
-        string v = this.InAny(name).Trim();
-        if (v.Length == 0) { return fallback; }
-        double r = fallback;
-        try { r = Convert.ToDouble(v); } catch (Exception _e) { r = fallback; }
-        return r;
-    }
-
-    public bool InAnyBool(string name, bool fallback) {
-        string v = this.InAny(name).Trim().ToLower();
-        if (v.Length == 0) { return fallback; }
-        if (v == "1" || v == "true" || v == "yes" || v == "on") { return true; }
-        if (v == "0" || v == "false" || v == "no" || v == "off") { return false; }
-        return fallback;
-    }
-
-    public bool HasInAny(string name) {
-        if (this.HasIn(name)) { return true; }
-        JsonDoc doc = this.Ctx().JsonDoc();
-        if (doc == null) { return false; }
-        return doc.Get(doc.root, name) >= 0;
-    }
-
-    public string NeedAny(string name, string label) {
-        string v = this.InAny(name).Trim();
-        if (v.Length == 0) {
-            this.Fail(400, "0004", label + "不能为空");
-        }
-        return v;
-    }
+    /* ---- 取参转发（底层 Zan.Web.HttpContext.In* 已原生合一支持 route/query/form/JSON 顶层回退） ---- */
+    public string InAny(string name) { return this.In(name); }
+    public string InAnyRaw(string name) { return this.InRaw(name); }
+    public int InAnyInt(string name) { return this.InInt(name, 0); }
+    public int InAnyInt(string name, int fallback) { return this.InInt(name, fallback); }
+    public long InAnyLong(string name, long fallback) { return this.InLong(name, fallback); }
+    public double InAnyDouble(string name, double fallback) { return this.InDouble(name, fallback); }
+    public bool InAnyBool(string name, bool fallback) { return this.InBool(name, fallback); }
+    public bool HasInAny(string name) { return this.HasIn(name); }
+    public string NeedAny(string name, string label) { return this.Need(name, label); }
 
     public int NeedAnyInt(string name, string label) {
-        string v = this.InAny(name).Trim();
+        string v = this.In(name);
         if (v.Length == 0) {
             this.Fail(400, "0004", label + "不能为空");
         }
-        int n = HttpContext.ParseIntStrict(v, 0);
+        int n = Filter.ToInt(v, 0);
         if (n <= 0) {
             this.Fail(400, "0004", label + "不合法");
         }
@@ -602,16 +507,16 @@ public abstract class AppController : Controller {
 
     public ListQuery PagedAny(string defaultSort, int defaultLimit) {
         StrMap query = this.Ctx().EnsureQuery();
-        string page = this.InAny("page").Trim();
+        string page = this.In("page");
         if (page.Length > 0 && query.Get("page").Length == 0) {
             query.Set("page", page);
         }
-        string size = this.InAny("pageSize").Trim();
-        if (size.Length == 0) { size = this.InAny("limit").Trim(); }
+        string size = this.In("pageSize");
+        if (size.Length == 0) { size = this.In("limit"); }
         if (size.Length > 0 && query.Get("limit").Length == 0) {
             query.Set("limit", size);
         }
-        string kw = this.InAny("kw").Trim();
+        string kw = this.In("kw");
         if (kw.Length > 0 && query.Get("kw").Length == 0) {
             query.Set("kw", kw);
         }

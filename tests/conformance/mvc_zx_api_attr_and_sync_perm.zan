@@ -18,10 +18,9 @@ class ZxOrdersController : AppController {
 
     [Api("POST", "保存订单", Perm = PermBit.Update, Lock = "user", LockMs = 2000, ApiMax = 50)]
     public void Save() {
-        string sn = this.In("sn");
-        this.CheckEmpty(sn, "订单号不能为空");
+        string sn = this.Need("sn", "订单号");
         this.LockKey("sn:" + sn, 1500, "订单锁定中，剩余 {#s} 秒");
-        this.Ok("{\"sn\":\"" + sn + "\"}");
+        this.Ok("sn", sn);
         this.UnlockKey(180);
     }
 

@@ -46,7 +46,7 @@ class Program {
             DemoApiCtrl api = new DemoApiCtrl();
             api.Bind(ctx);
             api.Ping();
-            JsonDoc doc = Json.Doc(ctx.ResponseBody());
+            JsonDoc doc = JsonDoc.Parse(ctx.ResponseBody());
             if (doc.Get("code", -1) != 0 || doc.Get("data.pong", 0) != 1 || doc.Get("traceId", "") != "tr-101") {
                 throw new Exception("ApiController.Ok kv failed: " + ctx.ResponseBody());
             }
@@ -56,7 +56,7 @@ class Program {
             DemoApiCtrl api2 = new DemoApiCtrl();
             api2.Bind(ctx2);
             api2.SendEntity();
-            JsonDoc doc2 = Json.Doc(ctx2.ResponseBody());
+            JsonDoc doc2 = JsonDoc.Parse(ctx2.ResponseBody());
             if (doc2.Get("data.id", 0L) != 77L || doc2.Get("data.name", "") != "A\"B") {
                 throw new Exception("ApiController.OkData failed: " + ctx2.ResponseBody());
             }
@@ -66,7 +66,7 @@ class Program {
             DemoAdminCtrl adm = new DemoAdminCtrl();
             adm.Bind(ctx3);
             adm.ListRows();
-            JsonDoc doc3 = Json.Doc(ctx3.ResponseBody());
+            JsonDoc doc3 = JsonDoc.Parse(ctx3.ResponseBody());
             if (doc3.Get("resp_code", "") != "0000" || doc3.Get("data.total", 0) != 25 || doc3.Get("data.data[1].name", "") != "two") {
                 throw new Exception("AdminUiProtocol.WriteListData<T> failed: " + ctx3.ResponseBody());
             }
@@ -76,7 +76,7 @@ class Program {
             DemoAdminCtrl adm2 = new DemoAdminCtrl();
             adm2.Bind(ctx4);
             adm2.QuickOk();
-            JsonDoc doc4 = Json.Doc(ctx4.ResponseBody());
+            JsonDoc doc4 = JsonDoc.Parse(ctx4.ResponseBody());
             if (!doc4.Get("data.sent", false) || doc4.Get("data.retryAfter", 0) != 60) {
                 throw new Exception("AdminUiProtocol.Ok kv failed: " + ctx4.ResponseBody());
             }

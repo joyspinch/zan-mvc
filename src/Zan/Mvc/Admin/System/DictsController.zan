@@ -197,15 +197,9 @@ public class DictsController : AdminController {
         int id = this.InAnyInt("id", 0);
         SysDictType t = await this.SysDictType.ById(id);
         if (t == null) { this.Fail(404, "0404", "字典类型不存在"); }
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("id", t.id);
-        w.WriteProperty("code", t.code);
-        w.WriteProperty("name", t.name);
-        w.WriteProperty("description", t.description);
-        w.WriteProperty("status", Convert.ToString(t.status));
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.Ok(this,
+            "id", t.id, "code", t.code, "name", t.name,
+            "description", t.description, "status", Convert.ToString(t.status));
     }
 
     [HttpPut]
@@ -254,16 +248,9 @@ public class DictsController : AdminController {
         int id = this.InAnyInt("id", 0);
         SysDictItem it = await this.SysDictItem.ById(id);
         if (it == null) { this.Fail(404, "0404", "字典条目不存在"); }
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("id", it.id);
-        w.WriteProperty("typeCode", it.typeCode);
-        w.WriteProperty("label", it.label);
-        w.WriteProperty("value", it.value);
-        w.WriteProperty("sortOrder", it.sortOrder);
-        w.WriteProperty("status", Convert.ToString(it.status));
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.Ok(this,
+            "id", it.id, "typeCode", it.typeCode, "label", it.label,
+            "value", it.value, "sortOrder", it.sortOrder, "status", Convert.ToString(it.status));
     }
 
     [HttpPost]
