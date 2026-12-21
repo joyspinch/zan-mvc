@@ -1,3 +1,4 @@
+using System.Text;
 using System;
 using Zan.Json;
 
@@ -160,14 +161,33 @@ public class ColumnDraft {
 
     /* "shop_order" → "ShopOrder"。 */
     static string Pascal(string snake) {
-        string outName = "";
+        StringBuilder sb = new StringBuilder();
         bool up = true;
+        int segStart = -1;
         for (int i = 0; i < snake.Length; i = i + 1) {
-            string ch = snake.Substring(i, 1);
-            if (ch == "_") { up = true; continue; }
-            if (up) { outName = outName + ch.ToUpper(); up = false; }
-            else { outName = outName + ch; }
+            int c = snake[i] & 255;
+            if (c == 95) {
+                if (segStart >= 0) {
+                    sb.Append(snake.Substring(segStart, i - segStart));
+                    segStart = -1;
+                }
+                up = true;
+                continue;
+            }
+            if (up) {
+                if (segStart >= 0) {
+                    sb.Append(snake.Substring(segStart, i - segStart));
+                    segStart = -1;
+                }
+                sb.Append(snake.Substring(i, 1).ToUpper());
+                up = false;
+            } else if (segStart < 0) {
+                segStart = i;
+            }
         }
-        return outName;
+        if (segStart >= 0) {
+            sb.Append(snake.Substring(segStart, snake.Length - segStart));
+        }
+        return sb.ToString();
     }
 }

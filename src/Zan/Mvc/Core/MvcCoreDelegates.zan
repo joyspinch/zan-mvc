@@ -10,6 +10,10 @@ using Zan.Web;
 using Zan.Mvc.Model;
 using Zan.Mvc.Security;
 
+using Zan.Mvc;
+using Zan.Mvc.Services;
+using Zan.Mvc.Dao;
+using Zan.Mvc.Admin;
 namespace Zan.Mvc.Core;
 
 /* AI 预付算力余额拦截扩展点：调用上游大模型前执行，返回非空错误文案表示余额不足或策略拦截。 */
@@ -110,3 +114,15 @@ public async delegate void TokenClaimsFn(IDbConnection db, SysUser user, Diction
 
 /* 自定义主体令牌版本号校验扩展点：用于非 SysUser 主体（如店铺/租户会话令牌）的版本号校验；返回 < 0 时回退默认 AuthUser 校验。 */
 public async delegate int TokenVersionHookFn(string uid);
+
+/* 项目侧 WebApp 接线委托：Boot 装配完标准件之后、路由注册之前调用。 */
+public delegate void AppFn(WebApp app);
+
+/* 项目侧路由注册委托：经此挂点执行编译期属性路由注册。 */
+public delegate void RouteFn(WebApp app);
+
+/* Schema 初始化回调：与 Schema 共用持约连接，必须幂等。 */
+public async delegate bool SchemaHookFn(IDbConnection db);
+
+/* 表结构与种子数据扩展挂点：启动时由 Boot 一次性应用。 */
+public async delegate bool SeedFn(IZanSql fsql);

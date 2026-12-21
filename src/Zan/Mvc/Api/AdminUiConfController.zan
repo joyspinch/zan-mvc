@@ -424,16 +424,33 @@ public class AdminUiConfController : Zan.Mvc.AdminApiController {
     }
 
     private static string SlugifyPath(string path, int index) {
-        string clean = "";
+        StringBuilder sb = new StringBuilder();
+        bool lastDash = false;
         if (path != null) {
+            int segStart = -1;
             for (int i = 0; i < path.Length; i = i + 1) {
-                string ch = path.Substring(i, 1);
-                bool ok = (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9");
-                if (ok) { clean = clean + ch; }
-                else if (clean.Length > 0 && !clean.EndsWith("-")) { clean = clean + "-"; }
+                int c = path[i] & 255;
+                bool ok = (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57);
+                if (ok) {
+                    if (segStart < 0) { segStart = i; }
+                    lastDash = false;
+                } else {
+                    if (segStart >= 0) {
+                        sb.Append(path.Substring(segStart, i - segStart));
+                        segStart = -1;
+                    }
+                    if (sb.Length > 0 && !lastDash) {
+                        sb.Append("-");
+                        lastDash = true;
+                    }
+                }
+            }
+            if (segStart >= 0) {
+                sb.Append(path.Substring(segStart, path.Length - segStart));
             }
         }
-        while (clean.EndsWith("-")) {
+        string clean = sb.ToString();
+        if (clean.EndsWith("-")) {
             clean = clean.Substring(0, clean.Length - 1);
         }
         if (clean.Length == 0) { clean = "item" + Convert.ToString(index); }

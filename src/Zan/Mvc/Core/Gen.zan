@@ -19,12 +19,12 @@ public partial class Gen {
         int n = name.Length;
         if (n == 0 || n > 64) { return false; }
         for (int i = 0; i < n; i = i + 1) {
-            string ch = name.Substring(i, 1);
-            bool upper = ch >= "A" && ch <= "Z";
-            bool lower = ch >= "a" && ch <= "z";
-            bool digit = ch >= "0" && ch <= "9";
+            int c = name[i] & 255;
+            bool upper = c >= 65 && c <= 90;
+            bool lower = c >= 97 && c <= 122;
+            bool digit = c >= 48 && c <= 57;
             if (i == 0 && !lower && !upper) { return false; }
-            if (!lower && !upper && !digit && ch != "_") { return false; }
+            if (!lower && !upper && !digit && c != 95) { return false; }
         }
         return true;
     }
@@ -280,8 +280,8 @@ public partial class Gen {
         if (w.Length == 0 || w.Length > 16) { return ""; }
         int n = 0;
         while (n < w.Length) {
-            string ch = w.Substring(n, 1);
-            if (ch < "0" || ch > "9") { break; }
+            int c = w[n] & 255;
+            if (c < 48 || c > 57) { break; }
             n = n + 1;
         }
         if (n == 0) { return ""; }

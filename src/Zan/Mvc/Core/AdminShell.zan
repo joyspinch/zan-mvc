@@ -295,3 +295,43 @@ public class AdminShell {
         return "<button class=\"ai-fab\" type=\"button\" data-ai-btn title=\"" + label + "\">AI</button>\n";
     }
 }
+
+class ShellAssetEntry {
+    public string url;
+    public bool deferred;
+
+    public ShellAssetEntry(string url, bool deferred) {
+        this.url = url;
+        this.deferred = deferred;
+    }
+}
+
+class ShellModuleEntry {
+    public string selector;
+    public string script;
+    public string style;
+    public string tabPrefix;
+    public string tabParam;
+
+    public ShellModuleEntry(string selector, string script, string style, string tabPrefix, string tabParam) {
+        this.selector = selector;
+        this.script = script;
+        this.style = style;
+        this.tabPrefix = tabPrefix;
+        this.tabParam = tabParam;
+    }
+}
+
+class ShellWidgetEntry {
+    public string id;
+    public string html;
+    public ShellWidgetFn renderer;
+    public string permAction;
+
+    public ShellWidgetEntry(string id, string html, ShellWidgetFn renderer, string permAction) {
+        this.id = id;
+        this.html = html;
+        this.renderer = renderer;
+        this.permAction = permAction;
+    }
+}
