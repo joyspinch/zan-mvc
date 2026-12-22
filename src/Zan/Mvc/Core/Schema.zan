@@ -16,23 +16,28 @@ namespace Zan.Mvc.Core;
 public class Schema {
     static SchemaHookFn beforeSchema;
     static SchemaHookFn afterSchema;
+    static object syncLock = new object();
     static List<Meta[]> extraModelGroups;
     static List<string> syncedTables = new List<string>();
 
     public static List<string> SyncedTables() {
         List<string> copy = new List<string>();
-        for (int i = 0; i < syncedTables.Count; i = i + 1) {
-            copy.Add(syncedTables[i]);
+        lock (syncLock) {
+            for (int i = 0; i < syncedTables.Count; i = i + 1) {
+                copy.Add(syncedTables[i]);
+            }
         }
         return copy;
     }
 
     private static void TrackModels(Meta[] models) {
         if (models == null) { return; }
-        for (int i = 0; i < models.Length; i = i + 1) {
-            if (models[i] == null || models[i].Table == null || models[i].Table.Length == 0) { continue; }
-            string t = models[i].Table;
-            if (!syncedTables.Contains(t)) { syncedTables.Add(t); }
+        lock (syncLock) {
+            for (int i = 0; i < models.Length; i = i + 1) {
+                if (models[i] == null || models[i].Table == null || models[i].Table.Length == 0) { continue; }
+                string t = models[i].Table;
+                if (!syncedTables.Contains(t)) { syncedTables.Add(t); }
+            }
         }
     }
 
@@ -47,8 +52,10 @@ public class Schema {
     /* 模块/扩展包注册自有的 CodeFirst 模型组（在 Boot.Run 之前调用），免于耦合到核心 FrameworkModels。 */
     public static void AddModels(Meta[] models) {
         if (models == null || models.Length == 0) { return; }
-        if (extraModelGroups == null) { extraModelGroups = new List<Meta[]>(); }
-        extraModelGroups.Add(models);
+        lock (syncLock) {
+            if (extraModelGroups == null) { extraModelGroups = new List<Meta[]>(); }
+            extraModelGroups.Add(models);
+        }
     }
 
     public static void AddModel(Meta model) {

@@ -685,9 +685,16 @@ public class DepartmentsController : AdminController {
         DataScope sc = await this.Scope();
         long now = WebApp.NowSeconds();
         int moved = 0;
-        for (int i = 0; i < ids.Count; i = i + 1) {
-            SysUser u = await this.SysUser.ById(ids[i]);
-            if (u == null || u.tenantId != tenantId) { continue; }
+        IDbConnection db = this.Held();
+        List<SysUser> users = new List<SysUser>();
+        for (int start = 0; start < ids.Count; start = start + ListBatchSize) {
+            SelectQuery<SysUser> q = db.Select<SysUser>();
+            q.inner.WhereEq("tenantId", tenantId);
+            q.inner.WhereIn("id", IdBatch(ids, start));
+            users.AddRange(await q.ToListAsync());
+        }
+        for (int i = 0; i < users.Count; i = i + 1) {
+            SysUser u = users[i];
             if (!sc.Any() && u.departmentId > 0 && !sc.Covers(u.id, u.departmentId)) { continue; }
             if (sc.Mine() && u.id != sc.UserId()) { continue; }
             if (u.departmentId == dept.id) { continue; }
@@ -718,9 +725,17 @@ public class DepartmentsController : AdminController {
         DataScope sc = await this.Scope();
         long now = WebApp.NowSeconds();
         int removed = 0;
-        for (int i = 0; i < ids.Count; i = i + 1) {
-            SysUser u = await this.SysUser.ById(ids[i]);
-            if (u == null || u.tenantId != tenantId || u.departmentId != dept.id) { continue; }
+        IDbConnection db = this.Held();
+        List<SysUser> users = new List<SysUser>();
+        for (int start = 0; start < ids.Count; start = start + ListBatchSize) {
+            SelectQuery<SysUser> q = db.Select<SysUser>();
+            q.inner.WhereEq("tenantId", tenantId);
+            q.inner.WhereEq("departmentId", dept.id);
+            q.inner.WhereIn("id", IdBatch(ids, start));
+            users.AddRange(await q.ToListAsync());
+        }
+        for (int i = 0; i < users.Count; i = i + 1) {
+            SysUser u = users[i];
             if (!sc.Any() && !sc.Covers(u.id, u.departmentId)) { continue; }
             int n = await this.SysUser.UpdateProfile(
                 u.id, u.username, u.nickname, u.email, u.mobile, 0, u.status, now);

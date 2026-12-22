@@ -14,6 +14,7 @@ public class Settings {
     public static const int CacheSeconds = 60;
 
     /* 本 worker 按 tenantId 的设置缓存及过期时间，配合 SysRateBucket("settings:epoch") 实现零 Redis 跨进程即时失效。 */
+    private static object cacheLock = new object();
     private static Dictionary<int, StrMap> cacheByTenant = new Dictionary<int, StrMap>();
     private static Dictionary<int, long> expiresByTenant = new Dictionary<int, long>();
     private static Dictionary<int, StrMap> ownCacheByTenant = new Dictionary<int, StrMap>();
@@ -40,10 +41,14 @@ public class Settings {
         } catch (Exception _ex) {
             return;
         }
-        if (remoteEpoch != localEpoch) {
-            ForgetLocal();
-            localEpoch = remoteEpoch;
+        bool changed = false;
+        lock (cacheLock) {
+            if (remoteEpoch != localEpoch) {
+                localEpoch = remoteEpoch;
+                changed = true;
+            }
         }
+        if (changed) { ForgetLocal(); }
     }
 
     public static void Prime(StrMap m) {
@@ -55,8 +60,11 @@ public class Settings {
     }
 
     public static void PrimeFor(int tenantId, StrMap m, int cacheSeconds) {
-        cacheByTenant[tenantId] = m;
-        expiresByTenant[tenantId] = WebApp.NowSeconds() + (long)cacheSeconds;
+        long expAt = WebApp.NowSeconds() + (long)cacheSeconds;
+        lock (cacheLock) {
+            cacheByTenant[tenantId] = m;
+            expiresByTenant[tenantId] = expAt;
+        }
     }
 
     /* 加载所有设置（默认平台 tenantId=0）。 */
@@ -95,15 +103,19 @@ public class Settings {
         long now = WebApp.NowSeconds();
         long exp = 0;
         StrMap cached = null;
-        if (expiresByTenant.TryGetValue(tenantId, out exp) && now < exp
-            && cacheByTenant.TryGetValue(tenantId, out cached) && cached != null) {
-            return cached;
+        lock (cacheLock) {
+            if (expiresByTenant.TryGetValue(tenantId, out exp) && now < exp
+                && cacheByTenant.TryGetValue(tenantId, out cached) && cached != null) {
+                return cached;
+            }
         }
         IDbConnection db = connection;
         if (db == null) { db = await AuthUser.Lease(); }
         if (db == null) {
             /* 数据库不可用时返回旧缓存，下次读取时重试。 */
-            if (cacheByTenant.TryGetValue(tenantId, out cached) && cached != null) { return cached; }
+            lock (cacheLock) {
+                if (cacheByTenant.TryGetValue(tenantId, out cached) && cached != null) { return cached; }
+            }
             return new StrMap();
         }
         StrMap m = new StrMap();
@@ -133,8 +145,10 @@ public class Settings {
         if (tenantId == 0) {
             Fmt.SetOffsetMinutes(Filter.ToInt(m.Get(SettingKeys.SiteTimezone), 0));
         }
-        cacheByTenant[tenantId] = m;
-        expiresByTenant[tenantId] = now + CacheSeconds;
+        lock (cacheLock) {
+            cacheByTenant[tenantId] = m;
+            expiresByTenant[tenantId] = now + CacheSeconds;
+        }
         return m;
     }
 
@@ -153,14 +167,18 @@ public class Settings {
         long now = WebApp.NowSeconds();
         long exp = 0;
         StrMap cached = null;
-        if (ownExpiresByTenant.TryGetValue(tenantId, out exp) && now < exp
-            && ownCacheByTenant.TryGetValue(tenantId, out cached) && cached != null) {
-            return cached;
+        lock (cacheLock) {
+            if (ownExpiresByTenant.TryGetValue(tenantId, out exp) && now < exp
+                && ownCacheByTenant.TryGetValue(tenantId, out cached) && cached != null) {
+                return cached;
+            }
         }
         IDbConnection db = connection;
         if (db == null) { db = await AuthUser.Lease(); }
         if (db == null) {
-            if (ownCacheByTenant.TryGetValue(tenantId, out cached) && cached != null) { return cached; }
+            lock (cacheLock) {
+                if (ownCacheByTenant.TryGetValue(tenantId, out cached) && cached != null) { return cached; }
+            }
             return new StrMap();
         }
         StrMap m = new StrMap();
@@ -174,23 +192,29 @@ public class Settings {
         } finally {
             if (connection == null) { AuthUser.Give(db); }
         }
-        ownCacheByTenant[tenantId] = m;
-        ownExpiresByTenant[tenantId] = now + CacheSeconds;
+        lock (cacheLock) {
+            ownCacheByTenant[tenantId] = m;
+            ownExpiresByTenant[tenantId] = now + CacheSeconds;
+        }
         return m;
     }
 
     /* 仅清理当前进程本地设置缓存。 */
     public static void ForgetLocal() {
-        cacheByTenant = new Dictionary<int, StrMap>();
-        expiresByTenant = new Dictionary<int, long>();
-        ownCacheByTenant = new Dictionary<int, StrMap>();
-        ownExpiresByTenant = new Dictionary<int, long>();
+        lock (cacheLock) {
+            cacheByTenant = new Dictionary<int, StrMap>();
+            expiresByTenant = new Dictionary<int, long>();
+            ownCacheByTenant = new Dictionary<int, StrMap>();
+            ownExpiresByTenant = new Dictionary<int, long>();
+        }
     }
 
     public static void ForgetTenantLocal(int tenantId) {
         if (tenantId <= 0) { ForgetLocal(); return; }
-        expiresByTenant[tenantId] = 0;
-        ownExpiresByTenant[tenantId] = 0;
+        lock (cacheLock) {
+            expiresByTenant[tenantId] = 0;
+            ownExpiresByTenant[tenantId] = 0;
+        }
     }
 
     /* 写入设置后在同一请求连接上递增跨进程版本号，确保其余 Worker 下一次读取立即刷新。 */

@@ -126,14 +126,14 @@ public class PermTable {
 
     internal static async bool ReloadRoles(IZanSql fsql, long version) {
         if (!Loading(version) || fsql == null) { return false; }
-        List<SysRole> rows = await fsql.Select<SysRole>().ToListAsync();
+        List<SysRole> rows = await fsql.Select<SysRole>().Where(a => a.status == 1).ToListAsync();
         List<SysRoleGrant> grants = await fsql.Select<SysRoleGrant>().OrderBy(a => a.id).ToListAsync();
         return await PublishRoles(version, rows, grants);
     }
 
     internal static async bool RolesChangedSince(IZanSql fsql, long version) {
         if (version == 0) { return true; }
-        List<SysRole> rows = await fsql.Select<SysRole>().ToListAsync();
+        List<SysRole> rows = await fsql.Select<SysRole>().Where(a => a.status == 1).ToListAsync();
         List<SysRoleGrant> grants = await fsql.Select<SysRoleGrant>().OrderBy(a => a.id).ToListAsync();
         if (RoleVersion() != version) { return false; }
         int active = 0;

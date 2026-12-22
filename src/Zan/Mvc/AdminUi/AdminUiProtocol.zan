@@ -398,4 +398,312 @@ public class AdminUiProtocol {
         w.WriteProperty("Type", "DateRange");
         w.WriteEndObject();
     }
+
+    /* ---- view.vlist 与通用动态表单统一原语（收拢下游重复 VlistHelper / ItemHelper） ---- */
+
+    public static void WriteConf(JsonWriter w, string innerKey, string innerName,
+                                 bool showPages = true, int pageSize = 20,
+                                 bool allowExport = true, string tabMode = "tags",
+                                 string sharedFiltersCsv = "") {
+        w.WritePropertyName("Conf");
+        w.WriteStartObject();
+        w.WriteProperty("showPages", showPages);
+        w.WriteProperty("pageSize", pageSize);
+        w.WriteProperty("pageSizes", "10,20,50,100");
+        w.WriteProperty("Local", false);
+        w.WriteProperty("TreeData", false);
+        w.WriteProperty("import", false);
+        w.WriteProperty("export", allowExport);
+        w.WriteProperty("innerKey", innerKey);
+        w.WriteProperty("innerName", innerName);
+        if (tabMode != null && tabMode.Length > 0) { w.WriteProperty("tabMode", tabMode); }
+        if (sharedFiltersCsv != null && sharedFiltersCsv.Length > 0) {
+            w.WritePropertyName("sharedFilterFields");
+            w.WriteStartArray();
+            List<string> fields = sharedFiltersCsv.Split(",");
+            for (int i = 0; i < fields.Count; i = i + 1) {
+                string f = fields[i].Trim();
+                if (f.Length > 0) { w.WriteString(f); }
+            }
+            w.WriteEndArray();
+        }
+        w.WriteEndObject();
+    }
+
+    public static void WriteCol(JsonWriter w, string field, string headerName, string type,
+                                int width, bool sortable = false, string opts = "") {
+        w.WriteStartObject();
+        w.WriteProperty("headerName", headerName);
+        w.WriteProperty("field", field);
+        w.WriteProperty("type", type);
+        w.WriteProperty("sortable", sortable);
+        w.WriteProperty("editable", false);
+        if (width > 0) { w.WriteProperty("width", width); }
+        if (opts != null && opts.Length > 0) {
+            w.WritePropertyName("options");
+            WriteOptArray(w, opts);
+        }
+        w.WriteEndObject();
+    }
+
+    public static void WriteTab(JsonWriter w, string name, string field, string value) {
+        w.WriteStartObject();
+        w.WriteProperty("Name", name);
+        w.WriteProperty("Field", field);
+        w.WriteProperty("Index", value);
+        w.WriteProperty("Value", value);
+        w.WriteEndObject();
+    }
+
+    public static void WriteVisibleWhen(JsonWriter w, string field, string value) {
+        if (field == null || field.Length == 0) { return; }
+        w.WritePropertyName("visibleWhen");
+        w.WriteStartObject();
+        w.WriteProperty("field", field);
+        w.WriteProperty("equals", value != null ? value : "");
+        w.WriteEndObject();
+    }
+
+    public static void WriteFormField(JsonWriter w, string field, string label, string comp,
+                                      int span, bool req, string ph, string defVal, string opts,
+                                      string showField = "", string showValue = "") {
+        w.WriteStartObject();
+        w.WriteProperty("field", field);
+        w.WriteProperty("label", label);
+        w.WriteProperty("component", comp);
+        WriteVisibleWhen(w, showField, showValue);
+        w.WriteProperty("span", span);
+        if (req) { w.WriteProperty("required", true); }
+        if (ph != null && ph.Length > 0) { w.WriteProperty("placeholder", ph); }
+        if (defVal != null && defVal.Length > 0) { w.WriteProperty("defaultValue", defVal); }
+        if (opts != null && opts.Length > 0) {
+            w.WritePropertyName("options");
+            WriteOptArray(w, opts);
+        }
+        w.WriteEndObject();
+    }
+
+    public static void WriteFormFieldInt(JsonWriter w, string field, string label, int span,
+                                         bool required, string placeholder, int defVal) {
+        w.WriteStartObject();
+        w.WriteProperty("field", field);
+        w.WriteProperty("label", label);
+        w.WriteProperty("component", "input-number");
+        w.WriteProperty("span", span);
+        if (required) { w.WriteProperty("required", true); }
+        if (placeholder != null && placeholder.Length > 0) { w.WriteProperty("placeholder", placeholder); }
+        w.WriteProperty("defaultValue", defVal);
+        w.WriteEndObject();
+    }
+
+    public static void WriteFormFieldDouble(JsonWriter w, string field, string label, int span,
+                                            bool required, string placeholder, double defVal) {
+        w.WriteStartObject();
+        w.WriteProperty("field", field);
+        w.WriteProperty("label", label);
+        w.WriteProperty("component", "input-number");
+        w.WriteProperty("span", span);
+        if (required) { w.WriteProperty("required", true); }
+        if (placeholder != null && placeholder.Length > 0) { w.WriteProperty("placeholder", placeholder); }
+        w.WriteProperty("defaultValue", defVal);
+        w.WriteEndObject();
+    }
+
+    public static void StartFormSection(JsonWriter w, string id, string heading, int columns = 24) {
+        w.WritePropertyName("sections");
+        w.WriteStartArray();
+        w.WriteStartObject();
+        w.WriteProperty("id", id);
+        w.WriteProperty("title", heading);
+        w.WriteProperty("columns", columns);
+        w.WritePropertyName("fields");
+        w.WriteStartArray();
+    }
+
+    public static void EndFormSection(JsonWriter w) {
+        w.WriteEndArray();
+        w.WriteEndObject();
+        w.WriteEndArray();
+    }
+
+    public static string FinishListPage(JsonWriter page, JsonWriter rows) {
+        string json = rows.ToJson();
+        page.WriteRawProperty("data", json);
+        page.WriteRawProperty("list", json);
+        page.WriteEndObject();
+        return page.ToJson();
+    }
+
+    public static void WriteToolWithTabs(JsonWriter w, string mode, string name, string action,
+                                         string btnType, string confOrActionUrl, string saveOrConfirmUrl,
+                                         bool needRow = false, bool dangerGuard = false, string tabsCsv = "",
+                                         string argsTemplate = "", string visibleField = "", string previewUrl = "") {
+        w.WriteStartObject();
+        w.WriteProperty("Name", name);
+        w.WriteProperty("Action", action);
+        w.WriteProperty("Type", btnType);
+        w.WriteProperty("mode", mode);
+        WriteVisibleWhen(w, visibleField, "1");
+        if (needRow) { w.WriteProperty("needRow", true); }
+        if (dangerGuard) { w.WriteProperty("dangerGuard", true); }
+        if (argsTemplate != null && argsTemplate.Length > 0) { w.WriteProperty("argsTemplate", argsTemplate); }
+        if (mode == "form") {
+            if (previewUrl != null && previewUrl.Length > 0) { w.WriteProperty("previewUrl", previewUrl); }
+            if (confOrActionUrl != null && confOrActionUrl.Length > 0) { w.WriteProperty("confUrl", confOrActionUrl); }
+            if (saveOrConfirmUrl != null && saveOrConfirmUrl.Length > 0) { w.WriteProperty("saveUrl", saveOrConfirmUrl); }
+        } else if (mode == "confirm") {
+            if (confOrActionUrl != null && confOrActionUrl.Length > 0) { w.WriteProperty("actionUrl", confOrActionUrl); }
+            if (saveOrConfirmUrl != null && saveOrConfirmUrl.Length > 0) { w.WriteProperty("confirmText", saveOrConfirmUrl); }
+        } else if (mode == "iframe") {
+            if (confOrActionUrl != null && confOrActionUrl.Length > 0) { w.WriteProperty("url", confOrActionUrl); }
+        }
+        if (tabsCsv != null && tabsCsv.Length > 0) {
+            w.WritePropertyName("Tabs");
+            w.WriteStartArray();
+            List<string> parts = tabsCsv.Split(",");
+            for (int i = 0; i < parts.Count; i = i + 1) {
+                string t = parts[i].Trim();
+                if (t.Length > 0) { w.WriteString(t); }
+            }
+            w.WriteEndArray();
+        }
+        w.WriteEndObject();
+    }
+
+    public static void WriteDetailTool(JsonWriter w, string name, string action, string btnType,
+                                       string detailUrl, bool needRow = false, string argsTemplate = "") {
+        w.WriteStartObject();
+        w.WriteProperty("Name", name);
+        w.WriteProperty("Action", action);
+        w.WriteProperty("Type", btnType);
+        w.WriteProperty("mode", "detail");
+        if (needRow) { w.WriteProperty("needRow", true); }
+        w.WriteProperty("detailUrl", detailUrl);
+        w.WriteProperty("method", "get");
+        if (argsTemplate != null && argsTemplate.Length > 0) { w.WriteProperty("argsTemplate", argsTemplate); }
+        w.WriteEndObject();
+    }
+
+    public static void WriteSwitchTabAction(JsonWriter w, string name, string action, string targetTab,
+                                            string mapTargetKey, string mapSourceField,
+                                            string btnType = "default", string fixedPairsCsv = "") {
+        w.WriteStartObject();
+        w.WriteProperty("Name", name);
+        w.WriteProperty("Action", action);
+        w.WriteProperty("Type", btnType);
+        w.WriteProperty("mode", "switchtab");
+        w.WriteProperty("needRow", true);
+        w.WriteProperty("targetTab", targetTab);
+        w.WritePropertyName("paramsMap");
+        w.WriteStartObject();
+        if (fixedPairsCsv != null && fixedPairsCsv.Length > 0) {
+            List<string> pairs = fixedPairsCsv.Split(",");
+            for (int i = 0; i < pairs.Count; i = i + 1) {
+                List<string> kv = pairs[i].Split("=");
+                if (kv.Count >= 2 && kv[0].Trim().Length > 0) {
+                    w.WriteProperty(kv[0].Trim(), kv[1].Trim());
+                }
+            }
+        }
+        w.WriteProperty(mapTargetKey, mapSourceField);
+        w.WriteEndObject();
+        w.WriteEndObject();
+    }
+
+    public static void WriteStatusConfirmTool(JsonWriter w, string name, string action, string btnType,
+                                              string actionUrl, string confirmText, int operateType,
+                                              bool isDelete = false, bool dangerGuard = false,
+                                              string argsTemplate = "") {
+        w.WriteStartObject();
+        w.WriteProperty("Name", name);
+        w.WriteProperty("Action", action);
+        w.WriteProperty("Type", btnType);
+        w.WriteProperty("mode", "confirm");
+        w.WriteProperty("needRow", true);
+        if (dangerGuard) { w.WriteProperty("dangerGuard", true); }
+        if (argsTemplate != null && argsTemplate.Length > 0) { w.WriteProperty("argsTemplate", argsTemplate); }
+        w.WriteProperty("actionUrl", actionUrl);
+        w.WriteProperty("confirmText", confirmText);
+        w.WritePropertyName("payload");
+        w.WriteStartObject();
+        w.WriteProperty("operateType", operateType);
+        if (isDelete) { w.WriteProperty("delete", true); }
+        w.WriteEndObject();
+        w.WriteEndObject();
+    }
+
+    public static void WriteBatchRowsField(JsonWriter w, string outputField, string label,
+                                           string idField, string sourceField, string sourceLabel,
+                                           string targetField, string targetLabel,
+                                           string targetComponent = "input",
+                                           bool copySourceAsDefault = true,
+                                           string placeholder = "",
+                                           bool required = false) {
+        w.WriteStartObject();
+        w.WriteProperty("field", outputField);
+        w.WriteProperty("label", label);
+        w.WriteProperty("component", "batch-rows");
+        w.WriteProperty("span", 24);
+        w.WriteProperty("required", required);
+        w.WritePropertyName("props");
+        w.WriteStartObject();
+        w.WriteProperty("idField", idField);
+        w.WriteProperty("sourceField", sourceField);
+        w.WriteProperty("sourceLabel", sourceLabel);
+        w.WriteProperty("targetField", targetField);
+        w.WriteProperty("targetLabel", targetLabel);
+        w.WriteProperty("targetComponent", targetComponent);
+        w.WriteProperty("copySourceAsDefault", copySourceAsDefault);
+        w.WriteProperty("required", required);
+        if (placeholder != null && placeholder.Length > 0) { w.WriteProperty("placeholder", placeholder); }
+        w.WriteEndObject();
+        w.WriteEndObject();
+    }
+
+    public static void WritePicker(JsonWriter w, string field, string label, string url, string key, string columns,
+                                   bool multiple = true, bool required = true, string depends = "pin", int limit = 0,
+                                   string showField = "", string showValue = "") {
+        w.WriteStartObject();
+        w.WriteProperty("field", field);
+        w.WriteProperty("label", label);
+        w.WriteProperty("component", "custom");
+        w.WriteProperty("customType", "table-picker");
+        WriteVisibleWhen(w, showField, showValue);
+        w.WriteProperty("span", 24);
+        w.WriteProperty("required", required);
+        w.WritePropertyName("props");
+        w.WriteStartObject();
+        w.WriteProperty("url", url);
+        w.WriteProperty("method", "get");
+        w.WriteProperty("rowKey", key);
+        w.WriteProperty("multiple", multiple);
+        w.WriteProperty("joinArray", true);
+        w.WriteProperty("pageSize", 8);
+        w.WriteProperty("maxHeight", 214);
+        w.WriteProperty("limit", limit);
+        w.WritePropertyName("dependsOn");
+        w.WriteStartArray();
+        if (depends != null && depends.Length > 0) {
+            List<string> deps = depends.Split(",");
+            for (int i = 0; i < deps.Count; i = i + 1) {
+                if (deps[i].Length > 0) { w.WriteString(deps[i]); }
+            }
+        }
+        w.WriteEndArray();
+        w.WritePropertyName("columns");
+        w.WriteStartArray();
+        List<string> cols = columns.Split(",");
+        for (int i = 0; i < cols.Count; i = i + 1) {
+            List<string> col = cols[i].Split("=");
+            w.WriteStartObject();
+            w.WriteProperty("key", col[0]);
+            w.WriteProperty("title", col[1]);
+            if (col.Count > 2) { w.WriteProperty("width", Filter.ToInt(col[2], 100)); }
+            if (col[0] == "imgUrl") { w.WriteProperty("image", true); }
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        w.WriteEndObject();
+        w.WriteEndObject();
+    }
 }
