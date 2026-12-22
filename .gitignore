@@ -21,3 +21,4 @@ zan_crash.log
 *.o
 *.lib
 *.pdb
+*.DS_Store
