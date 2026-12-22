@@ -237,6 +237,9 @@ public class CrudOps {
                     if (HasRoute("GET", optPath)) { dlUrl = optPath + "?export=csv"; }
                 }
                 AdminUiProtocol.WriteDownloadAction(w, b.name, "info", dlUrl);
+            } else if (b.type == "post") {
+                AdminUiProtocol.WriteConfirmAction(w, b.name, "Custom", "default", btnUrl,
+                    b.confirm.Length > 0 ? b.confirm : ("确认执行「" + b.name + "」吗？"), false, false, "", "");
             } else if (b.type == "custom") {
                 if (b.confirm.Length > 0) {
                     AdminUiProtocol.WriteConfirmAction(w, b.name, "Custom", "default", btnUrl, b.confirm, false, false, "", "");

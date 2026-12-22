@@ -192,7 +192,12 @@ public class FormPage {
                 if (!MatchesAny(parentVal, f.showWhenValues)) { continue; }
             }
             if (f.kind != "text" && f.kind != "pass" && f.kind != "area") { continue; }
-            string v = c.In(f.name);
+            bool present = c.HasIn(f.name);
+            if (isEdit && !present && !f.required) { continue; }
+            string v = present ? c.In(f.name) : (!isEdit ? f.value : "");
+            if (!isEdit && f.type == "int" && v.Trim().Length == 0 && !f.required && f.value.Length > 0) {
+                v = f.value;
+            }
             if (f.required && v.Trim().Length == 0) {
                 return Lang.T(f.label) + "不能为空";
             }

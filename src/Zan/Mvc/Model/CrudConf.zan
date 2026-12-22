@@ -45,6 +45,8 @@ public class CrudConf {
        （"shopId"）。空 = 不启用，行为与旧版完全一致。 */
     public string scopeKey;
     public string scopeCol;
+    public string tenantCol;
+    public bool requirePositiveTenant;
     public string formWidth;
     public bool wide;
 
@@ -111,6 +113,8 @@ public class CrudConf {
         this.fName = "";
         this.scopeKey = "";
         this.scopeCol = "";
+        this.tenantCol = "";
+        this.requirePositiveTenant = false;
         this.formWidth = "600px";
         this.wide = false;
         this.noDelete = false;
@@ -424,11 +428,12 @@ public class CrudConf {
         return this;
     }
 
-    /* 工具栏导出 CSV 下载按钮（自动接入 DoExport，遵循当前筛选、数据域、关联表回填与字典转义）。 */
-    public CrudConf TbarExport(string name = "导出 CSV") {
+    /* 工具栏导出下载按钮（默认直连 DoExport CSV，亦可传自定义相对动作如 "export?xlsx=1"）。 */
+    public CrudConf TbarExport(string name = "导出 CSV", string action = "export") {
         this.Seal();
         this.allowExport = true;
-        return this.Btn("download", (name != null && name.Length > 0) ? name : "导出 CSV", "export", "", "");
+        string target = (action != null && action.Length > 0) ? action : "export";
+        return this.Btn("download", (name != null && name.Length > 0) ? name : "导出 CSV", target, "", "");
     }
 
     /* ---- 屏级声明：表单与常规工具栏 ------------------------------ */
@@ -468,6 +473,14 @@ public class CrudConf {
         this.Seal();
         this.scopeKey = key;
         this.scopeCol = col;
+        return this;
+    }
+
+    /* SaaS 多租户硬边界：声明后基座在列表、计数、详情、写入、批量、外键选项、关联回填、唯一约束、汇总、导出十处统一注入 tenantCol = TenantId() 隔离。 */
+    public CrudConf Tenant(string col = "tenantId", bool requirePositiveOnWrite = false) {
+        this.Seal();
+        this.tenantCol = (col != null && col.Length > 0) ? col : "tenantId";
+        this.requirePositiveTenant = requirePositiveOnWrite;
         return this;
     }
 

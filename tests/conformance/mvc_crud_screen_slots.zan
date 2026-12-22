@@ -64,6 +64,56 @@ class SlotWithdraw {
     public long updatedAt;
 }
 
+[Table("app_slot_tgroup")]
+class SlotTenantGroup {
+    [Column(IsIdentity = true)]
+    public int id;
+    public int tenantId;
+    [Column(StringLength = 64)]
+    public string groupName = "";
+}
+
+[Table("app_slot_titem")]
+class SlotTenantItem {
+    [Column(IsIdentity = true)]
+    public int id;
+    public int tenantId;
+    public int groupId;
+    [Column(StringLength = 64)]
+    public string name = "";
+    [Column(StringLength = 32)]
+    public string code = "";
+    public int kind;
+    public int status;
+}
+
+[Route("/admin/slot/titems")]
+[Custom(Authorization = CustomAuthorization.Grant)]
+[Description("多租户仓位测试")]
+class SlotTenantItemsController : CrudScreenController {
+    override protected CrudConf Def() {
+        return CrudConf.Of("app_slot_titem", "多租户仓位", "admin/slot/titems")
+            .Tenant("tenantId", true)
+            .Order("id", false)
+            .Label("name")
+            .Col("id", "ID").Int().Ro().W("70px")
+            .Col("groupId", "分组").Int().Def("0").Lookup("app_slot_tgroup", "groupName", "id", "未分组").Search("分组").RelTo("app_slot_tgroup", "groupName", "groupName", "id", "—")
+            .Col("groupName", "分组名").V().W("120px")
+            .Col("name", "名称").Req().Max(64).W("150px")
+            .Col("code", "编码").Max(32).Unique("本企业内编码已存在").W("110px")
+            .Col("kind", "性质").Opts("0=良品|ok,1=次品|warn").Def("0").W("90px")
+            .Col("status", "状态").Opts("1=启用|ok,0=停用|off").Def("1").Inline().W("90px")
+            .TbarAdd("新增")
+            .TbarToggle()
+            .TbarDelete()
+            .TbarExport("导出")
+            .OpsEdit()
+            .OpsToggle()
+            .OpsDel("确认删除？")
+            .SummaryTotal("总数", " 项", "info");
+    }
+}
+
 [Route("/admin/slot/withdraws")]
 [Custom(Authorization = CustomAuthorization.Grant, IsMenu = true, Group = "结算测试", GroupOrder = 1, Icon = "mdi:cash")]
 [Description("提现结算单")]
@@ -144,6 +194,14 @@ class Program {
     static int failures;
     static int sqlCalls;
     static bool sawJoinSql;
+    static int mockTenantId;
+
+    static async TenantScope ResolveMockTenant(IDbConnection db, HttpContext ctx, string uid, Dictionary<string, string> claims) {
+        TenantScope s = TenantScope.DefaultSingle();
+        s.activeTenantId = Program.mockTenantId;
+        s.userTenantId = Program.mockTenantId;
+        return s;
+    }
 
     static void OnSql(string sql, long us) {
         Program.sqlCalls = Program.sqlCalls + 1;
@@ -232,6 +290,8 @@ class Program {
                 Schema.AddModel(Meta.For<SlotShop>());
                 Schema.AddModel(Meta.For<SlotCat>());
                 Schema.AddModel(Meta.For<SlotWithdraw>());
+                Schema.AddModel(Meta.For<SlotTenantGroup>());
+                Schema.AddModel(Meta.For<SlotTenantItem>());
                 bool applied = await Schema.Apply(conn);
                 Program.Check(applied, "Schema.Apply creates slot tables");
             } finally {
@@ -398,7 +458,82 @@ class Program {
             JsonDoc jexpDoc = JsonDoc.Parse(jsonExp);
             Program.Check(st == 200 && jexpDoc != null && jexpDoc.PathInt("data.total", 0) == 2,
                 "DoExport JSON respects active column filter (catCode=rebate -> 2 rows)");
+
+            /* 10. 多租户硬边界 (.Tenant)、缺省默认值 (.Def) 保底、局部编辑保留原列与跨租户 Lookup 外键防越权 */
+            MvcHooks.OnTenantResolve(Program.ResolveMockTenant);
+            Program.mockTenantId = 0;
+            string noTenantSave = await Dispatch(app, JsonReq("POST", "/admin/slot/titems/save", "{\"name\":\"平台直写\"}"), adminId, out st, out sqlCnt);
+            Program.Check(st == 400 && noTenantSave.Contains("切入具体企业"),
+                "Tenant(requirePositiveOnWrite=true) rejects tenantId=0 write");
+
+            SlotTenantGroup g1 = new SlotTenantGroup(); g1.tenantId = 1; g1.groupName = "华东租户组";
+            SlotTenantGroup g2 = new SlotTenantGroup(); g2.tenantId = 2; g2.groupName = "华南异租户组";
+            int g1Id = (int)(await orm.Insert<SlotTenantGroup>(g1).ExecuteIdentityAsync());
+            int g2Id = (int)(await orm.Insert<SlotTenantGroup>(g2).ExecuteIdentityAsync());
+
+            Program.mockTenantId = 1;
+            string defEdit = await Dispatch(app, JsonReq("POST", "/admin/slot/titems/edit", "{\"id\":0}"), adminId, out st, out sqlCnt);
+            Program.Check(st == 200 && defEdit.Contains("\"status\":\"1\"") && defEdit.Contains("\"kind\":\"0\""),
+                "DoEdit(id=0) returns declared default values");
+
+            /* 省略 status 与 kind 保存新增，验证自动回退 .Def("1") / .Def("0") */
+            await Dispatch(app, JsonReq("POST", "/admin/slot/titems/save",
+                "{\"name\":\"一号主仓\",\"code\":\"WH-01\",\"groupId\":" + Convert.ToString(g1Id) + "}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 200, "Tenant 1 save omitting status/kind succeeds with defaults");
+
+            /* 局部字段编辑：只传 id 与 name，不传 code/groupId/status，验证未提交列不被清空 */
+            string t1List1 = await Dispatch(app, JsonReq("POST", "/admin/slot/titems/list", "{\"page\":1,\"pageSize\":20}"), adminId, out st, out sqlCnt);
+            JsonDoc t1Doc1 = JsonDoc.Parse(t1List1);
+            int t1ItemId = Filter.ToInt(t1Doc1.PathStr("data.data[0].id", "0"), 0);
+            Program.Check(t1ItemId > 0
+                && t1Doc1.PathStr("data.data[0].status", "") == "1"
+                && t1Doc1.PathStr("data.data[0].groupName", "") == "华东租户组"
+                && t1Doc1.PathStr("data.Summary[0].value", "") == "1 项",
+                "Tenant 1 list exposes both Summary & summary and backfills tenant group");
+
+            await Dispatch(app, JsonReq("POST", "/admin/slot/titems/save",
+                "{\"id\":" + Convert.ToString(t1ItemId) + ",\"name\":\"一号主仓-已改\"}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 200, "Tenant 1 partial update succeeds");
+            string afterPartial = await Dispatch(app, JsonReq("POST", "/admin/slot/titems/edit", "{\"id\":" + Convert.ToString(t1ItemId) + "}"), adminId, out st, out sqlCnt);
+            JsonDoc afterDoc = JsonDoc.Parse(afterPartial);
+            Program.Check(st == 200 && afterDoc != null
+                && afterDoc.PathStr("data.name", "") == "一号主仓-已改"
+                && afterDoc.PathStr("data.code", "") == "WH-01"
+                && afterDoc.PathStr("data.status", "") == "1",
+                "Partial update preserves omitted code and status columns");
+
+            /* 跨租户 Lookup 外键注入拦截（Tenant 1 提交 Tenant 2 的 g2Id -> 404） */
+            await Dispatch(app, JsonReq("POST", "/admin/slot/titems/save",
+                "{\"name\":\"越权绑定\",\"groupId\":" + Convert.ToString(g2Id) + "}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 404, "DoSave rejects cross-tenant Lookup foreign key with 404");
+
+            /* 切至 Tenant 2：同名唯一编码 WH-01 不冲突、看不见 Tenant 1 数据、直接按 ID 访问/改/删 Tenant 1 行均答 404 */
+            Program.mockTenantId = 2;
+            await Dispatch(app, JsonReq("POST", "/admin/slot/titems/save",
+                "{\"name\":\"二号租户仓\",\"code\":\"WH-01\",\"groupId\":" + Convert.ToString(g2Id) + "}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 200, "Tenant 2 can use same Unique code WH-01 within its own tenant scope");
+            string t2List = await Dispatch(app, JsonReq("POST", "/admin/slot/titems/list", "{\"page\":1,\"pageSize\":20}"), adminId, out st, out sqlCnt);
+            JsonDoc t2Doc = JsonDoc.Parse(t2List);
+            Program.Check(st == 200 && t2Doc != null
+                && t2Doc.PathInt("data.total", 0) == 1
+                && t2Doc.PathStr("data.data[0].name", "") == "二号租户仓"
+                && t2Doc.PathStr("data.data[0].groupName", "") == "华南异租户组",
+                "Tenant 2 list sees only Tenant 2 rows and labels");
+
+            await Dispatch(app, JsonReq("POST", "/admin/slot/titems/edit", "{\"id\":" + Convert.ToString(t1ItemId) + "}"), adminId, out st, out sqlCnt);
+            Program.Check(st == 404, "Cross-tenant DoEdit returns 404");
+            await Dispatch(app, JsonReq("POST", "/admin/slot/titems/field", "{\"id\":" + Convert.ToString(t1ItemId) + ",\"field\":\"status\",\"value\":\"0\"}"), adminId, out st, out sqlCnt);
+            Program.Check(st == 404, "Cross-tenant DoField returns 404");
+            await Dispatch(app, JsonReq("POST", "/admin/slot/titems/batch", "{\"ids\":\"" + Convert.ToString(t1ItemId) + "\",\"value\":\"0\"}"), adminId, out st, out sqlCnt);
+            Program.Check(st == 404, "Cross-tenant DoBatch returns 404");
+            await Dispatch(app, JsonReq("POST", "/admin/slot/titems/delete", "{\"id\":" + Convert.ToString(t1ItemId) + "}"), adminId, out st, out sqlCnt);
+            Program.Check(st == 404, "Cross-tenant DoDelete returns 404");
         } finally {
+            MvcHooks.Clear();
             DbTrace.Sink(null);
             WebHost.Use(null);
             AppServices.Use(null);
