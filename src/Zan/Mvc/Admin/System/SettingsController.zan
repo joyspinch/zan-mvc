@@ -526,7 +526,7 @@ public class SettingsController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("发送测试邮件")]
     public async void MailTest() {
-        string to = this.In("to").Trim();
+        string to = this.InRaw("to").Trim();
         if (!LooksLikeEmail(to) || to.IndexOf("\r") >= 0 || to.IndexOf("\n") >= 0
             || to.IndexOf("<") >= 0 || to.IndexOf(">") >= 0) {
             this.Fail(400, "0004", "请填写合法的收件邮箱"); return;

@@ -187,8 +187,8 @@ public class MetricsStore {
     public static void Arm() {
         if (flushing || !ready) { return; }
         flushing = true;
-        loopTask = Task.Spawn(Loop());
-        clusterLoopTask = Task.Spawn(MetricsCluster.Loop());
+        System.Threading.TaskScheduler.StartBackground(Loop);
+        System.Threading.TaskScheduler.StartBackground(MetricsCluster.Loop);
     }
 
     private static void TrimFront<T>(List<T> list, int cap) {
@@ -369,20 +369,26 @@ public class MetricsStore {
         while (true) {
             await Task.Delay(1000);
             if (!LoopAlive(gen)) { return; }
-            waited = waited + 1;
-            bool due = waited >= Cfg.Metrics.flushSeconds;
-            bool full = false;
-            lock (batchLock) {
-                full = buckets.Count >= Cfg.Metrics.flushRows
-                    || errors.Count >= Cfg.Metrics.flushRows
-                    || sqlBuckets.Count >= Cfg.Metrics.flushRows;
+            try {
+                waited = waited + 1;
+                bool due = waited >= Cfg.Metrics.flushSeconds;
+                bool full = false;
+                lock (batchLock) {
+                    full = buckets.Count >= Cfg.Metrics.flushRows
+                        || errors.Count >= Cfg.Metrics.flushRows
+                        || sqlBuckets.Count >= Cfg.Metrics.flushRows;
+                }
+                if (!full && configuredRouteEvery > 0) {
+                    full = routeDiagnostics.PendingRows() >= Cfg.Metrics.flushRows;
+                }
+                if (!due && !full) { continue; }
+                waited = 0;
+                await Flush();
+            } catch (Exception ex) {
+                Console.WriteLine("[metrics] loop failed: " + ex.Message);
+            } catch {
+                Console.WriteLine("[metrics] loop failed with non-Exception value");
             }
-            if (!full && configuredRouteEvery > 0) {
-                full = routeDiagnostics.PendingRows() >= Cfg.Metrics.flushRows;
-            }
-            if (!due && !full) { continue; }
-            waited = 0;
-            await Flush();
         }
     }
 

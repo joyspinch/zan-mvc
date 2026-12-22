@@ -21,47 +21,72 @@ public class JobHost {
     /* 内存镜像只用于到期判断，数据库才是权威；管理页改动经 Touch()
        立即失效本 worker 镜像，其他 worker 最迟 30 秒重读一次。 */
     private static List<SysJob> jobs = new List<SysJob>();
+    private static object jobsLock = new object();
     private static bool dirty = true;
     private static bool armed = false;
     private static int ticks = 0;
-    private static long loopTask = 0;
 
     /* 每任务保留的最近运行记录条数。 */
     public static const int KeepLogs = 200;
 
     /* 管理页增删改后调用：本 worker 下个 tick 重读任务表。 */
     public static void Touch() {
-        dirty = true;
+        lock (jobsLock) {
+            dirty = true;
+        }
     }
 
     /* main.zan 在 schema 就绪后调用一次；数据库未就绪时循环空转，
        每个 tick 自行重试借连接，服务照常启动。 */
     public static void Arm() {
-        if (armed) { return; }
-        armed = true;
-        loopTask = Task.Spawn(Loop());
+        lock (jobsLock) {
+            if (armed) { return; }
+            armed = true;
+        }
+        System.Threading.TaskScheduler.StartBackground(Loop);
     }
 
     public static async void Loop() {
         while (true) {
             await Task.Delay(1000);
-            await Tick();
+            try {
+                await Tick();
+            } catch (Exception ex) {
+                Log.Error("[jobs] loop failed: " + ex.Message);
+            } catch {
+                Log.Error("[jobs] loop failed with non-Exception value");
+            }
         }
     }
 
     public static async void Tick() {
-        ticks = ticks + 1;
-        if (dirty || ticks >= 30) {
-            ticks = 0;
-            dirty = false;
+        bool needReload = false;
+        lock (jobsLock) {
+            ticks = ticks + 1;
+            if (dirty || ticks >= 30) {
+                ticks = 0;
+                dirty = false;
+                needReload = true;
+            }
+        }
+        if (needReload) {
             await Reload();
         }
         long now = WebApp.NowSeconds();
-        for (int i = 0; i < jobs.Count; i = i + 1) {
-            SysJob j = jobs[i];
-            if (j.enabled != 1) { continue; }
-            if (now - j.lastRunAt < j.intervalSec) { continue; }
-            await FireDue(j.id, now);
+        List<int> dueIds = null;
+        lock (jobsLock) {
+            for (int i = 0; i < jobs.Count; i = i + 1) {
+                SysJob j = jobs[i];
+                if (j.enabled != 1) { continue; }
+                if (now - j.lastRunAt < j.intervalSec) { continue; }
+                if (dueIds == null) { dueIds = new List<int>(); }
+                dueIds.Add(j.id);
+            }
+        }
+        if (dueIds != null) {
+            for (int i = 0; i < dueIds.Count; i = i + 1) {
+                await FireDue(dueIds[i], now);
+            }
         }
     }
 
@@ -69,10 +94,15 @@ public class JobHost {
         IZanSql fsql = AppServices.Current()?.Orm();
         if (fsql == null) { return; }
         try {
-            jobs = await fsql.Select<SysJob>()
+            List<SysJob> loaded = await fsql.Select<SysJob>()
                 .OrderBy(a => a.id).ToListAsync();
+            lock (jobsLock) {
+                jobs = loaded != null ? loaded : new List<SysJob>();
+            }
         } catch (Exception ex) {
             Log.Error("[jobs] reload failed: " + ex.Message);
+        } catch {
+            Log.Error("[jobs] reload failed with non-Exception value");
         }
     }
 
@@ -95,15 +125,19 @@ public class JobHost {
             string _m = await Run(fsql, j, now);
         } catch (Exception ex) {
             Log.Error("[jobs] fire failed: " + ex.Message);
+        } catch {
+            Log.Error("[jobs] fire failed with non-Exception value");
         }
     }
 
     /* 抢单成功后把内存镜像的 lastRunAt 推到本次时间，避免下个 tick
        重复发起注定失败的抢单 UPDATE。 */
     public static void RefreshMirror(int jobId, long now) {
-        for (int i = 0; i < jobs.Count; i = i + 1) {
-            if (jobs[i].id == jobId) {
-                jobs[i].lastRunAt = now;
+        lock (jobsLock) {
+            for (int i = 0; i < jobs.Count; i = i + 1) {
+                if (jobs[i].id == jobId) {
+                    jobs[i].lastRunAt = now;
+                }
             }
         }
     }
@@ -125,6 +159,9 @@ public class JobHost {
             ok = false;
             message = ex.Message;
             if (message.Length > 200) { message = message.Substring(0, 200); }
+        } catch {
+            ok = false;
+            message = "任务执行抛出非异常对象";
         }
         sw.Stop();
         long ms = (long)sw.ElapsedMilliseconds();

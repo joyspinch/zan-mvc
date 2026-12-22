@@ -15,7 +15,13 @@ public class MetricsCluster {
         while (true) {
             await Task.Delay(PublishSeconds * 1000);
             if (!MetricsStore.LoopAlive(gen)) { return; }
-            await Publish();
+            try {
+                await Publish();
+            } catch (Exception ex) {
+                Console.WriteLine("[metrics] cluster loop failed: " + ex.Message);
+            } catch {
+                Console.WriteLine("[metrics] cluster loop failed with non-Exception value");
+            }
         }
     }
 
