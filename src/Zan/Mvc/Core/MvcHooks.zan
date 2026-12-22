@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using Zan.Data;
 using Zan.Json;
 using Zan.Web;
@@ -41,6 +42,7 @@ public class MvcHooks {
     private static List<AuthPayloadWriterHookFn> authPayloadWriters = new List<AuthPayloadWriterHookFn>();
     private static List<AuthEntitlementVerifyHookFn> authEntitlementVerifiers = new List<AuthEntitlementVerifyHookFn>();
     private static List<AuthPublicKeyHookFn> authPublicKeyHooks = new List<AuthPublicKeyHookFn>();
+    private static List<PrometheusHookFn> prometheusHooks = new List<PrometheusHookFn>();
 
     public static void OnLoginCheck(LoginGuardFn fn) {
         if (fn != null) { loginGuards.Add(fn); }
@@ -166,6 +168,10 @@ public class MvcHooks {
         if (fn != null) { authPublicKeyHooks.Add(fn); }
     }
 
+    public static void OnPrometheus(PrometheusHookFn fn) {
+        if (fn != null) { prometheusHooks.Add(fn); }
+    }
+
     public static void Clear() {
         loginGuards.Clear();
         loginEvents.Clear();
@@ -198,6 +204,7 @@ public class MvcHooks {
         authPayloadWriters.Clear();
         authEntitlementVerifiers.Clear();
         authPublicKeyHooks.Clear();
+        prometheusHooks.Clear();
     }
 
     public static bool HasLoginGuards() { return loginGuards.Count > 0; }
@@ -231,6 +238,7 @@ public class MvcHooks {
     public static bool HasAuthPayloadWriterHooks() { return authPayloadWriters.Count > 0; }
     public static bool HasAuthEntitlementVerifyHooks() { return authEntitlementVerifiers.Count > 0; }
     public static bool HasAuthPublicKeyHooks() { return authPublicKeyHooks.Count > 0; }
+    public static bool HasPrometheusHooks() { return prometheusHooks.Count > 0; }
 
     public static async string RunLoginGuards(IDbConnection db, SysUser user) {
         for (int i = 0; i < loginGuards.Count; i = i + 1) {
@@ -470,5 +478,12 @@ public class MvcHooks {
             if (pem != null && pem.Length > 0) { return pem; }
         }
         return "";
+    }
+
+    public static async void RunPrometheusHooks(IDbConnection db, StringBuilder sb) {
+        if (sb == null) { return; }
+        for (int i = 0; i < prometheusHooks.Count; i = i + 1) {
+            await prometheusHooks[i](db, sb);
+        }
     }
 }

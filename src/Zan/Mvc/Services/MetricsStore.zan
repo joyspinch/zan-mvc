@@ -661,6 +661,73 @@ public class MetricsStore {
         return outp;
     }
 
+    /* 实时汇总今日慢 SQL 指纹（合并已落库 metrics_sql_day 与尚未刷盘的内存队列，供 Prometheus 零延迟抓取）。 */
+    public static async List<MetricSql> SlowSqlFingerprintsAsync(int limit) {
+        int safeLimit = limit < 1 ? 10 : (limit > 100 ? 100 : limit);
+        long today = Day((long)WebApp.NowSeconds());
+        Dictionary<string, MetricSql> merged = new Dictionary<string, MetricSql>();
+        if (ready) {
+            List<MetricSql> persisted = await SqlTotals(today, today, safeLimit * 2, "slow");
+            for (int i = 0; i < persisted.Count; i = i + 1) {
+                MetricSql p = persisted[i];
+                if (p != null && p.sql != null && p.sql.Length > 0 && p.slow > 0L) {
+                    MetricSql copy = new MetricSql();
+                    copy.day = today;
+                    copy.sql = p.sql;
+                    copy.calls = p.calls;
+                    copy.slow = p.slow;
+                    copy.totalUs = p.totalUs;
+                    copy.maxUs = p.maxUs;
+                    merged[p.sql] = copy;
+                }
+            }
+        }
+        lock (batchLock) {
+            for (int pass = 0; pass < 2; pass = pass + 1) {
+                List<MetricSql> src = pass == 0 ? retrySqlBuckets : sqlBuckets;
+                for (int i = 0; i < src.Count; i = i + 1) {
+                    MetricSql cur = src[i];
+                    if (cur == null || cur.day != today || cur.sql == null || cur.sql.Length == 0 || cur.slow <= 0L) {
+                        continue;
+                    }
+                    MetricSql hit = null;
+                    if (!merged.TryGetValue(cur.sql, out hit) || hit == null) {
+                        hit = new MetricSql();
+                        hit.day = today;
+                        hit.sql = cur.sql;
+                        merged[cur.sql] = hit;
+                    }
+                    hit.calls = hit.calls + cur.calls;
+                    hit.slow = hit.slow + cur.slow;
+                    hit.totalUs = hit.totalUs + cur.totalUs;
+                    if (cur.maxUs > hit.maxUs) { hit.maxUs = cur.maxUs; }
+                }
+            }
+        }
+        List<MetricSql> all = new List<MetricSql>();
+        foreach (string k in merged) {
+            MetricSql item = null;
+            if (merged.TryGetValue(k, out item) && item != null && item.slow > 0L) {
+                all.Add(item);
+            }
+        }
+        for (int i = 1; i < all.Count; i = i + 1) {
+            MetricSql cur = all[i];
+            int j = i - 1;
+            while (j >= 0 && (all[j].slow < cur.slow || (all[j].slow == cur.slow && all[j].maxUs < cur.maxUs))) {
+                all[j + 1] = all[j];
+                j = j - 1;
+            }
+            all[j + 1] = cur;
+        }
+        if (all.Count > safeLimit) {
+            List<MetricSql> top = new List<MetricSql>(safeLimit);
+            for (int i = 0; i < safeLimit; i = i + 1) { top.Add(all[i]); }
+            return top;
+        }
+        return all;
+    }
+
     /* 详情只接受窗口内已持久化的规范化模板；调用方传入的文本只是定位键，
  不命中当前窗口时返回 null，避免详情端点变成任意回显接口。 */
     public static async MetricSql SqlOne(long from, long to, string shape) {

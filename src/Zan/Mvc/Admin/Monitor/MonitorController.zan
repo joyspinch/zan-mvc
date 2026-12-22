@@ -1,11 +1,16 @@
 using System;
+using System.Collections.Generic;
+using Zan.Data;
+using Zan.Data.Orm;
 using Zan.Diagnostics;
 using Zan.Json;
+using Zan.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using Zan.Web;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Core;
+using Zan.Mvc.Model;
 using Zan.Mvc.Modules.Sys.Controller.Admin.Monitor;
 using Zan.Mvc.Security;
 using Zan.Mvc.Services;
@@ -151,9 +156,42 @@ public partial class MonitorController : AdminController {
         sb.Append("# HELP zan_db_slow_queries_total Total slow DB queries.\n");
         sb.Append("# TYPE zan_db_slow_queries_total counter\n");
         sb.Append("zan_db_slow_queries_total " + Convert.ToString(dbSlow) + "\n");
+        List<MetricSql> slowShapes = await MetricsStore.SlowSqlFingerprintsAsync(15);
+        sb.Append("# HELP zan_db_slow_sql_calls_total Slow SQL executions today by normalized query fingerprint.\n");
+        sb.Append("# TYPE zan_db_slow_sql_calls_total gauge\n");
+        for (int si = 0; si < slowShapes.Count; si = si + 1) {
+            MetricSql ms = slowShapes[si];
+            string fp = MonitorController.SqlFingerprintHex(ms.sql);
+            string shp = MonitorController.PromEscapeLabel(ms.sql, 96);
+            sb.Append("zan_db_slow_sql_calls_total{fingerprint=\"" + fp + "\",shape=\"" + shp + "\"} " + Convert.ToString(ms.slow) + "\n");
+        }
+        sb.Append("# HELP zan_db_slow_sql_max_us Maximum slow SQL execution latency in microseconds today by fingerprint.\n");
+        sb.Append("# TYPE zan_db_slow_sql_max_us gauge\n");
+        for (int si2 = 0; si2 < slowShapes.Count; si2 = si2 + 1) {
+            MetricSql ms2 = slowShapes[si2];
+            string fp2 = MonitorController.SqlFingerprintHex(ms2.sql);
+            string shp2 = MonitorController.PromEscapeLabel(ms2.sql, 96);
+            sb.Append("zan_db_slow_sql_max_us{fingerprint=\"" + fp2 + "\",shape=\"" + shp2 + "\"} " + Convert.ToString(ms2.maxUs) + "\n");
+        }
+        IDbConnection heldDb = this.Held();
+        long migCount = 0L;
+        if (heldDb != null) {
+            try {
+                List<SysSchemaMigration> migs = await SchemaMigrationRunner.ListAppliedAsync(ZanSql.FromConnection(heldDb));
+                for (int mi = 0; mi < migs.Count; mi = mi + 1) {
+                    if (migs[mi] != null && migs[mi].status == "ok") { migCount = migCount + 1L; }
+                }
+            } catch (Exception) {}
+        }
+        sb.Append("# HELP zan_db_schema_migrations_applied_total Total applied versioned schema migrations.\n");
+        sb.Append("# TYPE zan_db_schema_migrations_applied_total gauge\n");
+        sb.Append("zan_db_schema_migrations_applied_total " + Convert.ToString(migCount) + "\n");
         sb.Append("# HELP zan_process_rss_bytes Process resident set size in bytes.\n");
         sb.Append("# TYPE zan_process_rss_bytes gauge\n");
         sb.Append("zan_process_rss_bytes " + Convert.ToString(rssBytes) + "\n");
+        if (MvcHooks.HasPrometheusHooks()) {
+            await MvcHooks.RunPrometheusHooks(heldDb, sb);
+        }
         this.Ctx().SetHeader("Cache-Control", "no-store");
         this.Ctx().SetHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
         this.Ctx().Text(sb.ToString());
@@ -478,5 +516,40 @@ public partial class MonitorController : AdminController {
     private static long Avg(long totalUs, long calls) {
         if (calls <= 0) { return 0; }
         return totalUs / calls;
+    }
+
+    private static string SqlFingerprintHex(string shape) {
+        string raw = shape != null ? shape : "";
+        byte[] hash = Sha256.Hash(Encoding.UTF8.GetBytes(raw));
+        return Hex.Encode(hash, 6);
+    }
+
+    /* OpenMetrics 标签值转义（窗口分块切片，无特殊字符时零拷贝）。 */
+    public static string PromEscapeLabel(string s, int maxLen) {
+        if (s == null || s.Length == 0) { return ""; }
+        string src = s;
+        if (maxLen > 0 && src.Length > maxLen) {
+            int end = maxLen;
+            while (end > 0 && ((src[end] & 192) == 128)) { end = end - 1; }
+            src = src.Substring(0, end);
+        }
+        StringBuilder sb = new StringBuilder();
+        int chunkStart = 0;
+        for (int i = 0; i < src.Length; i = i + 1) {
+            int c = src[i] & 255;
+            string rep = "";
+            if (c == 92) { rep = "\\\\"; }
+            else if (c == 34) { rep = "\\\""; }
+            else if (c == 10) { rep = "\\n"; }
+            else if (c == 13) { rep = " "; }
+            if (rep.Length > 0) {
+                if (i > chunkStart) { sb.Append(src.Substring(chunkStart, i - chunkStart)); }
+                sb.Append(rep);
+                chunkStart = i + 1;
+            }
+        }
+        if (chunkStart == 0) { return src; }
+        if (chunkStart < src.Length) { sb.Append(src.Substring(chunkStart, src.Length - chunkStart)); }
+        return sb.ToString();
     }
 }

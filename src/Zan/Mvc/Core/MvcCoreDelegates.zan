@@ -126,3 +126,7 @@ public async delegate bool SchemaHookFn(IDbConnection db);
 
 /* 表结构与种子数据扩展挂点：启动时由 Boot 一次性应用。 */
 public async delegate bool SeedFn(IZanSql fsql);
+
+/* Prometheus OpenMetrics 业务预警指标扩展挂点：在 /api/monitor/prometheus 输出尾部追加应用级业务指标。 */
+public async delegate void PrometheusHookFn(IDbConnection db, StringBuilder sb);
+
