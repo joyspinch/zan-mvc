@@ -17,7 +17,7 @@ namespace Zan.Mvc.Core;
  *
  * 归还走 DbContext.Release/ReleaseRead/Discard：它们认得本类并只把
  * 内层的真实池连接放回池，绝不把代理本身塞进池。 */
-public class RequestDbConnection : IDbConnection {
+public class RequestDbConnection : IDbConnection, IDisposable {
     DbContext db;
     bool read;
     IDbStatementObserver observer;
