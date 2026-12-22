@@ -185,7 +185,7 @@ public class UsersController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("账号编辑回显")]
     public async void Edit() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysUser u = await this.Reach(id);
         await this.EnsureManageableUser(u);
         JsonWriter w = new JsonWriter();
@@ -205,7 +205,7 @@ public class UsersController : AdminController {
     [Custom(Perm = PermBit.Create | PermBit.Update)]
     [Description("账号表单配置")]
     public async void FormConf() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         if (!await this.Can(id > 0 ? (int)PermBit.Update : (int)PermBit.Create)) {
             this.Fail(403, "0403", "无操作权限"); return;
         }
@@ -322,7 +322,7 @@ public class UsersController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("分配角色数据回显")]
     public async void RolesEdit() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysUser u = await this.Reach(id);
         await this.EnsureManageableUser(u);
         List<SysUserRole> mine = await this.SysUserRole.Where(a => a.userId == u.id).ToListAsync();
@@ -379,7 +379,7 @@ public class UsersController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("数据范围数据回显")]
     public async void ScopesEdit() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysUser u = await this.Reach(id);
         await this.EnsureManageableUser(u);
         List<SysUserScope> mine = await DataGrant.OfUser(this.Held(), u.id);
@@ -409,7 +409,7 @@ public class UsersController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("编辑账号字段")]
     public async void Field() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         if (id <= 0) {
             JsonDoc doc = this.Ctx().JsonDoc();
             if (doc != null) {
@@ -422,8 +422,8 @@ public class UsersController : AdminController {
         }
         SysUser u = await this.Reach(id);
         await this.EnsureManageableUser(u);
-        string field = this.InAny("field").Trim();
-        string val = this.InAny("value");
+        string field = this.In("field").Trim();
+        string val = this.In("value");
         if (field == "departmentId") {
             int deptId = Filter.ToInt(val, 0);
             await this.Reachable(deptId);
@@ -468,7 +468,7 @@ public class UsersController : AdminController {
     [Custom(Perm = PermBit.Create | PermBit.Update)]
     [Description("保存账号")]
     public async void Save() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         if (!await this.Can(id > 0 ? (int)PermBit.Update : (int)PermBit.Create)) {
             this.Fail(403, "0403", "无操作权限"); return;
         }
@@ -478,13 +478,13 @@ public class UsersController : AdminController {
         fp.Id(Convert.ToString(id));
         string invalid = fp.Validate(this);
         if (invalid.Length > 0) { this.Fail(400, "0004", invalid); return; }
-        string username = this.NeedAny("username", "账号");
-        string nickname = this.InAny("nickname");
-        string email = this.InAny("email");
-        string mobile = this.InAny("mobile");
-        int departmentId = this.InAnyInt("departmentId", 0);
-        int status = this.InAnyInt("status", 1);
-        string password = this.InAny("password");
+        string username = this.Need("username", "账号");
+        string nickname = this.In("nickname");
+        string email = this.In("email");
+        string mobile = this.In("mobile");
+        int departmentId = this.InInt("departmentId", 0);
+        int status = this.InInt("status", 1);
+        string password = this.In("password");
         if (id <= 0) {
             string pwErr = PasswordPolicy.Validate(password);
             if (pwErr.Length > 0) { this.Fail(400, "0004", pwErr); return; }
@@ -557,7 +557,7 @@ public class UsersController : AdminController {
     [Custom(Perm = PermBit.Delete)]
     [Description("删除账号")]
     public async void Delete() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysUser u = await this.Reach(id);
         if (u.isSuper == 1) {
             this.Fail(400, "0004", "超级管理员账号不能删除");
@@ -581,8 +581,8 @@ public class UsersController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("启用或禁用账号")]
     public async void Status() {
-        int id = this.InAnyInt("id", 0);
-        int status = this.InAnyInt("status", 1);
+        int id = this.InInt("id", 0);
+        int status = this.InInt("status", 1);
         if (status != 1) { status = 0; }
         SysUser u = await this.Reach(id);
         if (u.isSuper == 1 && status == 0) {
@@ -611,7 +611,7 @@ public class UsersController : AdminController {
     public async void Batch() {
         List<int> ids = this.Ids("ids");
         if (ids.Count == 0) { this.Fail(400, "0004", "未选择账号"); return; }
-        string value = this.InAny("value");
+        string value = this.In("value");
         int status = value == "1" ? 1 : 0;
         List<SysUser> rows = await this.SysUser.ByIds(ids);
         if (rows.Count == 0) { this.Fail(400, "0004", "所选账号不存在"); return; }
@@ -680,7 +680,7 @@ public class UsersController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("强制下线")]
     public async void Kick() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysUser u = await this.Reach(id);
         await this.EnsureManageableUser(u);
         await this.Revoke(id);
@@ -693,8 +693,8 @@ public class UsersController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("重置密码")]
     public async void Password() {
-        int id = this.InAnyInt("id", 0);
-        string password = this.NeedAny("password", "新密码");
+        int id = this.InInt("id", 0);
+        string password = this.Need("password", "新密码");
         string pwErr = PasswordPolicy.Validate(password);
         if (pwErr.Length > 0) {
             this.Fail(400, "0004", pwErr);
@@ -715,7 +715,7 @@ public class UsersController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("保存角色分配")]
     public async void RolesSave() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysUser u = await this.Reach(id);
         SysUser me = await this.Admin();
         int tenantId = this.TenantId();
@@ -724,7 +724,7 @@ public class UsersController : AdminController {
             return;
         }
         await this.EnsureManageableUser(u);
-        string picked = this.InAny("roleIds");
+        string picked = this.In("roleIds");
         List<SysRole> roles = await this.SysRole.AllInTenant(tenantId);
         List<SysUserRole> current = await this.SysUserRole.Where(a => a.userId == id).ToListAsync();
         if (me.isSuper != 1) {
@@ -767,7 +767,7 @@ public class UsersController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("保存数据范围")]
     public async void ScopesSave() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysUser u = await this.Reach(id);
         await this.EnsureManageableUser(u);
         List<GrantDomain> domains = DataGrant.All();
@@ -799,7 +799,7 @@ public class UsersController : AdminController {
     /* 逗号分隔的 id 串 → 去重正整数列表（复选框组由前端合并为一个字段）。 */
     private List<int> IdList(string name) {
         List<int> outp = new List<int>();
-        string csv = this.InAny(name);
+        string csv = this.In(name);
         int start = 0;
         int len = csv.Length;
         for (int i = 0; i <= len; i = i + 1) {

@@ -91,12 +91,12 @@ public partial class MonitorController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("SQL 统计分页数据")]
     public async void SqlList() {
-        MetricWindow win = Window(this.InAny("d"), this.InAny("d2"),
-            this.InAnyInt("h", 24));
+        MetricWindow win = Window(this.In("d"), this.In("d2"),
+            this.InInt("h", 24));
         string by = "calls";
-        if (this.InAny("by") == "time") { by = "time"; }
-        if (this.InAny("by") == "slow") { by = "slow"; }
-        string kw = this.InAny("kw").Trim();
+        if (this.In("by") == "time") { by = "time"; }
+        if (this.In("by") == "slow") { by = "slow"; }
+        string kw = this.In("kw").Trim();
         ListQuery q = this.PagedAny("id", 50);
 
         int _w = await MetricsStore.Flush();
@@ -139,10 +139,10 @@ public partial class MonitorController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("SQL 模板详情")]
     public async void SqlDetail() {
-        MetricWindow win = Window(this.InAny("d"), this.InAny("d2"),
-            this.InAnyInt("h", 24));
+        MetricWindow win = Window(this.In("d"), this.In("d2"),
+            this.InInt("h", 24));
         int _w = await MetricsStore.Flush();
-        MetricSql e = await MetricsStore.SqlOne(win.from, win.to, this.InAny("sql"));
+        MetricSql e = await MetricsStore.SqlOne(win.from, win.to, this.In("sql"));
         if (e == null) { this.Fail(404, "0404", "SQL 模板不存在或已超出统计窗口"); return; }
         string label = Convert.ToString(win.hours) + " 小时";
         if (win.dated) {

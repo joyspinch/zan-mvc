@@ -247,7 +247,7 @@ public class LogsController : AdminController {
             this.Fail(403, "0403", "企业安全合规策略禁止租户自行清空审计日志，仅平台安全超管可执行归档清理");
             return;
         }
-        string kind = this.InAny("kind");
+        string kind = this.In("kind");
         /* 清空为全有或全无，仅全部数据角色可执行；按部门限定的操作员清空整条轨迹等于删不可读的列。 */
         DataScope sc = await this.Scope();
         if (!sc.Any()) {
@@ -307,7 +307,7 @@ public class LogsController : AdminController {
     [Description("导出登录日志")]
     public async void LoginExport() {
         if (!this.DataReady()) { return; }
-        string kw = this.InAny("kw").Trim();
+        string kw = this.In("kw").Trim();
         DataScope sc = await this.Scope();
         List<string> actors = await this.Names(sc);
         bool byActor = !sc.Any() && actors.Count > 0;

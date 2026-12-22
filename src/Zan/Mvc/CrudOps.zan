@@ -347,7 +347,7 @@ public class CrudOps {
        GeneralForm / FormModal 消费的 JSON schema（支持 select / SelectList /
        onlyNew / onlyEdit / visibleWhen / 校验规则）。 */
     public static void FormConf(AdminController c, FormPage fp, string title) {
-        bool isEdit = c.InAnyInt("id", 0) > 0;
+        bool isEdit = c.InInt("id", 0) > 0;
         string saveUrl = ResolvePageUrl(PageBasePath(c), fp.Action());
         if (saveUrl.Length == 0) {
             string pageBase = PageBasePath(c);

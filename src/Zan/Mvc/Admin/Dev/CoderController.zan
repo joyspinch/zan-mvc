@@ -119,7 +119,7 @@ public class CoderController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("设计表字段列表")]
     public async void Columns() {
-        int tableId = this.InAnyInt("tableId", 0);
+        int tableId = this.InInt("tableId", 0);
         SysGenTable t = await this.SysGenTable.ById(tableId);
         if (t == null) { this.Fail(404, "0404", "设计不存在"); return; }
         List<SysGenColumn> cols = await this.SysGenColumn
@@ -162,26 +162,26 @@ public class CoderController : AdminController {
     [Custom(Perm = PermBit.Create | PermBit.Update)]
     [Description("保存表信息")]
     public async void TableSave() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         if (!await this.Can(id > 0 ? (int)PermBit.Update : (int)PermBit.Create)) {
             this.Fail(403, "0403", "无操作权限"); return;
         }
-        string tableName = this.NeedAny("tableName", "表名");
-        string title = this.NeedAny("title", "名称");
+        string tableName = this.Need("tableName", "表名");
+        string title = this.Need("title", "名称");
         if (!Gen.Safe(tableName)) {
             this.Fail(400, "0004", "表名只能用小写字母、数字和下划线，且以字母开头"); return;
         }
         if (tableName.ToLower().StartsWith("sys_")) {
             this.Fail(400, "0004", "不能设计系统表"); return;
         }
-        string entityName = this.InAny("entityName");
+        string entityName = this.In("entityName");
         if (entityName.Length == 0) { entityName = ColumnDraft.Pascal(tableName); }
         if (!Gen.SafeCode(entityName) || entityName == "RowView"
             || entityName == "AdminController" || entityName == "AppController"
             || entityName == "Gen") {
             this.Fail(400, "0004", "实体名不是安全的 Zan 类型名"); return;
         }
-        string section = this.InAny("section");
+        string section = this.In("section");
         if (!Gen.Safe(section)) { section = "content"; }
         int api = FlagAny("apiEnabled");
         int export = FlagAny("exportEnabled");
@@ -189,24 +189,24 @@ public class CoderController : AdminController {
         int hasEdit = FlagAny("hasEdit");
         int hasDelete = FlagAny("hasDelete");
         int menuEnabled = FlagAny("menuEnabled");
-        int pageSize = this.InAnyInt("pageSize", 20);
+        int pageSize = this.InInt("pageSize", 20);
         if (pageSize <= 0) { pageSize = 20; }
         if (pageSize > 200) { pageSize = 200; }
-        string labelColumn = this.InAny("labelColumn").Trim();
+        string labelColumn = this.In("labelColumn").Trim();
         if (labelColumn.Length > 0 && !Gen.SafeCode(labelColumn)) {
             this.Fail(400, "0004", "标签列不是安全的字段名"); return;
         }
-        string orderColumn = this.InAny("orderColumn").Trim();
+        string orderColumn = this.In("orderColumn").Trim();
         if (orderColumn.Length == 0) { orderColumn = "id"; }
         if (orderColumn != "id" && !Gen.SafeCode(orderColumn)) {
             this.Fail(400, "0004", "排序列不是安全的字段名"); return;
         }
-        int orderDesc = this.InAny("orderDesc") == "0" ? 0 : 1;
-        string tabColumn = this.InAny("tabColumn").Trim();
+        int orderDesc = this.In("orderDesc") == "0" ? 0 : 1;
+        string tabColumn = this.In("tabColumn").Trim();
         if (tabColumn.Length > 0 && !Gen.SafeCode(tabColumn)) {
             this.Fail(400, "0004", "页签列不是安全的字段名"); return;
         }
-        string menuIcon = this.InAny("menuIcon").Trim();
+        string menuIcon = this.In("menuIcon").Trim();
         for (int i = 0; i < menuIcon.Length; i = i + 1) {
             int c = menuIcon[i] & 255;
             if ((c < 97 || c > 122) && (c < 48 || c > 57)
@@ -301,7 +301,7 @@ public class CoderController : AdminController {
     [Custom(Perm = PermBit.Delete)]
     [Description("删除表设计")]
     public async void TableDelete() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysGenTable t = await this.SysGenTable.ById(id);
         if (t == null) { this.Fail(404, "0404", "设计不存在"); return; }
         int n = await this.SysGenTable.Delete().Where(a => a.id == id)
@@ -314,7 +314,7 @@ public class CoderController : AdminController {
     }
 
     private int FlagAny(string name) {
-        string v = this.InAny(name).Trim().ToLower();
+        string v = this.In(name).Trim().ToLower();
         if (v == "1" || v == "true" || v == "on") { return 1; }
         return 0;
     }
@@ -323,16 +323,16 @@ public class CoderController : AdminController {
     [Custom(Perm = PermBit.Create | PermBit.Update)]
     [Description("保存字段")]
     public async void ColumnSave() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         if (!await this.Can(id > 0 ? (int)PermBit.Update : (int)PermBit.Create)) {
             this.Fail(403, "0403", "无操作权限"); return;
         }
-        int tableId = this.InAnyInt("tableId", 0);
-        string name = this.NeedAny("name", "字段名");
+        int tableId = this.InInt("tableId", 0);
+        string name = this.Need("name", "字段名");
         if (!Gen.SafeCode(name)) {
             this.Fail(400, "0004", "字段名不是安全的 Zan 字段名"); return;
         }
-        string kind = this.InAny("kind");
+        string kind = this.In("kind");
         if (kind.Length == 0) { kind = "string"; }
         if (!ColumnDraft.InList(kind, "string,text,int,long,decimal,bool,datetime")) {
             this.Fail(400, "0004", "不支持的存储类型"); return;
@@ -345,12 +345,12 @@ public class CoderController : AdminController {
         if (clash != null && clash.id != id) {
             this.Fail(400, "0004", "字段 " + name + " 已存在"); return;
         }
-        string relTable = this.InAny("relTable");
+        string relTable = this.In("relTable");
         if (relTable.Length > 0 && !Gen.Safe(relTable)) {
             this.Fail(400, "0004", "关联表名不合法"); return;
         }
-        string relValue = this.InAny("relValue");
-        string relLabel = this.InAny("relLabel");
+        string relValue = this.In("relValue");
+        string relLabel = this.In("relLabel");
         if (relTable.Length > 0) {
             if (relValue.Length == 0) { relValue = "id"; }
             if (relLabel.Length == 0) { relLabel = "name"; }
@@ -358,16 +358,16 @@ public class CoderController : AdminController {
                 this.Fail(400, "0004", "关联字段名不合法"); return;
             }
         }
-        string filterOp = this.InAny("filterOp");
+        string filterOp = this.In("filterOp");
         if (filterOp.Length == 0) { filterOp = "auto"; }
         if (!ColumnDraft.InList(filterOp, "auto,like,eq,select,range")) {
             this.Fail(400, "0004", "不支持的筛选算子"); return;
         }
-        string listWidth = ColumnDraft.Clip(this.InAny("listWidth").Trim(), 16);
+        string listWidth = ColumnDraft.Clip(this.In("listWidth").Trim(), 16);
         if (listWidth.Length > 0 && Gen.WidthOf(listWidth).Length == 0) {
             this.Fail(400, "0004", "列宽只支持「数字+px/em/%」形态（如 140px）"); return;
         }
-        string tabGroup = ColumnDraft.Clip(this.InAny("tabGroup").Trim(), 16);
+        string tabGroup = ColumnDraft.Clip(this.In("tabGroup").Trim(), 16);
 
         SysGenColumn c = new SysGenColumn();
         if (id > 0) {
@@ -380,24 +380,24 @@ public class CoderController : AdminController {
         c.tableId = tableId;
         c.name = name;
         c.kind = kind;
-        c.size = this.InAnyInt("size", 255);
+        c.size = this.InInt("size", 255);
         if (c.size < 0 || c.size > 4000) { this.Fail(400, "0004", "字段长度不合法"); return; }
-        c.defValue = this.InAny("defValue");
-        c.label = this.InAny("label");
-        c.widget = this.InAny("widget");
+        c.defValue = this.In("defValue");
+        c.label = this.In("label");
+        c.widget = this.In("widget");
         if (c.widget.Length == 0) { c.widget = "text"; }
         if (!ColumnDraft.InList(c.widget,
                 "text,textarea,number,select,switch,date,richtext,upload")) {
             this.Fail(400, "0004", "不支持的控件"); return;
         }
-        c.dictType = this.InAny("dictType");
+        c.dictType = this.In("dictType");
         c.relTable = relTable;
         c.relValue = relValue;
         c.relLabel = relLabel;
         c.filterOp = filterOp;
         c.listWidth = listWidth;
         c.tabGroup = tabGroup;
-        c.sortOrder = this.InAnyInt("sortOrder", 10);
+        c.sortOrder = this.InInt("sortOrder", 10);
         c.nullable = FlagAny("nullable");
         c.inList = FlagAny("inList");
         c.inFilter = FlagAny("inFilter");
@@ -443,7 +443,7 @@ public class CoderController : AdminController {
     [Custom(Perm = PermBit.Delete)]
     [Description("删除字段")]
     public async void ColumnDelete() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysGenColumn c = await this.SysGenColumn.ById(id);
         if (c == null) { this.Fail(404, "0404", "字段不存在"); return; }
         int n = await this.SysGenColumn.Delete().Where(a => a.id == id)
@@ -457,9 +457,9 @@ public class CoderController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("字段行内修改")]
     public async void ColumnField() {
-        int id = this.InAnyInt("id", 0);
-        string field = this.NeedAny("field", "属性");
-        string value = this.InAny("value");
+        int id = this.InInt("id", 0);
+        string field = this.Need("field", "属性");
+        string value = this.In("value");
         SysGenColumn c = await this.SysGenColumn.ById(id);
         if (c == null) { this.Fail(404, "0404", "字段不存在"); return; }
 
@@ -474,7 +474,7 @@ public class CoderController : AdminController {
             return;
         }
         if (field == "sortOrder") {
-            int sort = this.InAnyInt("value", c.sortOrder);
+            int sort = this.InInt("value", c.sortOrder);
             if (sort < 0) { sort = 0; }
             if (sort > 9999999) { sort = 9999999; }
             int n = await this.SysGenColumn.Update()
@@ -567,8 +567,8 @@ public class CoderController : AdminController {
     [Custom(Perm = PermBit.Create | PermBit.Update)]
     [Description("AI 生成字段设计")]
     public async void AiDesign() {
-        int tableId = this.InAnyInt("tableId", 0);
-        string desc = this.NeedAny("desc", "业务描述");
+        int tableId = this.InInt("tableId", 0);
+        string desc = this.Need("desc", "业务描述");
         SysGenTable t = await this.SysGenTable.ById(tableId);
         if (t == null) { this.Fail(404, "0404", "设计不存在"); return; }
         int tid = this.TenantId();
@@ -616,8 +616,8 @@ public class CoderController : AdminController {
     [Custom(Perm = PermBit.Create | PermBit.Update)]
     [Description("应用 AI 字段设计")]
     public async void AiApply() {
-        int tableId = this.InAnyInt("tableId", 0);
-        string listJson = this.NeedAny("columns", "字段清单");
+        int tableId = this.InInt("tableId", 0);
+        string listJson = this.Need("columns", "字段清单");
         SysGenTable t = await this.SysGenTable.ById(tableId);
         if (t == null) { this.Fail(404, "0404", "设计不存在"); return; }
         List<SysGenColumn> cols = await this.SysGenColumn
@@ -659,7 +659,7 @@ public class CoderController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("同步到数据库")]
     public async void Migrate() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysGenTable t = await this.SysGenTable.ById(id);
         if (t == null) { this.Fail(404, "0404", "设计不存在"); return; }
         List<SysGenColumn> cols = await this.SysGenColumn
@@ -687,8 +687,8 @@ public class CoderController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("生成代码")]
     public async void Build() {
-        int id = this.InAnyInt("id", 0);
-        int force = this.InAnyInt("force", 0);
+        int id = this.InInt("id", 0);
+        int force = this.InInt("force", 0);
         SysGenTable t = await this.SysGenTable.ById(id);
         if (t == null) { this.Fail(404, "0404", "设计不存在"); return; }
         List<SysGenColumn> cols = await this.SysGenColumn
@@ -819,7 +819,7 @@ public class CoderController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("预览生成代码")]
     public async void Preview() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysGenTable t = await this.SysGenTable.ById(id);
         if (t == null) { this.Fail(404, "0404", "设计不存在"); return; }
         List<SysGenColumn> cols = await this.SysGenColumn
@@ -870,7 +870,7 @@ public class CoderController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("标记生成模块接管")]
     public async void Own() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysGenTable t = await this.SysGenTable.ById(id);
         if (t == null) { this.Fail(404, "0404", "设计不存在"); return; }
         int next = t.generatedAt > 0 ? 0 : WebApp.NowSeconds();

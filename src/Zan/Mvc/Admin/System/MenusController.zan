@@ -50,11 +50,11 @@ public class MenusController : CrudScreenController {
     }
 
     protected override string OnSaving(DbValues row, bool isNew) {
-        string path = this.InAny("path").Trim();
+        string path = this.In("path").Trim();
         if (path.Length == 0) { return "路径不能为空"; }
         row.Set("path", path);
         row.Set("customized", 1);
-        long isExt = Filter.ToLong(this.InAny("isExternal"), 0);
+        long isExt = Filter.ToLong(this.In("isExternal"), 0);
         if (isExt != 1) { isExt = 0; }
         row.Set("isExternal", isExt);
         if (isExt == 1) {

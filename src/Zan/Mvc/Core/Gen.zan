@@ -349,16 +349,16 @@ public partial class Gen {
                     string fp = c.kind == "long" ? "ToLong" : "ToInt";
                     string ft = c.kind == "long" ? "long" : "int";
                     b.Append("        " + ft + " f" + c.name + "N = Filter." + fp
-                        + "(this.InAny(\"" + c.name + "\").Trim(), -1);\n");
+                        + "(this.In(\"" + c.name + "\").Trim(), -1);\n");
                     whereLines = whereLines + "            .WhereIf(f" + c.name
                         + "N >= 0, a => a." + c.name + " == f" + c.name + "N)\n";
                 } else if (ZanType(c.kind) == "string") {
-                    b.Append("        string f" + c.name + " = this.InAny(\"" + c.name
+                    b.Append("        string f" + c.name + " = this.In(\"" + c.name
                         + "\").Trim();\n");
                     whereLines = whereLines + "            .WhereIf(f" + c.name
                         + ".Length > 0, a => a." + c.name + " == f" + c.name + ")\n";
                 } else {
-                    b.Append("        int f" + c.name + "N = Filter.ToInt(this.InAny(\""
+                    b.Append("        int f" + c.name + "N = Filter.ToInt(this.In(\""
                         + c.name + "\").Trim(), -1);\n");
                     whereLines = whereLines + "            .WhereIf(f" + c.name
                         + "N >= 0, a => a." + c.name + " == f" + c.name + "N)\n";
@@ -368,9 +368,9 @@ public partial class Gen {
             if (c.inFilter != 1) { continue; }
             string op = FilterOpOf(c, designed);
             if (op == "time") {
-                b.Append("        long f" + c.name + "F = Fmt.ParseDay(this.InAny(\""
+                b.Append("        long f" + c.name + "F = Fmt.ParseDay(this.In(\""
                     + c.name + "From\").Trim());\n");
-                b.Append("        long f" + c.name + "T = Fmt.ParseDay(this.InAny(\""
+                b.Append("        long f" + c.name + "T = Fmt.ParseDay(this.In(\""
                     + c.name + "To\").Trim());\n");
                 whereLines = whereLines + "            .WhereIf(f" + c.name
                     + "F > 0, a => a." + c.name + " >= f" + c.name + "F)\n";
@@ -379,18 +379,18 @@ public partial class Gen {
             } else if (op == "select" || op == "pick") {
                 /* 下拉/远程搜索语义对齐 Collect：空串与 -1 跳过，0 是合法选项值。 */
                 if (ZanType(c.kind) == "string") {
-                    b.Append("        string f" + c.name + " = this.InAny(\"" + c.name
+                    b.Append("        string f" + c.name + " = this.In(\"" + c.name
                         + "\").Trim();\n");
                     whereLines = whereLines + "            .WhereIf(f" + c.name
                         + ".Length > 0 && f" + c.name + " != \"-1\", a => a." + c.name
                         + " == f" + c.name + ")\n";
                 } else if (c.kind == "long") {
-                    b.Append("        long f" + c.name + "N = Filter.ToLong(this.InAny(\""
+                    b.Append("        long f" + c.name + "N = Filter.ToLong(this.In(\""
                         + c.name + "\").Trim(), -1);\n");
                     whereLines = whereLines + "            .WhereIf(f" + c.name
                         + "N >= 0, a => a." + c.name + " == f" + c.name + "N)\n";
                 } else {
-                    b.Append("        int f" + c.name + "N = Filter.ToInt(this.InAny(\""
+                    b.Append("        int f" + c.name + "N = Filter.ToInt(this.In(\""
                         + c.name + "\").Trim(), -1);\n");
                     whereLines = whereLines + "            .WhereIf(f" + c.name
                         + "N >= 0, a => a." + c.name + " == f" + c.name + "N)\n";
@@ -401,9 +401,9 @@ public partial class Gen {
                 string parse = c.kind == "decimal" ? "ToDouble"
                     : (c.kind == "long" ? "ToLong" : "ToInt");
                 string zero = c.kind == "decimal" ? "0.0" : "0";
-                b.Append("        string f" + c.name + "FR = this.InAny(\"" + c.name
+                b.Append("        string f" + c.name + "FR = this.In(\"" + c.name
                     + "From\").Trim();\n");
-                b.Append("        string f" + c.name + "TR = this.InAny(\"" + c.name
+                b.Append("        string f" + c.name + "TR = this.In(\"" + c.name
                     + "To\").Trim();\n");
                 b.Append("        " + ft + " f" + c.name + "F = Filter." + parse
                     + "(f" + c.name + "FR, " + zero + ");\n");
@@ -414,7 +414,7 @@ public partial class Gen {
                 whereLines = whereLines + "            .WhereIf(f" + c.name
                     + "TR.Length > 0, a => a." + c.name + " <= f" + c.name + "T)\n";
             } else if (ZanType(c.kind) == "string") {
-                b.Append("        string f" + c.name + " = this.InAny(\"" + c.name
+                b.Append("        string f" + c.name + " = this.In(\"" + c.name
                     + "\").Trim();\n");
                 if (op == "eq") {
                     whereLines = whereLines + "            .WhereIf(f" + c.name
@@ -425,7 +425,7 @@ public partial class Gen {
                 }
             } else {
                 /* 数值精确值：int/long/double 各回本型比较，避免跨型等值。 */
-                b.Append("        string f" + c.name + "R = this.InAny(\"" + c.name
+                b.Append("        string f" + c.name + "R = this.In(\"" + c.name
                     + "\").Trim();\n");
                 if (ZanType(c.kind) == "double") {
                     b.Append("        double f" + c.name + "N = f" + c.name

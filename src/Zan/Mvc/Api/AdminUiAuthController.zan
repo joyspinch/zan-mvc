@@ -78,7 +78,7 @@ public class AdminUiAuthController : AdminController {
     public async void ShellMfaEnable() {
         SysUser me = await this.Admin();
         if (me == null || !this.DbReady()) { AdminUiProtocol.Error(this, 401, "1001", "请先登录"); return; }
-        if (!AuthUser.Verify(this.InAny("password"), me.passwordHash)) {
+        if (!AuthUser.Verify(this.In("password"), me.passwordHash)) {
             AdminUiProtocol.Error(this, 400, "0004", "当前密码校验失败");
             return;
         }
@@ -86,9 +86,9 @@ public class AdminUiAuthController : AdminController {
             AdminUiProtocol.Error(this, 400, "0004", "请先验证并关闭现有双因素认证");
             return;
         }
-        string secret = this.InAny("secret").Trim().ToUpper();
-        string code = this.InAny("totpCode").Trim();
-        if (code.Length == 0) { code = this.InAny("code").Trim(); }
+        string secret = this.In("secret").Trim().ToUpper();
+        string code = this.In("totpCode").Trim();
+        if (code.Length == 0) { code = this.In("code").Trim(); }
         if (secret.Length < 16 || !Totp.Verify(secret, code, WebApp.NowSeconds())) {
             AdminUiProtocol.Error(this, 400, "0004", "动态验证码校验失败，请检查密钥与手机时间");
             return;
@@ -125,9 +125,9 @@ public class AdminUiAuthController : AdminController {
     public async void ShellMfaDisable() {
         SysUser me = await this.Admin();
         if (me == null || !this.DbReady()) { AdminUiProtocol.Error(this, 401, "1001", "请先登录"); return; }
-        string pass = this.InAny("password");
-        string code = this.InAny("totpCode").Trim();
-        if (code.Length == 0) { code = this.InAny("code").Trim(); }
+        string pass = this.In("password");
+        string code = this.In("totpCode").Trim();
+        if (code.Length == 0) { code = this.In("code").Trim(); }
         if (!AuthUser.Verify(pass, me.passwordHash)) {
             AdminUiProtocol.Error(this, 400, "0004", "当前密码校验失败");
             return;
@@ -168,9 +168,9 @@ public class AdminUiAuthController : AdminController {
             AdminUiProtocol.Error(this, 403, "0403", "找回密码功能未开放");
             return;
         }
-        string userName = this.InAny("userName").Trim();
-        if (userName.Length == 0) { userName = this.InAny("username").Trim(); }
-        string rawEmail = this.InAny("email").Trim();
+        string userName = this.In("userName").Trim();
+        if (userName.Length == 0) { userName = this.In("username").Trim(); }
+        string rawEmail = this.In("email").Trim();
         string email = rawEmail.ToLower();
         if (!LooksLikeEmailAddr(email)) {
             AdminUiProtocol.Error(this, 400, "0004", "请填写正确的邮箱地址");
@@ -253,14 +253,14 @@ public class AdminUiAuthController : AdminController {
             AdminUiProtocol.Error(this, 403, "0403", "找回密码功能未开放");
             return;
         }
-        string userName = this.InAny("userName").Trim();
-        if (userName.Length == 0) { userName = this.InAny("username").Trim(); }
-        string rawEmail = this.InAny("email").Trim();
+        string userName = this.In("userName").Trim();
+        if (userName.Length == 0) { userName = this.In("username").Trim(); }
+        string rawEmail = this.In("email").Trim();
         string email = rawEmail.ToLower();
-        string code = this.InAny("code").Trim();
-        string newPassword = this.InAny("newPassword");
-        if (newPassword.Length == 0) { newPassword = this.InAny("password"); }
-        if (newPassword.Length == 0) { newPassword = this.InAny("pass"); }
+        string code = this.In("code").Trim();
+        string newPassword = this.In("newPassword");
+        if (newPassword.Length == 0) { newPassword = this.In("password"); }
+        if (newPassword.Length == 0) { newPassword = this.In("pass"); }
 
         if (!LooksLikeEmailAddr(email) || code.Length == 0) {
             AdminUiProtocol.Error(this, 400, "0004", "请填写有效邮箱和验证码");
@@ -331,11 +331,11 @@ public class AdminUiAuthController : AdminController {
     }
 
     private async Task HandleLogin() {
-        string user = this.InAny("userName").Trim();
-        if (user.Length == 0) { user = this.InAny("username").Trim(); }
-        if (user.Length == 0) { user = this.InAny("user").Trim(); }
-        string pass = this.InAny("password");
-        if (pass.Length == 0) { pass = this.InAny("pass"); }
+        string user = this.In("userName").Trim();
+        if (user.Length == 0) { user = this.In("username").Trim(); }
+        if (user.Length == 0) { user = this.In("user").Trim(); }
+        string pass = this.In("password");
+        if (pass.Length == 0) { pass = this.In("pass"); }
         if (user.Length == 0 || pass.Length == 0) {
             AdminUiProtocol.Error(this, 400, "0003", "用户名或密码不能为空");
             return;
@@ -348,9 +348,9 @@ public class AdminUiAuthController : AdminController {
         TenantScope ts = this.Tenant();
         int tenantId = ts.hostTenantId;
         string clientIp = ClientIp.Of(this.Ctx());
-        string totpCode = this.InAny("totpCode").Trim();
-        if (totpCode.Length == 0) { totpCode = this.InAny("mfaCode").Trim(); }
-        if (totpCode.Length == 0) { totpCode = this.InAny("recoveryCode").Trim(); }
+        string totpCode = this.In("totpCode").Trim();
+        if (totpCode.Length == 0) { totpCode = this.In("mfaCode").Trim(); }
+        if (totpCode.Length == 0) { totpCode = this.In("recoveryCode").Trim(); }
         string token = await AuthUser.LoginInTenant(tenantId, user, pass, clientIp, totpCode);
         if (token.Length == 0) {
             if (!AuthToken.Ready()) {
@@ -504,8 +504,8 @@ public class AdminUiAuthController : AdminController {
     }
 
     private async Task HandleSaveConfig() {
-        string field = this.InAny("field").Trim();
-        string val = this.InAny("value");
+        string field = this.In("field").Trim();
+        string val = this.In("value");
         if (field != "Theme" && field != "Config") {
             AdminUiProtocol.Error(this, 400, "0004", "不支持的配置字段");
             return;

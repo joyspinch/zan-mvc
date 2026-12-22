@@ -47,11 +47,11 @@ public partial class MonitorController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("历史统计查询数据")]
     public async void HistoryData() {
-        string method = this.InAny("m");
-        string route = this.InAny("route");
-        MetricWindow win = Window(this.InAny("d"), this.InAny("d2"),
-            this.InAnyInt("h", 24));
-        string gran = Gran(this.InAny("g"), win.hours);
+        string method = this.In("m");
+        string route = this.In("route");
+        MetricWindow win = Window(this.In("d"), this.In("d2"),
+            this.InInt("h", 24));
+        string gran = Gran(this.In("g"), win.hours);
         long step = Step(gran);
         long from = win.from;
         long to = win.to;
@@ -60,7 +60,7 @@ public partial class MonitorController : AdminController {
         List<MetricMinute> rows = await MetricsStore.HistoryBuckets(from, to,
             method, route, step, MaxRows);
         string by = "calls";
-        if (this.InAny("by") == "time") { by = "time"; }
+        if (this.In("by") == "time") { by = "time"; }
         List<MetricMinute> tops = await MetricsStore.RouteTotalsBy(from, to,
             method, route, MaxRoutes, by);
         if (win.dated) { rows = FillGaps(rows, from, to, step); }
@@ -298,8 +298,8 @@ public partial class MonitorController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("错误日志分页数据")]
     public async void ErrorsList() {
-        int hours = Hours(this.InAnyInt("h", 24));
-        string kw = this.InAny("kw").Trim();
+        int hours = Hours(this.InInt("h", 24));
+        string kw = this.In("kw").Trim();
         ListQuery q = this.PagedAny("id", 50);
         long to = (long)WebApp.NowSeconds();
         long from = to - (long)hours * 3600;

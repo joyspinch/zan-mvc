@@ -114,7 +114,7 @@ public abstract class AdminController : AppController {
        非数字串回退 0，天然过滤脏词；只收正 id，上限 500，防止一次提交
        拖垮一条连接。空列表不是错误——调用方自行决定"未选择"的措辞与码。 */
     protected List<int> Ids(string name) {
-        string raw = this.InAny(name);
+        string raw = this.In(name);
         if (raw.Length > 0) {
             return AdminSession.ParseIds(raw);
         }

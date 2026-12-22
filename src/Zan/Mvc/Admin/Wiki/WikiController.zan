@@ -117,8 +117,8 @@ public class WikiController : AdminController {
     public async void Docs() {
         SysUser me = await this.Admin();
         int tid = this.TenantId();
-        int spaceId = this.InAnyInt("spaceId", 0);
-        string kw = this.InAny("kw").Trim();
+        int spaceId = this.InInt("spaceId", 0);
+        string kw = this.In("kw").Trim();
 
         List<SysWikiDoc> docs;
         if (spaceId > 0) {
@@ -177,8 +177,8 @@ public class WikiController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("文档详情")]
     public async void Doc() {
-        int id = this.InAnyInt("id", 0);
-        int incView = this.InAnyInt("view", 0);
+        int id = this.InInt("id", 0);
+        int incView = this.InInt("view", 0);
         int tid = this.TenantId();
         SysUser me = await this.Admin();
         SysWikiDoc g = await this.SysWikiDoc
@@ -227,7 +227,7 @@ public class WikiController : AdminController {
     [Custom(Perm = PermBit.Create | PermBit.Update)]
     [Description("保存知识库")]
     public async void SpaceSave() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysUser me = await this.Admin();
         if (me == null || me.isSuper != 1) {
             this.Fail(403, "0403", "仅管理员可管理知识库空间"); return;
@@ -235,18 +235,18 @@ public class WikiController : AdminController {
         if (!await this.Can(id > 0 ? (int)PermBit.Update : (int)PermBit.Create)) {
             this.Fail(403, "0403", "无操作权限"); return;
         }
-        string name = this.NeedAny("name", "知识库名称");
+        string name = this.Need("name", "知识库名称");
         if (name.Length > 64) { name = name.Substring(0, 64); }
-        string description = this.InAny("description");
+        string description = this.In("description");
         if (description.Length > 255) {
             description = description.Substring(0, 255);
         }
-        string icon = this.InAny("icon");
+        string icon = this.In("icon");
         if (icon.Length == 0) { icon = "mdi:folder-outline"; }
         if (icon.Length > 32) { icon = icon.Substring(0, 32); }
-        int departmentId = this.InAnyInt("departmentId", 0);
-        int sortOrder = this.InAnyInt("sortOrder", 1);
-        int status = this.InAnyInt("status", 1);
+        int departmentId = this.InInt("departmentId", 0);
+        int sortOrder = this.InInt("sortOrder", 1);
+        int status = this.InInt("status", 1);
         if (status != 1) { status = 0; }
 
         int tid = this.TenantId();
@@ -292,7 +292,7 @@ public class WikiController : AdminController {
     [Custom(Perm = PermBit.Delete)]
     [Description("删除知识库")]
     public async void SpaceDelete() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysUser me = await this.Admin();
         if (me == null || me.isSuper != 1) {
             this.Fail(403, "0403", "仅管理员可删除知识库空间"); return;
@@ -319,21 +319,21 @@ public class WikiController : AdminController {
     [Custom(Perm = PermBit.Create | PermBit.Update)]
     [Description("保存文档")]
     public async void Save() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         if (!await this.Can(id > 0 ? (int)PermBit.Update : (int)PermBit.Create)) {
             this.Fail(403, "0403", "无操作权限"); return;
         }
         SysUser me = await this.Admin();
-        int spaceId = this.InAnyInt("spaceId", 0);
-        string title = this.NeedAny("title", "文档标题");
+        int spaceId = this.InInt("spaceId", 0);
+        string title = this.Need("title", "文档标题");
         if (title.Length > 128) { title = title.Substring(0, 128); }
-        string body = this.InAnyRaw("body").Trim();
+        string body = this.InRaw("body").Trim();
         if (body.Length == 0) { this.Fail(400, "0004", "正文不能为空"); return; }
-        string tags = this.InAny("tags");
+        string tags = this.In("tags");
         if (tags.Length > 128) { tags = tags.Substring(0, 128); }
-        string note = this.InAny("note");
+        string note = this.In("note");
         if (note.Length > 255) { note = note.Substring(0, 255); }
-        int status = this.InAnyInt("status", 1);
+        int status = this.InInt("status", 1);
         if (status != 1) { status = 0; }
         int tid = this.TenantId();
         SysWikiSpace space = await this.SysWikiSpace
@@ -397,7 +397,7 @@ public class WikiController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("修订历史")]
     public async void History() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         int tid = this.TenantId();
         SysUser me = await this.Admin();
         SysWikiDoc g = await this.SysWikiDoc
@@ -441,8 +441,8 @@ public class WikiController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("查看版本")]
     public async void Revision() {
-        int id = this.InAnyInt("id", 0);
-        int rev = this.InAnyInt("rev", 0);
+        int id = this.InInt("id", 0);
+        int rev = this.InInt("rev", 0);
         int tid = this.TenantId();
         SysUser me = await this.Admin();
         SysWikiDoc g = await this.SysWikiDoc
@@ -477,8 +477,8 @@ public class WikiController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("回滚版本")]
     public async void Rollback() {
-        int id = this.InAnyInt("id", 0);
-        int rev = this.InAnyInt("rev", 0);
+        int id = this.InInt("id", 0);
+        int rev = this.InInt("rev", 0);
         int tid = this.TenantId();
         SysUser me = await this.Admin();
         SysWikiDoc g = await this.SysWikiDoc
@@ -523,7 +523,7 @@ public class WikiController : AdminController {
             this.Fail(400, "0005", "尚未配置 AI 服务");
             return;
         }
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysWikiDoc g = await this.SysWikiDoc
             .Where(a => a.id == id && a.tenantId == tid).FirstAsync();
         if (g == null) { this.Fail(404, "0404", "文档不存在"); return; }
@@ -558,7 +558,7 @@ public class WikiController : AdminController {
     [Custom(Perm = PermBit.Delete)]
     [Description("删除文档")]
     public async void Delete() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         int tid = this.TenantId();
         SysUser me = await this.Admin();
         SysWikiDoc g = await this.SysWikiDoc

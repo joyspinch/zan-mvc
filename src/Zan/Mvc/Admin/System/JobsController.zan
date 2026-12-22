@@ -67,18 +67,18 @@ public class JobsController : CrudScreenController {
     /* 保存即归一：类型白名单、参数随类型归一、间隔钳位、启停收 0/1；
        新行补运行态种子列（引擎只写声明列，这些列没有表单字段）。 */
     protected override string OnSaving(DbValues row, bool isNew) {
-        string kind = this.InAny("kind");
+        string kind = this.In("kind");
         if (!JobHost.Known(kind)) { return "未知任务类型 " + kind; }
-        string name = this.InAny("name");
+        string name = this.In("name");
         if (name.Length > 64) { name = name.Substring(0, 64); }
-        long interval = Filter.ToLong(this.InAny("intervalSec"), 60);
+        long interval = Filter.ToLong(this.In("intervalSec"), 60);
         if (interval < 5) { interval = 5; }
         if (interval > 604800) { interval = 604800; }
-        long enabled = Filter.ToLong(this.InAny("enabled"), 1);
+        long enabled = Filter.ToLong(this.In("enabled"), 1);
         if (enabled != 1) { enabled = 0; }
         row.Set("name", name);
         row.Set("kind", kind);
-        row.Set("param", JobHost.NormalizeParam(kind, this.InAny("param")));
+        row.Set("param", JobHost.NormalizeParam(kind, this.In("param")));
         row.Set("intervalSec", interval);
         row.Set("enabled", enabled);
         if (isNew) {
@@ -129,7 +129,7 @@ public class JobsController : CrudScreenController {
     [Custom(Perm = PermBit.Update)]
     [Description("执行一次")]
     public async void Run() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         IDbConnection db = await this.Conn();
         if (db == null) { this.Fail(503, "2001", "数据库不可用"); return; }
         SysJob j = await this.SysJob.ById(id);
@@ -163,7 +163,7 @@ public class JobsController : CrudScreenController {
     [Custom(Perm = PermBit.View)]
     [Description("任务运行历史表格配置")]
     public void LogsConf() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
         w.WriteProperty("PageType", "table");
@@ -227,7 +227,7 @@ public class JobsController : CrudScreenController {
     [Description("任务运行历史数据")]
     public async void LogsList() {
         if (!this.DataReady()) { return; }
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         ListQuery q = this.PagedAny("id", 20);
         int total = id > 0
             ? await this.SysJobLog.Where(a => a.jobId == id).CountAsync()
@@ -260,7 +260,7 @@ public class JobsController : CrudScreenController {
     [Custom(Perm = PermBit.Delete)]
     [Description("清空运行历史")]
     public async void Clear() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysJob j = await this.SysJob.ById(id);
         if (j == null) { this.Fail(404, "0404", "任务不存在"); return; }
         int n = await this.SysJobLog.Delete()

@@ -212,7 +212,7 @@ class Program {
         Program.Check(sources[1].Contains("WhereIf(fqtyFR.Length > 0, a => a.qty >= fqtyF)")
             && sources[1].Contains("WhereIf(fqtyTR.Length > 0, a => a.qty <= fqtyT)"),
             "range filter where");
-        Program.Check(sources[1].Contains("Fmt.ParseDay(this.InAny(\"dayFrom\")"),
+        Program.Check(sources[1].Contains("Fmt.ParseDay(this.In(\"dayFrom\")"),
             "datetime filter locals");
         Program.Check(sources[1].Contains("WhereIf(fname.Length > 0, a => a.name.Contains(fname))"),
             "string filter where");

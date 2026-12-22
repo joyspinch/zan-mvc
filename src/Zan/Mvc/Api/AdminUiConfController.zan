@@ -368,7 +368,7 @@ public class AdminUiConfController : AdminController {
     }
 
     private async Task HandleIsRouteExist() {
-        string target = this.InAny("routeName").Trim();
+        string target = this.In("routeName").Trim();
         bool found = target == "home" || target == "login" || target == "403" || target == "404" || target == "500"
             || target == "shell-hidden";
         if (!found && target.Length > 0) {

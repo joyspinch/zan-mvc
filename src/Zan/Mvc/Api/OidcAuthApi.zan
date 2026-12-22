@@ -115,15 +115,15 @@ public class OidcAuthApi : ApiController {
     }
 
     private async Task HandleCallback(bool jsonMode) {
-        string oauthErr = this.InAny("error").Trim();
+        string oauthErr = this.In("error").Trim();
         if (oauthErr.Length > 0) {
-            string desc = this.InAny("error_description").Trim();
+            string desc = this.In("error_description").Trim();
             this.FailJson(401, "Unauthorized", 401,
                 "IdP 拒绝授权: " + (desc.Length > 0 ? desc : oauthErr), "null");
             return;
         }
-        string code = this.InAny("code").Trim();
-        string state = this.InAny("state").Trim();
+        string code = this.In("code").Trim();
+        string state = this.In("state").Trim();
         if (code.Length == 0 || state.Length == 0) {
             this.FailJson(400, "Bad Request", 400, "缺少授权参数 code 或 state", "null");
             return;

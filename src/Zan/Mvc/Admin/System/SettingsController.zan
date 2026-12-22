@@ -342,8 +342,8 @@ public class SettingsController : AdminController {
         /* 先校验外呼目标与媒体/邮箱格式，避免前面的普通设置已写入后才拒绝请求。 */
         for (int i = 0; i < baseRows.Count; i = i + 1) {
             SysSiteSetting s = baseRows[i];
-            if (!this.HasInAny(s.name)) { continue; }
-            string rawVal = this.InAny(s.name).Trim();
+            if (!this.HasIn(s.name)) { continue; }
+            string rawVal = this.In(s.name).Trim();
             if (s.name == SettingKeys.AiBaseUrl) {
                 if (rawVal.Length > 0 && !AiEndpointPolicy.IsAllowed(rawVal)) {
                     this.Fail(400, "0004", "AI 接口地址不在允许列表");
@@ -430,8 +430,8 @@ public class SettingsController : AdminController {
         if (tenantId <= 0) {
             for (int i = 0; i < baseRows.Count; i = i + 1) {
                 SysSiteSetting s = baseRows[i];
-                if (Boot.ShouldHidePlatformSetting(s.name) || !this.HasInAny(s.name)) { continue; }
-                string value = this.InAny(s.name);
+                if (Boot.ShouldHidePlatformSetting(s.name) || !this.HasIn(s.name)) { continue; }
+                string value = this.In(s.name);
                 /* 兼容传统表单隐藏伴字段 sw.<name> 与 JSON 布尔 true/false/1/0。 */
                 if (s.kind == "switch") {
                     if (this.HasIn("sw." + s.name)) {
@@ -463,8 +463,8 @@ public class SettingsController : AdminController {
         } else {
             for (int i = 0; i < baseRows.Count; i = i + 1) {
                 SysSiteSetting s = baseRows[i];
-                if (s.groupName == "adminui" || s.name == SettingKeys.GenRoot || s.name == SettingKeys.SiteAnalytics || Boot.ShouldHideTenantSetting(s.name) || !this.HasInAny(s.name)) { continue; }
-                string value = this.InAny(s.name);
+                if (s.groupName == "adminui" || s.name == SettingKeys.GenRoot || s.name == SettingKeys.SiteAnalytics || Boot.ShouldHideTenantSetting(s.name) || !this.HasIn(s.name)) { continue; }
+                string value = this.In(s.name);
                 if (s.kind == "switch") {
                     if (this.HasIn("sw." + s.name)) {
                         value = this.In("sw." + s.name) == "1" ? "1" : "0";
@@ -526,7 +526,7 @@ public class SettingsController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("发送测试邮件")]
     public async void MailTest() {
-        string to = this.InAny("to").Trim();
+        string to = this.In("to").Trim();
         if (!LooksLikeEmail(to) || to.IndexOf("\r") >= 0 || to.IndexOf("\n") >= 0
             || to.IndexOf("<") >= 0 || to.IndexOf(">") >= 0) {
             this.Fail(400, "0004", "请填写合法的收件邮箱"); return;

@@ -103,9 +103,9 @@ public class AuthController : ApiController {
             this.Fail(501, "1005", "entitlement verification hook not configured");
             return;
         }
-        string product = this.InAny("product").Trim();
-        string feature = this.InAny("feature").Trim();
-        string deviceId = this.InAny("deviceId").Trim();
+        string product = this.In("product").Trim();
+        string feature = this.In("feature").Trim();
+        string deviceId = this.In("deviceId").Trim();
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
         bool handled = await MvcHooks.RunAuthEntitlementVerifyHooks(

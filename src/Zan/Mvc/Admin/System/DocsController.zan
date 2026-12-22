@@ -109,8 +109,8 @@ public class DocsController : AdminController {
     [Description("接口文档列表数据")]
     public void List() {
         List<Route> routes = WebHost.Current().Router().All();
-        string kw = this.InAny("kw").Trim();
-        string g = this.InAny("g").Trim();
+        string kw = this.In("kw").Trim();
+        string g = this.In("g").Trim();
         ListQuery q = this.PagedAny("id", 50);
 
         List<string> paths = new List<string>();
@@ -142,7 +142,7 @@ public class DocsController : AdminController {
         }
 
         int total = matched.Count;
-        bool fetchAll = this.InAny("all").Trim() == "1";
+        bool fetchAll = this.In("all").Trim() == "1";
         int start = fetchAll ? 0 : q.Skip();
         int end = fetchAll ? total : start + q.Limit();
         if (end > total) { end = total; }

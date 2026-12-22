@@ -32,7 +32,7 @@ public class DataController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("动态表表格配置")]
     public async void Conf() {
-        string table = this.InAny("t");
+        string table = this.In("t");
         SysGenTable t = await this.Design(table);
         if (t == null) { return; }
         List<SysGenColumn> cols = await this.Columns(t.id);
@@ -116,7 +116,7 @@ public class DataController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("动态表分页数据")]
     public async void List() {
-        string table = this.InAny("t");
+        string table = this.In("t");
         SysGenTable t = await this.Design(table);
         if (t == null) { return; }
         if (t.migrated != 1) {
@@ -133,7 +133,7 @@ public class DataController : AdminController {
         DbTableQuery query = dt.Query();
         for (int i = 0; i < cols.Count; i = i + 1) {
             if (cols[i].inFilter != 1) { continue; }
-            string v = this.InAny("f_" + cols[i].name);
+            string v = this.In("f_" + cols[i].name);
             if (v.Length == 0) { continue; }
             string zt = Gen.ZanType(cols[i].kind);
             if (zt == "string") {
@@ -179,11 +179,11 @@ public class DataController : AdminController {
     [Custom(Perm = PermBit.Create | PermBit.Update)]
     [Description("动态表表单配置")]
     public async void FormConf() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         if (!await this.Can(id > 0 ? (int)PermBit.Update : (int)PermBit.Create)) {
             this.Fail(403, "0403", "无操作权限"); return;
         }
-        string table = this.InAny("t");
+        string table = this.In("t");
         SysGenTable t = await this.Design(table);
         if (t == null) { return; }
         if (id == 0 && t.hasCreate != 1) { this.Fail(404, "0404", "该表未开放新增"); return; }
@@ -247,10 +247,10 @@ public class DataController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("读取单条动态数据")]
     public async void Edit() {
-        string table = this.InAny("t");
+        string table = this.In("t");
         SysGenTable t = await this.Design(table);
         if (t == null) { return; }
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         if (id <= 0) { this.Fail(400, "0004", "缺少记录 ID"); return; }
         List<SysGenColumn> cols = await this.Columns(t.id);
         IDbConnection db = await this.Conn();
@@ -273,11 +273,11 @@ public class DataController : AdminController {
     [Custom(Perm = PermBit.Create | PermBit.Update)]
     [Description("保存数据")]
     public async void Save() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         if (!await this.Can(id > 0 ? (int)PermBit.Update : (int)PermBit.Create)) {
             this.Fail(403, "0403", "无操作权限"); return;
         }
-        string table = this.InAny("t");
+        string table = this.In("t");
         SysGenTable t = await this.Design(table);
         if (t == null) { return; }
         if (id == 0 && t.hasCreate != 1) { this.Fail(404, "0404", "该表未开放新增"); return; }
@@ -293,7 +293,7 @@ public class DataController : AdminController {
             if (c.name == "id") { continue; }
             if (id > 0 && c.inEdit != 1) { continue; }
             if (id == 0 && c.inCreate != 1) { continue; }
-            string v = this.InAny(c.name);
+            string v = this.In(c.name);
             if (c.widget == "switch" || c.kind == "bool") {
                 v = (v == "1" || v == "true") ? "1" : "0";
             }
@@ -326,11 +326,11 @@ public class DataController : AdminController {
     [Custom(Perm = PermBit.Delete)]
     [Description("删除数据")]
     public async void Delete() {
-        string table = this.InAny("t");
+        string table = this.In("t");
         SysGenTable t = await this.Design(table);
         if (t == null) { return; }
         if (t.hasDelete != 1) { this.Fail(403, "0403", "该表未开放删除"); return; }
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         IDbConnection db = await this.Conn();
         if (db == null) { this.Fail(503, "2001", "数据库不可用"); return; }
         int n = await DbTable.Of(db, t.tableName).DeleteAsync("id", (long)id);

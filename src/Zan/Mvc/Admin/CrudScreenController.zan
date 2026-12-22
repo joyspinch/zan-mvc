@@ -84,7 +84,7 @@ public abstract class CrudScreenController : AdminController {
         if (conf.scopeKey.Length == 0 || conf.scopeCol.Length == 0) { return ""; }
         RowScope sc = await this.ScopeRow(conf);
         if (sc == null || sc.all) { return ""; }
-        long sid = Filter.ToLong(this.InAny(conf.scopeCol).Trim(), 0);
+        long sid = Filter.ToLong(this.In(conf.scopeCol).Trim(), 0);
         if (sid <= 0) {
             if (sc.ids.Count == 1) { sid = sc.ids[0]; }
             else { return "请选择" + DataGrant.Label(conf.scopeKey); }
@@ -148,7 +148,7 @@ public abstract class CrudScreenController : AdminController {
 
     /* 列表数据（adminUI 契约 POST /list）：分页行 JSON + total，信封
        data = {data:[行],total}——与 ZanTable.getData 的解包形状一致。
-       条件仍由声明收集：JSON 体筛选与表单编码共用 InAny 入口。 */
+       条件仍由声明收集：JSON 体筛选与表单编码共用 In 入口。 */
     public virtual async Task DoListData() {
         CrudConf conf = this.Def();
         await this.ResolveDicts(conf);
@@ -171,7 +171,7 @@ public abstract class CrudScreenController : AdminController {
        data = 行对象（列名即键 + 声明的虚拟列，值全部文本）。 */
     public virtual async Task DoEdit() {
         CrudConf conf = this.Def();
-        int id = this.InAnyInt("id");
+        int id = this.InInt("id", 0);
         if (id <= 0) { this.Fail(400, "0004", "缺少 id"); }
         DbTable t = DbTable.Of(this.Held(), conf.table);
         DbResult r = await t.ReadAsync("id", id);
@@ -266,7 +266,7 @@ public abstract class CrudScreenController : AdminController {
 
     /* 表单配置：纯 JSON 模式校验权限后委派给 DoFormConfAsync。 */
     public virtual async Task DoForm() {
-        int id = this.InAnyInt("id");
+        int id = this.InInt("id", 0);
         bool isEdit = id > 0;
         if (!await this.Can(isEdit ? (int)PermBit.Update : (int)PermBit.Create)) {
             this.Fail(403, "0403", "无操作权限"); return;
@@ -279,7 +279,7 @@ public abstract class CrudScreenController : AdminController {
     public virtual async Task DoSave() {
         CrudConf conf = this.Def();
         await this.ResolveDicts(conf);
-        int id = this.InAnyInt("id");
+        int id = this.InInt("id", 0);
         bool isNew = id <= 0;
         if (!await this.Can(isNew ? (int)PermBit.Create : (int)PermBit.Update)) {
             this.Fail(403, "0403", "无操作权限"); return;
@@ -293,13 +293,13 @@ public abstract class CrudScreenController : AdminController {
         for (int i = 0; i < conf.forms.Count; i = i + 1) {
             FormField f = conf.forms[i];
             if (f.name.Length == 0) { continue; }
-            if (f.kind == "pass" && !isNew && this.InAny(f.name).Length == 0) { continue; }
+            if (f.kind == "pass" && !isNew && this.In(f.name).Length == 0) { continue; }
             StrMap def = CrudOps.Find(lp, f.name);
             if (def == null) {
                 this.Fail(500, "9999", "表单字段 " + f.name + " 未列入 EditFields 写白名单");
                 return;
             }
-            string v = this.InAny(f.name);
+            string v = this.In(f.name);
             if (def.Get("type") == "int") { row.Set(f.name, Filter.ToLong(v, 0)); }
             else { row.Set(f.name, v); }
         }
@@ -322,7 +322,7 @@ public abstract class CrudScreenController : AdminController {
         for (int i = 0; i < conf.uniques.Count; i = i + 1) {
             StrMap u = conf.uniques[i];
             string col = u.Get("col");
-            string val = this.InAny(col);
+            string val = this.In(col);
             if (val.Length == 0) { continue; }
             /* 唯一性检查并入域：与域外行同值不报"重复"（当作不存在），
                否则受域账号能用 400 探测域外有没有某值——存在性泄露，
@@ -351,7 +351,7 @@ public abstract class CrudScreenController : AdminController {
        钩子 → 经 CrudOps 网关删除并审计。 */
     public virtual async Task DoDelete() {
         CrudConf conf = this.Def();
-        int id = this.InAnyInt("id");
+        int id = this.InInt("id", 0);
         ListPage lp = conf.Build(false);
         DbResult r = await DbTable.Of(this.Held(), conf.table).ReadAsync("id", id);
         if (r == null || r.RowCount() == 0) { this.Fail(404, "0404", "记录不存在"); }
@@ -370,7 +370,7 @@ public abstract class CrudScreenController : AdminController {
     public virtual async Task DoBatch() {
         CrudConf conf = this.Def();
         await this.ResolveDicts(conf);
-        string value = this.InAny("value");
+        string value = this.In("value");
         if (!await this.Can(value.Length == 0 ? (int)PermBit.Delete : (int)PermBit.Update)) {
             this.Fail(403, "0403", "无操作权限"); return;
         }
@@ -400,7 +400,7 @@ public abstract class CrudScreenController : AdminController {
             }
             return;
         }
-        string batchField = this.InAny("field").Trim();
+        string batchField = this.In("field").Trim();
         if (batchField.Length == 0) { batchField = conf.toggleField; }
         string bad = this.CheckValue(conf, batchField, value);
         if (bad.Length > 0) { this.Fail(400, "0004", bad); return; }
@@ -423,15 +423,15 @@ public abstract class CrudScreenController : AdminController {
     public virtual async Task DoField() {
         CrudConf conf = this.Def();
         await this.ResolveDicts(conf);
-        int id = this.InAnyInt("id");
+        int id = this.InInt("id", 0);
         if (id <= 0) {
             /* adminUI fieldAsync 把整行放 data 里提交：{data:{id:..},
                field, value}。基于 JsonDoc 深度路径直取，零 DOM 堆分配。 */
             id = this.JsonInt("data.id", 0);
         }
-        string field = this.InAny("field");
+        string field = this.In("field");
         if (field.Length == 0) { this.Fail(400, "0004", "属性不能为空"); }
-        string value = this.InAny("value");
+        string value = this.In("value");
         ListPage lp = conf.Build(true);
         DbResult r = await DbTable.Of(this.Held(), conf.table).ReadAsync("id", id);
         if (r == null || r.RowCount() == 0) { this.Fail(404, "0404", "记录不存在"); }
@@ -608,11 +608,11 @@ public abstract class CrudScreenController : AdminController {
        统一读取），query 已有值时不覆盖。 */
     public ListQuery PagedAny() {
         StrMap query = this.Ctx().EnsureQuery();
-        string page = this.InAny("page");
+        string page = this.In("page");
         if (page.Length > 0 && query.Get("page").Length == 0) {
             query.Set("page", page);
         }
-        string size = this.InAny("pageSize");
+        string size = this.In("pageSize");
         if (size.Length > 0 && query.Get("limit").Length == 0) {
             query.Set("limit", size);
         }
@@ -623,7 +623,7 @@ public abstract class CrudScreenController : AdminController {
        行对象数组 [{id:1}, ...]（adminUI DeleteForm 提交形态）；只收正 id、上限 500。 */
     public List<int> IdsAny() {
         List<int> out_ = new List<int>();
-        string csv = this.InAny("ids").Trim();
+        string csv = this.In("ids").Trim();
         if (csv.Length > 0) {
             List<string> parts = csv.Split(",");
             for (int i = 0; i < parts.Count && out_.Count < 500; i = i + 1) {
@@ -718,7 +718,7 @@ public abstract class CrudScreenController : AdminController {
     /* 审计目标：Label() 列的提交值优先（人可读），否则 #id。 */
     public string RowTarget(CrudConf conf, int id) {
         if (conf.labelCol.Length > 0) {
-            string v = this.InAny(conf.labelCol).Trim();
+            string v = this.In(conf.labelCol).Trim();
             if (v.Length > 0) { return v; }
         }
         return "#" + Convert.ToString(id);

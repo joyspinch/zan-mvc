@@ -146,9 +146,9 @@ public class ProfileController : AdminController {
     public async void Save() {
         SysUser me = await this.Admin();
         if (me == null) { this.Fail(403, "0403", "登录状态已失效"); return; }
-        string nickname = this.InAny("nickname");
-        string email = this.InAny("email");
-        string mobile = this.InAny("mobile");
+        string nickname = this.In("nickname");
+        string email = this.In("email");
+        string mobile = this.In("mobile");
         int id = me.id;
         int n = await this.SysUser.UpdatePersonal(id, nickname, email, mobile, WebApp.NowSeconds());
         await this.Note("修改个人资料", me.username, n > 0, "");
@@ -161,9 +161,9 @@ public class ProfileController : AdminController {
     public async void Password() {
         SysUser me = await this.Admin();
         if (me == null) { this.Fail(403, "0403", "登录状态已失效"); return; }
-        string current = this.NeedAny("current", "当前密码");
-        string next = this.NeedAny("password", "新密码");
-        string confirm = this.InAny("confirm").Trim();
+        string current = this.Need("current", "当前密码");
+        string next = this.Need("password", "新密码");
+        string confirm = this.In("confirm").Trim();
         string pwErr = PasswordPolicy.Validate(next);
         if (pwErr.Length > 0) { this.Fail(400, "0004", pwErr); return; }
         if (confirm.Length > 0 && next != confirm) {
@@ -215,14 +215,14 @@ public class ProfileController : AdminController {
     public async void Mfa() {
         SysUser me = await this.Admin();
         if (me == null || !this.DbReady()) { this.Fail(403, "0403", "登录状态已失效"); return; }
-        string code = this.InAny("totpCode").Trim();
-        if (code.Length == 0) { code = this.InAny("code").Trim(); }
+        string code = this.In("totpCode").Trim();
+        if (code.Length == 0) { code = this.In("code").Trim(); }
         int uidInt = me.id;
         long now = WebApp.NowSeconds();
 
         if (me.mfaEnabled == 1) {
-            string pass = this.InAny("mfaPassword");
-            if (pass.Length == 0) { pass = this.InAny("password"); }
+            string pass = this.In("mfaPassword");
+            if (pass.Length == 0) { pass = this.In("password"); }
             if (!AuthUser.Verify(pass, me.passwordHash)) {
                 await this.Note("关闭MFA", me.username, false, "密码校验失败");
                 this.Fail(400, "0004", "当前密码校验失败");
@@ -246,8 +246,8 @@ public class ProfileController : AdminController {
             return;
         }
 
-        string secret = this.InAny("mfaSecret").Trim().ToUpper();
-        if (secret.Length == 0) { secret = this.InAny("secret").Trim().ToUpper(); }
+        string secret = this.In("mfaSecret").Trim().ToUpper();
+        if (secret.Length == 0) { secret = this.In("secret").Trim().ToUpper(); }
         if (secret.Length < 16 || !Totp.Verify(secret, code, now)) {
             await this.Note("开启MFA", me.username, false, "动态码校验未通过");
             this.Fail(400, "0004", "动态验证码校验失败，请确认密钥与设备时间准确");

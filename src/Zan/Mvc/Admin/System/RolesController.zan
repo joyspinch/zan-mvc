@@ -145,7 +145,7 @@ public class RolesController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("角色编辑回显")]
     public async void Edit() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysRole r = await this.Find(id);
         int scope = r.dataScope;
         if (scope < DataScope.RoleAll || scope > DataScope.RoleCustom) { scope = DataScope.RoleSelf; }
@@ -176,7 +176,7 @@ public class RolesController : AdminController {
     [Custom(Perm = PermBit.Create | PermBit.Update)]
     [Description("角色表单配置")]
     public async void FormConf() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         List<SysDepartment> depts = await this.SysDepartment.AllInTenant(this.TenantId());
 
         JsonWriter w = new JsonWriter();
@@ -330,7 +330,7 @@ public class RolesController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("角色授权回显")]
     public async void GrantEdit() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         int tenantId = this.TenantId();
         SysRole r = await this.Find(id);
         List<SysRoleGrant> held = await this.SysRoleGrant
@@ -378,17 +378,17 @@ public class RolesController : AdminController {
     [Custom(Perm = PermBit.Create | PermBit.Update)]
     [Description("保存角色")]
     public async void Save() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         if (!await this.Can(id > 0 ? (int)PermBit.Update : (int)PermBit.Create)) {
             this.Fail(403, "0403", "无操作权限"); return;
         }
-        string name = this.NeedAny("name", "角色名称");
-        string code = this.NeedAny("code", "角色标识");
-        int rank = this.InAnyInt("rank", 10);
-        int status = this.InAnyInt("status", 1);
-        string description = this.InAny("description");
+        string name = this.Need("name", "角色名称");
+        string code = this.Need("code", "角色标识");
+        int rank = this.InInt("rank", 10);
+        int status = this.InInt("status", 1);
+        string description = this.In("description");
         if (status != 1) { status = 0; }
-        int dataScope = this.InAnyInt("dataScope", 0);
+        int dataScope = this.InInt("dataScope", 0);
         if (dataScope < DataScope.RoleAll || dataScope > DataScope.RoleCustom) {
             this.Fail(400, Codes.BadInput, "请选择有效的数据权限范围");
             return;
@@ -409,7 +409,7 @@ public class RolesController : AdminController {
         /* 仅自定义保留部门列表，切离不会留下后续重用的旧集。 */
         string scopeDepts = "";
         if (dataScope == DataScope.RoleCustom) {
-            scopeDepts = await this.ScopeDepts(tenantId, this.InAny("scopeDepts"));
+            scopeDepts = await this.ScopeDepts(tenantId, this.In("scopeDepts"));
             if (scopeDepts.Length == 0) {
                 this.Fail(400, Codes.BadInput, "自定义数据权限至少要选一个部门");
                 return;
@@ -456,7 +456,7 @@ public class RolesController : AdminController {
     [Custom(Perm = PermBit.Delete)]
     [Description("删除角色")]
     public async void Delete() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         if (id <= 0) {
             List<int> ids = this.Ids("ids");
             if (ids.Count > 0) { id = ids[0]; }
@@ -490,14 +490,14 @@ public class RolesController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("保存角色授权")]
     public async void GrantSave() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysRole r = await this.Find(id);
         SysUser me = await this.Admin();
         if (me.isSuper != 1) {
             DataScope callerScope = await this.Scope();
             await this.EnsureManageable(me, callerScope, r);
         }
-        string picked = this.InAny("permIds");
+        string picked = this.In("permIds");
         /* 仅存在的位可授权，且非超管不能授出自身未持有的权限位（防越权提权）。 */
         long now = WebApp.NowSeconds();
         int tenantId = this.TenantId();

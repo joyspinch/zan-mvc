@@ -143,7 +143,7 @@ public class MediaController : AdminController {
         SysUser me = await this.Admin();
         long size = this.ctx.UploadSize();
         string rawName = this.In("name");
-        if (rawName.Length == 0) { rawName = this.InAny("name"); }
+        if (rawName.Length == 0) { rawName = this.In("name"); }
         string safe = Validator.SafeFileName(rawName);
         string spool = this.ctx.TakeUpload();
         if (spool.Length == 0) { this.Fail(400, "0004", "没有上传内容"); return; }
@@ -243,7 +243,7 @@ public class MediaController : AdminController {
     [Custom(Perm = PermBit.Delete)]
     [Description("删除媒体")]
     public async void Delete() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         if (!this.DbReady()) { this.Fail(503, "2001", "数据库不可用"); return; }
         long gate = LockMedia();
         string name = "";

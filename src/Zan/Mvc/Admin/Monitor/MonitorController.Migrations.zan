@@ -147,7 +147,7 @@ public partial class MonitorController : AdminController {
             this.Fail(403, "0403", "仅超级管理员可查看数据库迁移台账");
             return;
         }
-        string kw = this.InAny("kw").Trim();
+        string kw = this.In("kw").Trim();
         ListQuery q = this.PagedAny("id", 50);
         List<SysSchemaMigration> rows = await SchemaMigrationRunner.ListAppliedAsync(
             this.HeldOrm());

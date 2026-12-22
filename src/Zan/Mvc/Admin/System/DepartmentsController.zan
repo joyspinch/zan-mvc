@@ -203,7 +203,7 @@ public class DepartmentsController : AdminController {
             .WhereIf(sc.ByDept(), a => scoped.Contains(a.id))
             .WhereIf(sc.Mine(), a => a.id == myDept)
             .OrderBy(a => a.sortOrder).OrderBy(a => a.id).ToListAsync();
-        int pick = this.InAnyInt("id", 0);
+        int pick = this.InInt("id", 0);
         if (pick == 0 && rows.Count > 0) { pick = rows[0].id; }
 
         SysDepartment picked = null;
@@ -285,7 +285,7 @@ public class DepartmentsController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("部门编辑回显")]
     public async void Edit() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysDepartment dept = await this.Reach(id);
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
@@ -303,7 +303,7 @@ public class DepartmentsController : AdminController {
     [Custom(Perm = PermBit.Create | PermBit.Update)]
     [Description("部门表单配置")]
     public async void FormConf() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         int tenantId = this.TenantId();
         DataScope sc = await this.Scope();
         List<int> scoped = sc.Depts();
@@ -434,7 +434,7 @@ public class DepartmentsController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("部门角色回显")]
     public async void RolesEdit() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         SysDepartment dept = await this.Reach(id);
         List<SysDepartmentRole> mine = await this.SysDepartmentRole
             .Where(a => a.departmentId == dept.id).ToListAsync();
@@ -464,16 +464,16 @@ public class DepartmentsController : AdminController {
     [Custom(Perm = PermBit.Create | PermBit.Update)]
     [Description("保存部门")]
     public async void Save() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         if (!await this.Can(id > 0 ? (int)PermBit.Update : (int)PermBit.Create)) {
             this.Fail(403, "0403", "无操作权限"); return;
         }
-        string name = this.NeedAny("name", "部门名称");
-        string code = this.InAny("code");
-        int parentId = this.InAnyInt("parentId", 0);
+        string name = this.Need("name", "部门名称");
+        string code = this.In("code");
+        int parentId = this.InInt("parentId", 0);
         if (parentId < 0) { parentId = 0; }
-        int sortOrder = this.InAnyInt("sortOrder", 1);
-        int status = this.InAnyInt("status", 1);
+        int sortOrder = this.InInt("sortOrder", 1);
+        int status = this.InInt("status", 1);
         if (status != 1) { status = 0; }
         int tenantId = this.TenantId();
         if (parentId == id && id > 0) {
@@ -539,12 +539,12 @@ public class DepartmentsController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("保存部门角色")]
     public async void RolesSave() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         int tenantId = this.TenantId();
         SysDepartment dept = await this.Reach(id);
         SysUser me = await this.Admin();
-        string picked = this.InAny("roleIds");
-        int inheritChildren = this.InAnyInt("inheritChildren", 1) == 0 ? 0 : 1;
+        string picked = this.In("roleIds");
+        int inheritChildren = this.InInt("inheritChildren", 1) == 0 ? 0 : 1;
         List<SysRole> roles = await this.SysRole.AllInTenant(tenantId);
         List<SysDepartmentRole> current = await this.SysDepartmentRole
             .Where(a => a.departmentId == id).ToListAsync();
@@ -590,7 +590,7 @@ public class DepartmentsController : AdminController {
     [Custom(Perm = PermBit.Delete)]
     [Description("删除部门")]
     public async void Delete() {
-        int id = this.InAnyInt("id", 0);
+        int id = this.InInt("id", 0);
         int tenantId = this.TenantId();
         SysDepartment dept = await this.Reach(id);
         int kids = await this.SysDepartment
@@ -734,15 +734,15 @@ public class DepartmentsController : AdminController {
     }
 
     private int ResolveTargetDeptId() {
-        int deptId = this.InAnyInt("deptId", 0);
-        if (deptId <= 0) { deptId = this.InAnyInt("parentId", 0); }
-        if (deptId <= 0) { deptId = this.InAnyInt("id", 0); }
+        int deptId = this.InInt("deptId", 0);
+        if (deptId <= 0) { deptId = this.InInt("parentId", 0); }
+        if (deptId <= 0) { deptId = this.InInt("id", 0); }
         return deptId;
     }
 
     private List<int> ParseMemberIds() {
         List<int> out_ = new List<int>();
-        string csv = this.InAny("ids").Trim();
+        string csv = this.In("ids").Trim();
         if (csv.Length > 0) {
             List<string> parts = csv.Split(",");
             for (int i = 0; i < parts.Count && out_.Count < 500; i = i + 1) {
