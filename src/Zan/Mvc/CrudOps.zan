@@ -107,7 +107,7 @@ public class CrudOps {
         w.WriteProperty("Local", false);
         w.WriteProperty("TreeData", false);
         w.WriteProperty("import", false);
-        w.WriteProperty("export", true);
+        w.WriteProperty("export", lp.AllowExport());
         w.WriteProperty("innerKey", lp.KeyName().Length > 0 ? lp.KeyName() : "id");
         w.WriteProperty("innerName", "标题");
         w.WriteEndObject();
@@ -224,11 +224,19 @@ public class CrudOps {
                     delUrl, b.confirm, true, true, "{\"op\":\"delete\"}", "");
             } else if (b.type == "batch" && b.value.Length > 0) {
                 string bUrl = btnUrl.Length > 0 ? btnUrl : "batch";
-                string bType = b.value == "0" ? "warning" : "success";
+                string bType = b.value == "0" ? "warning" : (b.value == "~" ? "info" : "success");
+                string bPayload = (b.field != null && b.field.Length > 0)
+                    ? Json.Obj("field", b.field, "value", b.value)
+                    : Json.Obj("value", b.value);
                 AdminUiProtocol.WriteConfirmAction(w, b.name, "BatchConfirm", bType,
-                    bUrl, b.confirm, true, false, Json.Obj("value", b.value), "");
+                    bUrl, b.confirm, true, false, bPayload, "");
             } else if (b.type == "download") {
-                AdminUiProtocol.WriteDownloadAction(w, b.name, "info", btnUrl);
+                string dlUrl = btnUrl;
+                if ((b.url == "export" || b.url.EndsWith("/export")) && !HasRoute("GET", SplitPath(dlUrl))) {
+                    string optPath = ResolvePageUrl(pageBase, "options");
+                    if (HasRoute("GET", optPath)) { dlUrl = optPath + "?export=csv"; }
+                }
+                AdminUiProtocol.WriteDownloadAction(w, b.name, "info", dlUrl);
             } else if (b.type == "custom") {
                 if (b.confirm.Length > 0) {
                     AdminUiProtocol.WriteConfirmAction(w, b.name, "Custom", "default", btnUrl, b.confirm, false, false, "", "");
@@ -312,9 +320,12 @@ public class CrudOps {
             if (b.type == "batch" && b.value.Length > 0) {
                 string btnUrl = ResolvePageUrl(pageBase, b.url);
                 string bUrl = btnUrl.Length > 0 ? btnUrl : "batch";
-                string bType = b.value == "0" ? "warning" : "success";
+                string bType = b.value == "0" ? "warning" : (b.value == "~" ? "info" : "success");
+                string bPayload = (b.field != null && b.field.Length > 0)
+                    ? Json.Obj("field", b.field, "value", b.value)
+                    : Json.Obj("value", b.value);
                 AdminUiProtocol.WriteConfirmAction(w, b.name, "BatchConfirm", bType,
-                    bUrl, b.confirm, true, false, Json.Obj("value", b.value), "");
+                    bUrl, b.confirm, true, false, bPayload, "");
             }
         }
         if (hasDelete || (!hasAdd && !hasEdit && !hasDelete && lp.Edits().Count > 0)) {
@@ -437,6 +448,16 @@ public class CrudOps {
         string opUrl = ResolvePageUrl(pageBase, op.url);
         string opPath = SplitPath(opUrl);
         if (opPath.EndsWith("/delete")) { return; }
+        if (op.value != null && op.value.Length > 0) {
+            string stType = op.value == "0" ? "warning" : (op.value == "~" ? "info" : "success");
+            string stPayload = (op.field != null && op.field.Length > 0)
+                ? Json.Obj("field", op.field, "value", op.value)
+                : Json.Obj("value", op.value);
+            string stArgs = (op.args != null && op.args.Length > 0) ? op.args : "id={id}";
+            AdminUiProtocol.WriteConfirmAction(w, op.name, "StatusConfirm", stType,
+                opUrl, op.confirm, true, false, stPayload, stArgs);
+            return;
+        }
         if (opPath.EndsWith("/form")) {
             if (op.name == "编辑" || op.name.Length == 0) { return; }
             string fPrefix = opPath.Substring(0, opPath.Length - 5);

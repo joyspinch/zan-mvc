@@ -158,15 +158,21 @@ public class DataController : AdminController {
         if (t.orderDesc == 1) { query.OrderByDesc(orderCol); }
         else { query.OrderBy(orderCol); }
         DbResult res = await query.Page(q.Limit(), q.Skip()).ToResultAsync(names);
+        int n = res != null ? res.RowCount() : 0;
+
+        /* 按列批量预载字典与关联表标签（单次 WhereIn / ByTypeCodeActive，根除逐行逐格 N*K 查询）。 */
+        List<StrMap> colMaps = new List<StrMap>();
+        for (int k = 0; k < shown.Count; k = k + 1) {
+            colMaps.Add(await this.BuildColumnDisplayMap(db, shown[k], res, n));
+        }
 
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
-        int n = res != null ? res.RowCount() : 0;
         for (int i = 0; i < n; i = i + 1) {
             w.WriteStartObject();
             w.WriteProperty("id", Filter.ToInt(res.GetByName(i, "id"), 0));
             for (int k = 0; k < shown.Count; k = k + 1) {
-                string cell = await this.Display(db, shown[k], res.GetByName(i, shown[k].name));
+                string cell = FormatMappedCell(shown[k], colMaps[k], res.GetByName(i, shown[k].name));
                 w.WriteProperty(shown[k].name, cell);
             }
             w.WriteEndObject();
@@ -393,6 +399,56 @@ public class DataController : AdminController {
             outRows.Add(row);
         }
         return outRows;
+    }
+
+    /* 按本页实际外键值单次 WhereIn 预载列展示字典，零 N+1。 */
+    private async StrMap BuildColumnDisplayMap(IDbConnection db, SysGenColumn c, DbResult res, int rowCount) {
+        StrMap map = new StrMap();
+        if (rowCount <= 0 || res == null) { return map; }
+        if (c.dictType.Length > 0) {
+            List<SysDictItem> items = await this.SysDictItem.ByTypeCodeActive(c.dictType);
+            for (int i = 0; i < items.Count; i = i + 1) {
+                map.Set(items[i].value, items[i].label);
+            }
+            return map;
+        }
+        if (c.relTable.Length == 0 || !Gen.Safe(c.relTable) || !Gen.Safe(c.relValue) || !Gen.Safe(c.relLabel)) {
+            return map;
+        }
+        List<string> keys = new List<string>();
+        for (int i = 0; i < rowCount; i = i + 1) {
+            string raw = res.GetByName(i, c.name);
+            if (raw == null || raw.Length == 0 || raw == "0") { continue; }
+            if (!map.Has(raw)) {
+                map.Set(raw, "");
+                keys.Add(raw);
+            }
+        }
+        if (keys.Count == 0) { return map; }
+        List<string> pick = new List<string>();
+        pick.Add(c.relValue);
+        if (c.relLabel != c.relValue) { pick.Add(c.relLabel); }
+        DbTableQuery q = DbTable.Of(db, c.relTable).Query();
+        q.qb.WhereIn(c.relValue, keys);
+        DbResult r = await q.ToResultAsync(pick);
+        if (r != null) {
+            for (int i = 0; i < r.RowCount(); i = i + 1) {
+                map.Set(r.GetByName(i, c.relValue), r.GetByName(i, c.relLabel));
+            }
+        }
+        return map;
+    }
+
+    private static string FormatMappedCell(SysGenColumn c, StrMap map, string raw) {
+        if (raw == null || raw.Length == 0) { return ""; }
+        if (c.widget == "switch" || c.kind == "bool") {
+            return raw == "1" ? "是" : "否";
+        }
+        if (c.dictType.Length > 0 || c.relTable.Length > 0) {
+            string lbl = "";
+            if (map != null && map.TryGet(raw, out lbl) && lbl.Length > 0) { return lbl; }
+        }
+        return raw;
     }
 
     /* 单元格展示：关联行显示其标签而非键，字典显示其标签而非值，switch 显示是/否。 */

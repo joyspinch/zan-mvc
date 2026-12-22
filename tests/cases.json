@@ -9,6 +9,12 @@
     "out": "tests/conformance/mvc_commit_response.out",
     "src": "tests/conformance/mvc_commit_response.zan"
   },
+  "mvc_crud_screen_slots": {
+    "arc": true,
+    "mvc": "app",
+    "out": "tests/conformance/mvc_crud_screen_slots.out",
+    "src": "tests/conformance/mvc_crud_screen_slots.zan"
+  },
   "mvc_hardening": {
     "arc": true,
     "out": "tests/conformance/mvc_hardening.out",

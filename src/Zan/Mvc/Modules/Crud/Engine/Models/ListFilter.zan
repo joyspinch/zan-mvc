@@ -10,5 +10,9 @@ public class ListFilter {
     public string ph;
     public string options;
     public string dictCode;
+    public string lookupTable = "";
+    public string lookupKey = "";
+    public string lookupLabel = "";
+    public string lookupScopeCol = "";
     public string url;
 }

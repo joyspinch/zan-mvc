@@ -1,0 +1,415 @@
+// CrudScreenController 声明式扩展契约端到端回归测试：
+// 1) 声明式关联表批量键控回填（整型外键 + 字符串外键，单次 WhereIn 零 JOIN 零 N+1）与 Lookup 表单下拉；
+// 2) FilterText 多列联合 OR LIKE 搜索；
+// 3) 行/批状态流转插槽（NoDelete 禁删门禁、StatusFrom 前置状态机守卫、value="~" 原子启停翻转、OnStatusChanging/OnStatusChanged 预载快照副作用）；
+// 4) 列表汇总聚合卡片（SummaryTotal / SummaryCountEq / SummarySum 64 位定标分转元 / OnSummary 钩子）；
+// 5) CSV / JSON 通用导出（复用筛选条件、关联回填、Opts 文案转义、FormatExportCell 钩子、防公式注入与操作审计）。
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Zan.Data;
+using Zan.Data.Orm;
+using Zan.Data.Sqlite;
+using Zan.Json;
+using Zan.Web;
+using Zan.Mvc;
+using Zan.Mvc.Admin;
+using Zan.Mvc.AdminUi;
+using Zan.Mvc.Core;
+using Zan.Mvc.Model;
+using Zan.Mvc.Security;
+
+[Table("app_slot_shop")]
+class SlotShop {
+    [Column(IsIdentity = true)]
+    public int id;
+
+    [Column(StringLength = 64)]
+    public string shopName = "";
+
+    public long walletFen;
+}
+
+[Table("app_slot_cat")]
+class SlotCat {
+    [Column(IsIdentity = true)]
+    public int id;
+
+    [Column(StringLength = 32)]
+    public string code = "";
+
+    [Column(StringLength = 64)]
+    public string catName = "";
+}
+
+[Table("app_slot_withdraw")]
+class SlotWithdraw {
+    [Column(IsIdentity = true)]
+    public int id;
+
+    public int shopId;
+
+    [Column(StringLength = 32)]
+    public string catCode = "";
+
+    [Column(StringLength = 128)]
+    public string title = "";
+
+    [Column(StringLength = 128)]
+    public string remark = "";
+
+    public long amountFen;
+    public int status;
+    public int enabled;
+    public long updatedAt;
+}
+
+[Route("/admin/slot/withdraws")]
+[Custom(Authorization = CustomAuthorization.Grant, IsMenu = true, Group = "结算测试", GroupOrder = 1, Icon = "mdi:cash")]
+[Description("提现结算单")]
+class SlotWithdrawsController : CrudScreenController {
+    override protected CrudConf Def() {
+        return CrudConf.Of("app_slot_withdraw", "提现结算单", "admin/slot/withdraws")
+            .Order("id", false)
+            .Label("title")
+            .Col("id", "ID").Int().Ro().W("70px")
+            .Col("shopId", "店铺").Int().Req().Lookup("app_slot_shop", "shopName", "id", "").RelTo("app_slot_shop", "shopName", "shopName", "id", "未知店铺")
+            .Col("shopName", "店铺名称").V().W("140px")
+            .Col("catCode", "科目编码").Req().Max(32).Lookup("app_slot_cat", "catName", "code", "").Search("科目")
+            .Col("catName", "科目名称").V().W("120px")
+            .Col("title", "单据标题").Req().Max(128).W("160px")
+            .Col("remark", "备注").Max(128).W("160px")
+            .Col("amountFen", "金额(分)").Int().Req().Min(1).W("110px")
+            .Col("status", "审核状态").Opts("0=待审核|warn,1=已打款|ok,2=已驳回|err").Def("0").Ro().Inline().Search("状态").W("100px")
+            .Col("enabled", "启用").Opts("1=启用|ok,0=停用|off").Def("1").Inline().W("90px")
+            .Col("updatedAt", "更新时间").Time().Ro().W("150px")
+            .Rel("catCode", "app_slot_cat", "catName", "catName", "code", "未分类")
+            .FilterText("q", "关键词", "title|remark", "搜索标题或备注")
+            .NoDelete("提现审计单禁止删除")
+            .StatusFrom("status", "0", "已结单不可重复审核")
+            .Toggle("enabled")
+            .TbarAdd("新增")
+            .TbarToggle("切换启停", "确认切换启停状态？")
+            .TbarStatus("批量打款", "status", "1", "确认批量批准打款？")
+            .TbarStatus("批量驳回", "status", "2", "确认批量驳回并退回余额？")
+            .TbarExport("导出结算单")
+            .OpsStatus("驳回退佣", "status", "2", "确认驳回该提现单？")
+            .OpsToggle("启停", "enabled", "确认切换该行启停？")
+            .SummaryTotal("总单数", " 笔", "info")
+            .SummaryCountEq("待审核", "status", "0", " 笔", "warning")
+            .SummarySum("总金额", "amountFen", 100, "¥", "", "primary")
+            .Updated("updatedAt");
+    }
+
+    override protected async string OnStatusChanging(string field, string toValue, List<StrMap> currentRows) {
+        if (field == "status" && toValue == "1") {
+            for (int i = 0; i < currentRows.Count; i = i + 1) {
+                if (currentRows[i].Get("enabled") == "0") {
+                    return "停用单据不可直接打款";
+                }
+            }
+        }
+        return "";
+    }
+
+    override protected async Task OnStatusChanged(string field, string toValue, List<StrMap> prevRows) {
+        if (field != "status" || toValue != "2") { return; }
+        IZanSql orm = this.HeldOrm();
+        for (int i = 0; i < prevRows.Count; i = i + 1) {
+            int sid = Filter.ToInt(prevRows[i].Get("shopId"), 0);
+            long fen = Filter.ToLong(prevRows[i].Get("amountFen"), 0);
+            if (sid <= 0 || fen <= 0L) { continue; }
+            SlotShop shop = await orm.Select<SlotShop>().Where(a => a.id == sid).FirstAsync();
+            if (shop != null) {
+                shop.walletFen = shop.walletFen + fen;
+                await orm.Update<SlotShop>().SetSource(shop).ExecuteAffrowsAsync();
+            }
+        }
+    }
+
+    override protected async Task OnSummary(JsonWriter w, CrudConf conf, List<OrmCond> conds, List<StrMap> rows, long total) {
+        AdminUiProtocol.WriteSummaryItem(w, "本页行数", Convert.ToString(rows.Count), "success");
+    }
+
+    override protected string FormatExportCell(string field, string value, StrMap row) {
+        if (field == "amountFen") {
+            long fen = Filter.ToLong(value, 0);
+            return "¥" + Fmt.Frac(fen, 100, 2);
+        }
+        return value;
+    }
+}
+
+class Program {
+    static int failures;
+    static int sqlCalls;
+    static bool sawJoinSql;
+
+    static void OnSql(string sql, long us) {
+        Program.sqlCalls = Program.sqlCalls + 1;
+        if (sql != null && sql.ToUpper().Contains(" JOIN ")) {
+            Program.sawJoinSql = true;
+        }
+    }
+
+    static void Check(bool ok, string label) {
+        if (!ok) {
+            Program.failures = Program.failures + 1;
+            Console.WriteLine("FAIL " + label);
+        }
+    }
+
+    static async string Dispatch(WebApp app, string rawHttp, string uid, out int statusOut, out int sqlCountOut) {
+        HttpRequest req = HttpRequest.Parse(rawHttp);
+        HttpContext ctx = new HttpContext(req, "127.0.0.1");
+        if (uid != null && uid.Length > 0) {
+            ctx.SetUid(uid);
+        }
+        int beforeSql = Program.sqlCalls;
+        try {
+            Route hit = app.Router().Match(ctx);
+            if (hit == null) {
+                statusOut = 404;
+                sqlCountOut = 0;
+                return "";
+            }
+            ctx.SetRouteAction(hit.Action());
+            HttpHandler h = hit.Handler();
+            try {
+                await h(ctx);
+            } catch (ApiError ae) {
+                ctx.Status(ae.Status(), "Error");
+                ctx.Api(ae.Code(), ae.Message, "null");
+            }
+            statusOut = ctx.GetStatus();
+            sqlCountOut = Program.sqlCalls - beforeSql;
+            byte[] bin = ctx.BodyBytes();
+            if (bin != null && ctx.BodyLength() > 0) {
+                int off = (ctx.BodyLength() >= 3 && (bin[0] & 255) == 239 && (bin[1] & 255) == 187 && (bin[2] & 255) == 191) ? 3 : 0;
+                return bin.ToStr(off, ctx.BodyLength() - off);
+            }
+            return ctx.ResponseBody();
+        } finally {
+            ctx.Dispose();
+        }
+    }
+
+    static string JsonReq(string method, string path, string body) {
+        return method + " " + path + " HTTP/1.1\r\n"
+            + "Host: test\r\n"
+            + "Content-Type: application/json\r\n"
+            + "Content-Length: " + Convert.ToString(body.Length) + "\r\n\r\n"
+            + body;
+    }
+
+    static async void Main() {
+        Log.EchoToConsole(false);
+        string cwd = Directory.GetCurrentDirectory();
+        string fixture = Path.Combine(cwd, "_scratch/mvc_crud_screen_slots");
+        if (Directory.Exists(fixture)) {
+            Directory.DeleteRecursive(fixture);
+        }
+        Directory.CreateDirectoryRecursive(fixture);
+        string dbPath = Path.Combine(fixture, "slots.db");
+
+        Cfg.Auth.secret = "0123456789abcdef0123456789abcdef";
+        Cfg.Auth.iter = 1000;
+        Cfg.Auth.bootstrapPassword = "slots-test-bootstrap-pw";
+
+        DbTrace.Sink(Program.OnSql);
+        DbPool pool = SqliteConnector.Pool(dbPath, 1);
+        DbContext dbCtx = DbContext.Of(pool);
+        WebApp app = new WebApp("127.0.0.1", 0);
+        try {
+            bool ready = await Schema.Ensure(dbCtx);
+            Program.Check(ready, "Schema.Ensure ready");
+            AppServices services = new AppServices(dbCtx, null);
+            AppServices.Use(services);
+            IZanSql orm = services.Orm();
+
+            IDbConnection conn = await dbCtx.Acquire();
+            try {
+                Schema.AddModel(Meta.For<SlotShop>());
+                Schema.AddModel(Meta.For<SlotCat>());
+                Schema.AddModel(Meta.For<SlotWithdraw>());
+                bool applied = await Schema.Apply(conn);
+                Program.Check(applied, "Schema.Apply creates slot tables");
+            } finally {
+                dbCtx.Release(conn);
+            }
+
+            MvcRoutes.Register(app);
+            WebHost.Use(app);
+            Perm.Index(app);
+            PermTable.Open();
+
+            string adminId = await orm.ExecuteScalarAsync("SELECT id FROM sys_user WHERE username = 'admin'");
+            Program.Check(adminId.Length > 0, "bootstrap admin exists");
+
+            /* 写入基础关联表数据：2 个店铺、2 个科目 */
+            SlotShop s1 = new SlotShop(); s1.shopName = "星辰旗舰店"; s1.walletFen = 1000L;
+            SlotShop s2 = new SlotShop(); s2.shopName = "云海专营店"; s2.walletFen = 500L;
+            int shop1Id = (int)(await orm.Insert<SlotShop>(s1).ExecuteIdentityAsync());
+            int shop2Id = (int)(await orm.Insert<SlotShop>(s2).ExecuteIdentityAsync());
+
+            SlotCat c1 = new SlotCat(); c1.code = "rebate"; c1.catName = "推广返佣";
+            SlotCat c2 = new SlotCat(); c2.code = "bonus"; c2.catName = "季度奖励";
+            await orm.Insert<SlotCat>(c1).ExecuteAffrowsAsync();
+            await orm.Insert<SlotCat>(c2).ExecuteAffrowsAsync();
+
+            int st = 0;
+            int sqlCnt = 0;
+
+            /* 1. Conf 与 FormConf：核验状态动作 payload、导出按钮与 Lookup 外键下拉选项 */
+            string confBody = await Dispatch(app, "PUT /admin/slot/withdraws/conf HTTP/1.1\r\nHost: test\r\n\r\n", adminId, out st, out sqlCnt);
+            Program.Check(st == 200
+                && confBody.Contains("\"field\":\"status\"")
+                && confBody.Contains("\"value\":\"2\"")
+                && confBody.Contains("\"value\":\"~\"")
+                && confBody.Contains("\"mode\":\"download\""),
+                "PUT /conf emits status actions with explicit field/toggle and download export tool");
+
+            string fconfBody = await Dispatch(app, "PUT /admin/slot/withdraws/formconf HTTP/1.1\r\nHost: test\r\n\r\n", adminId, out st, out sqlCnt);
+            Program.Check(st == 200
+                && fconfBody.Contains("星辰旗舰店")
+                && fconfBody.Contains("云海专营店")
+                && fconfBody.Contains("推广返佣")
+                && !fconfBody.Contains("\"field\":\"status\""),
+                "PUT /formconf populates Lookup select options and omits Ro().Inline() status field");
+
+            /* 2. Save 创建 4 条结算单（含公式前缀标题验证 CSV 防注入） */
+            await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/save",
+                "{\"shopId\":" + Convert.ToString(shop1Id) + ",\"catCode\":\"rebate\",\"title\":\"三月结算A\",\"remark\":\"首批核心\",\"amountFen\":5000,\"enabled\":1}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 200, "save row 1");
+            await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/save",
+                "{\"shopId\":" + Convert.ToString(shop2Id) + ",\"catCode\":\"bonus\",\"title\":\"=CMD()风险标题\",\"remark\":\"次批常规\",\"amountFen\":7550,\"enabled\":1}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 200, "save row 2");
+            await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/save",
+                "{\"shopId\":" + Convert.ToString(shop1Id) + ",\"catCode\":\"rebate\",\"title\":\"四月结算C\",\"remark\":\"加急核心\",\"amountFen\":2000,\"enabled\":1}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 200, "save row 3");
+            await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/save",
+                "{\"shopId\":" + Convert.ToString(shop2Id) + ",\"catCode\":\"unknown_cat\",\"title\":\"四月结算D\",\"remark\":\"冻结观察\",\"amountFen\":3000,\"enabled\":0}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 200, "save row 4");
+
+            /* 3. List：验证整型 + 字符串双关联表批量回填（零 N+1）与 4 项 Summary 汇总卡片 */
+            Program.sawJoinSql = false;
+            string listBody = await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/list", "{\"page\":1,\"pageSize\":20}"), adminId, out st, out sqlCnt);
+            JsonDoc listDoc = JsonDoc.Parse(listBody);
+            Program.Check(st == 200 && listDoc != null
+                && listDoc.PathInt("data.total", 0) == 4
+                && listDoc.PathStr("data.data[0].shopName", "") == "星辰旗舰店"
+                && listDoc.PathStr("data.data[0].catName", "") == "推广返佣"
+                && listDoc.PathStr("data.data[1].shopName", "") == "云海专营店"
+                && listDoc.PathStr("data.data[1].catName", "") == "季度奖励"
+                && listDoc.PathStr("data.data[3].catName", "") == "未分类",
+                "POST /list backfills integer & string foreign keys with fallback");
+            /* SQL 预算检查：列表仅含 Lookup 预载(1) + COUNT(1) + 主表分页(1) + 2 张关联表各 1 次 WhereIn + 2 条 Summary 聚合（零 JOIN 零 N+1）。 */
+            Program.Check(sqlCnt > 0 && sqlCnt <= 9 && !Program.sawJoinSql,
+                "POST /list executes bounded batch queries without SQL JOIN or N+1 (sqlCnt=" + Convert.ToString(sqlCnt) + ")");
+            Program.Check(listDoc.PathStr("data.summary[0].value", "") == "4 笔"
+                && listDoc.PathStr("data.summary[1].value", "") == "4 笔"
+                && listDoc.PathStr("data.summary[2].value", "") == "¥175.50"
+                && listDoc.PathStr("data.summary[3].value", "") == "4",
+                "POST /list emits declarative total/count_eq/sum(64-bit scaled) and OnSummary items");
+
+            /* 4. FilterText 多列 OR LIKE 搜索（命中 remark="核心" 的第 1、3 条） */
+            string searchBody = await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/list", "{\"q\":\"核心\",\"page\":1,\"pageSize\":20}"), adminId, out st, out sqlCnt);
+            JsonDoc searchDoc = JsonDoc.Parse(searchBody);
+            Program.Check(st == 200 && searchDoc != null
+                && searchDoc.PathInt("data.total", 0) == 2
+                && searchDoc.PathStr("data.summary[2].value", "") == "¥70.00",
+                "FilterText multi-column OR LIKE filters both rows and summary sum");
+
+            int id1 = Filter.ToInt(listDoc.PathStr("data.data[0].id", "0"), 0);
+            int id2 = Filter.ToInt(listDoc.PathStr("data.data[1].id", "0"), 0);
+            int id3 = Filter.ToInt(listDoc.PathStr("data.data[2].id", "0"), 0);
+            int id4 = Filter.ToInt(listDoc.PathStr("data.data[3].id", "0"), 0);
+
+            /* 5. NoDelete 门禁同时拦截单行 delete 与批量 batch delete */
+            string del1 = await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/delete", "{\"id\":" + Convert.ToString(id1) + "}"), adminId, out st, out sqlCnt);
+            Program.Check(st == 400 && del1.Contains("提现审计单禁止删除"), "NoDelete blocks DoDelete");
+            string delBatch = await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/batch", "{\"op\":\"delete\",\"ids\":\"" + Convert.ToString(id1) + "\"}"), adminId, out st, out sqlCnt);
+            Program.Check(st == 400 && delBatch.Contains("提现审计单禁止删除"), "NoDelete blocks DoBatch delete");
+
+            /* 6. OnStatusChanging 业务前置钩子拦截（id4 为停用态 enabled=0，不可直接批量打款） */
+            string blockPay = await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/batch",
+                "{\"field\":\"status\",\"value\":\"1\",\"ids\":\"" + Convert.ToString(id3) + "," + Convert.ToString(id4) + "\"}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 400 && blockPay.Contains("停用单据不可直接打款"),
+                "OnStatusChanging aborts batch transition when disabled row included");
+
+            /* 7. value="~" 原子翻转启停状态：把 [id3(1), id4(0)] 同步翻转为 [0, 1]，再把 id3 单行翻回 1 */
+            await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/batch",
+                "{\"field\":\"enabled\",\"value\":\"~\",\"ids\":\"" + Convert.ToString(id3) + "," + Convert.ToString(id4) + "\"}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 200, "batch toggle ~ flips 0<->1");
+            await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/field",
+                "{\"id\":" + Convert.ToString(id3) + ",\"field\":\"enabled\",\"value\":\"~\"}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 200, "single row toggle ~ flips 0->1");
+
+            /* 现在 id3、id4 均为 enabled=1，批量打款通过 */
+            await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/batch",
+                "{\"field\":\"status\",\"value\":\"1\",\"ids\":\"" + Convert.ToString(id3) + "," + Convert.ToString(id4) + "\"}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 200, "batch status=1 succeeds after enabling");
+
+            /* 8. 行级/批量驳回退佣（OnStatusChanged 消费预载快照退回 walletFen）与 StatusFrom 二次变更拦截 */
+            await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/field",
+                "{\"id\":" + Convert.ToString(id1) + ",\"field\":\"status\",\"value\":\"2\"}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 200, "single reject id1 (5000 fen -> shop1)");
+            SlotShop s1After = await orm.Select<SlotShop>().Where(a => a.id == shop1Id).FirstAsync();
+            Program.Check(s1After != null && s1After.walletFen == 6000L,
+                "OnStatusChanged refunds 5000 fen to shop1 wallet (1000 -> 6000)");
+
+            string repeatReject = await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/field",
+                "{\"id\":" + Convert.ToString(id1) + ",\"field\":\"status\",\"value\":\"1\"}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 400 && repeatReject.Contains("已结单不可重复审核"),
+                "StatusFrom blocks re-transitioning already-rejected row");
+
+            string repeatBatch = await Dispatch(app, JsonReq("POST", "/admin/slot/withdraws/batch",
+                "{\"field\":\"status\",\"value\":\"2\",\"ids\":\"" + Convert.ToString(id2) + "," + Convert.ToString(id3) + "\"}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 400 && repeatBatch.Contains("已结单不可重复审核"),
+                "StatusFrom blocks batch when any row is already settled (all-or-nothing)");
+            SlotShop s2Unchanged = await orm.Select<SlotShop>().Where(a => a.id == shop2Id).FirstAsync();
+            Program.Check(s2Unchanged != null && s2Unchanged.walletFen == 500L,
+                "rejected batch did not trigger partial side-effect");
+
+            /* 9. CSV 与 JSON 导出：验证关联名、状态中文标签、FormatExportCell 分转元与防公式注入转义 */
+            string csvText = await Dispatch(app, "GET /admin/slot/withdraws/options?export=csv HTTP/1.1\r\nHost: test\r\n\r\n", adminId, out st, out sqlCnt);
+            Program.Check(st == 200
+                && csvText.Contains("店铺名称")
+                && csvText.Contains("星辰旗舰店")
+                && csvText.Contains("推广返佣")
+                && csvText.Contains("已驳回")
+                && csvText.Contains("已打款")
+                && csvText.Contains("¥50.00")
+                && csvText.Contains("'=CMD()风险标题"),
+                "DoExport CSV includes backfilled relations, status labels, formatted currency, and formula-injection guard");
+
+            string jsonExp = await Dispatch(app, "GET /admin/slot/withdraws/options?export=json&catCode=rebate HTTP/1.1\r\nHost: test\r\n\r\n", adminId, out st, out sqlCnt);
+            JsonDoc jexpDoc = JsonDoc.Parse(jsonExp);
+            Program.Check(st == 200 && jexpDoc != null && jexpDoc.PathInt("data.total", 0) == 2,
+                "DoExport JSON respects active column filter (catCode=rebate -> 2 rows)");
+        } finally {
+            DbTrace.Sink(null);
+            WebHost.Use(null);
+            AppServices.Use(null);
+            app.Dispose();
+            pool.Close();
+            if (Directory.Exists(fixture)) {
+                Directory.DeleteRecursive(fixture);
+            }
+        }
+
+        Console.WriteLine("failures=" + Convert.ToString(Program.failures));
+        if (Program.failures != 0) { throw new Exception("mvc_crud_screen_slots regression"); }
+    }
+}

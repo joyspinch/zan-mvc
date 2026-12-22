@@ -30,6 +30,7 @@ public class ListPage {
     private string key;
     private bool wide;
     private string dialogWidth;
+    private bool allowExport;
 
     public List<ListFilter> Filters() { return this.fs; }
     public List<ListButton> Buttons() { return this.bs; }
@@ -39,6 +40,7 @@ public class ListPage {
     public List<StrMap> Tabs() { return this.tabs; }
     public string TableName() { return this.table; }
     public string KeyName() { return this.key; }
+    public bool AllowExport() { return this.allowExport; }
 
     public ListPage() {
         this.fs = new List<ListFilter>();
@@ -51,6 +53,12 @@ public class ListPage {
         this.key = "";
         this.wide = false;
         this.dialogWidth = "";
+        this.allowExport = true;
+    }
+
+    public ListPage Exportable(bool allow) {
+        this.allowExport = allow;
+        return this;
     }
 
     public ListPage DialogSize(bool wide, string width) {
@@ -185,10 +193,15 @@ public class ListPage {
     }
 
     public ListPage Btn(string type, string name, string url, string value, string confirm) {
+        return this.BtnField(type, name, url, "", value, confirm);
+    }
+
+    public ListPage BtnField(string type, string name, string url, string field, string value, string confirm) {
         ListButton b = new ListButton();
         b.type = type;
         b.name = name;
         b.url = url;
+        b.field = field != null ? field : "";
         b.value = value;
         b.confirm = confirm;
         this.bs.Add(b);
@@ -240,9 +253,15 @@ public class ListPage {
        随状态翻转的"启用/禁用"即由此而来）。perm 取 u/d/""：更新位/
        删除位/不受限，与工具栏按钮同一授权掩码。 */
     public ListPage Ops(string name, string url, string confirm, string args, string perm) {
+        return this.OpsStatus(name, url, "", "", confirm, args, perm);
+    }
+
+    public ListPage OpsStatus(string name, string url, string field, string value, string confirm, string args, string perm) {
         ListOps o = new ListOps();
         o.name = name;
         o.url = url;
+        o.field = field != null ? field : "";
+        o.value = value != null ? value : "";
         o.confirm = confirm;
         o.args = args;
         o.perm = perm;

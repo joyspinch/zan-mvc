@@ -109,14 +109,17 @@ partial class MvcRoutesGenerator {
                     else if (mname == "Ro") { cur.ReadOnly = true; }
                     else if (mname == "V") { cur.Virtual = true; }
                     else if (mname == "Time") { cur.TimeCol = true; cur.ReadOnly = true; }
-                    else if (mname == "Search" || mname == "Pick" || mname == "Opts" || mname == "Dict") {
+                    else if (mname == "Search" || mname == "Pick" || mname == "Opts" || mname == "Dict" || mname == "Lookup") {
                         cur.Searchable = true;
                     } else if (mname == "Def" && argCount >= 1) {
                         cur.DefaultValue = Literal(args.At(0));
                     } else if (mname == "Order" || mname == "Label" || mname == "Toggle"
                                || mname == "Created" || mname == "Updated"
                                || mname.StartsWith("Tbar") || mname.StartsWith("Ops")
-                               || mname == "Scope" || mname == "FormWidth" || mname == "Wide") {
+                               || mname == "Scope" || mname == "FormWidth" || mname == "Wide"
+                               || mname == "Rel" || mname.StartsWith("Filter") || mname == "Tab"
+                               || mname == "NoDelete" || mname == "StatusFrom"
+                               || mname.StartsWith("Summary") || mname == "Exportable") {
                         cur = null;
                     }
                 }
@@ -137,7 +140,7 @@ partial class MvcRoutesGenerator {
     }
 
     static void AddCrudMethodInputs(JsonValue owner, string doMethod, List<RouteInput> inputs) {
-        if (doMethod == "DoListData" || doMethod == "DoList" || doMethod == "DoListAsync") {
+        if (doMethod == "DoListData" || doMethod == "DoList" || doMethod == "DoListAsync" || doMethod == "DoExport") {
             AddPagedInputs(inputs, "id", "20", true);
             List<CrudFieldSpec> fields = ExtractCrudFields(owner);
             for (int i = 0; i < fields.Count; i++) {
@@ -179,7 +182,7 @@ partial class MvcRoutesGenerator {
             || reader == "DoSave" || reader == "DoEdit" || reader == "DoForm"
             || reader == "DoFormConf" || reader == "DoFormConfAsync"
             || reader == "DoDelete" || reader == "DoBatch" || reader == "DoField"
-            || reader == "DoOptions";
+            || reader == "DoOptions" || reader == "DoExport";
     }
 
     static void AddBodyInputs(JsonValue owner, JsonValue method, List<RouteInput> inputs) {

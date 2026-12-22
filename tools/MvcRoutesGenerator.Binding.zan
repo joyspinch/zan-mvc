@@ -327,28 +327,28 @@ partial class MvcRoutesGenerator {
                                HashSet<string> seen) {
         string[] names = new string[] {
             "Index", "Conf", "ListData", "Edit", "FormConf",
-            "Form", "Save", "Delete", "Batch", "Field", "Options"
+            "Form", "Save", "Delete", "Batch", "Field", "Options", "Export"
         };
         string[] doMethods = new string[] {
             "DoList", "DoConfAsync", "DoListData", "DoEdit", "DoFormConfAsync",
-            "DoForm", "DoSave", "DoDelete", "DoBatch", "DoField", "DoOptions"
+            "DoForm", "DoSave", "DoDelete", "DoBatch", "DoField", "DoOptions", "DoExport"
         };
         string[] verbs = new string[] {
             "GET", "PUT", "POST", "POST", "PUT",
-            "GET", "POST", "POST", "POST", "POST", "GET"
+            "GET", "POST", "POST", "POST", "POST", "GET", "GET"
         };
         string[] routes = new string[] {
             "", "conf", "list", "edit", "formconf",
-            "form", "save", "delete", "batch", "field", "options"
+            "form", "save", "delete", "batch", "field", "options", "export"
         };
         string[] perms = new string[] {
             "PermBit.View", "PermBit.View", "PermBit.View", "PermBit.View", "PermBit.View",
             "PermBit.Create|PermBit.Update", "PermBit.Create|PermBit.Update", "PermBit.Delete",
-            "PermBit.Update|PermBit.Delete", "PermBit.Update", "PermBit.View"
+            "PermBit.Update|PermBit.Delete", "PermBit.Update", "PermBit.View", "PermBit.View|PermBit.Export"
         };
         string[] descs = new string[] {
             "", "表格配置", "数据", "行数据", "表单配置",
-            "表单", "保存", "删除", "批量操作", "行内修改", "选项"
+            "表单", "保存", "删除", "批量操作", "行内修改", "选项", "导出"
         };
         for (int i = 0; i < names.Length; i++) {
             if (seen.Contains(names[i])) { continue; }
