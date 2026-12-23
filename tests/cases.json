@@ -69,10 +69,10 @@
     "flags": [
       "--publish",
       "--strict-runtime",
-      "@sdk/templates/server/server-collab/src/Modules/Crm/Dao/Crm/CrmCustomerDao.zan",
-      "@sdk/templates/server/server-collab/src/Modules/Crm/Model/Crm/CrmCustomer.zan",
-      "@sdk/templates/server/server-collab/src/Modules/Oa/Dao/Oa/OaAttachUsageDao.zan",
-      "@sdk/templates/server/server-collab/src/Modules/Oa/Model/Oa/OaAttachUsage.zan"
+      "@sdk/templates/server/server-collab/src/Modules/Crm/Dao/CrmCustomerDao.zan",
+      "@sdk/templates/server/server-collab/src/Modules/Crm/Model/CrmCustomer.zan",
+      "@sdk/templates/server/server-collab/src/Modules/Oa/Dao/OaAttachUsageDao.zan",
+      "@sdk/templates/server/server-collab/src/Modules/Oa/Model/OaAttachUsage.zan"
     ],
     "out": "tests/conformance/server_collab_db.out",
     "src": "tests/conformance/server_collab_db.zan"

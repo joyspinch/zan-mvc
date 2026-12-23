@@ -1,6 +1,5 @@
 name = "Zan.Mvc"
 namespace_root = "Zan.Mvc"
-namespace_layout = "directory"
 version = "1.1.0"
 description = "[migration-in-progress] Enterprise Web MVC framework and admin console for Zan: controllers, ORM + cache, RBAC auth, job host, metrics, in-memory views"
 author = "Zan Team"

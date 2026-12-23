@@ -27,7 +27,7 @@ structure, an external config file, and the ORM and cache wired in by default.
 ## Layout
 
 ```
-zan.pkg                 包清单（namespace_layout = "directory"，按导入精确加载）
+zan.pkg                 包清单（namespace_root = "Zan.Mvc"，按导入精确加载）
 src/Zan/Mvc/            包源码（目录层级 == namespace 层级 == 路由/职责边界）
   Core/                   基建：Boot 引导 · Cfg 配置 · Db/DbContext/RequestDbConnection ·
                           Schema · Gen 表设计器代码生成 · AdminShell · EndpointHttpPool
