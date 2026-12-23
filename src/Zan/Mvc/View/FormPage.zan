@@ -140,9 +140,9 @@ public class FormPage {
     public FormPage Ph(string p) { this.last.ph = p; return this; }
 
     /* 最长/最短长度：渲染成 maxlength/minlength，校验同源。 */
-    public FormPage Max(int n) { this.last.max = n; return this; }
+    public FormPage Max(int n) { this.last.max = n; this.last.hasMax = true; return this; }
 
-    public FormPage Min(int n) { this.last.min = n; return this; }
+    public FormPage Min(int n) { this.last.min = n; this.last.hasMin = true; return this; }
 
     public FormPage Req() { this.last.required = true; return this; }
 
@@ -159,6 +159,12 @@ public class FormPage {
     public FormPage AsSelect(string opts) {
         this.last.kind = "select";
         this.last.options = opts;
+        return this;
+    }
+
+    /* 标记关联表动态外键下拉（由 CrudScreenController.DoSave 做全表参数化存在性与租户/域核验）。 */
+    public FormPage LookupTable(string table) {
+        this.last.lookupTable = table != null ? table : "";
         return this;
     }
 
@@ -191,24 +197,61 @@ public class FormPage {
                 string parentVal = c.In(f.showWhenField).Trim();
                 if (!MatchesAny(parentVal, f.showWhenValues)) { continue; }
             }
-            if (f.kind != "text" && f.kind != "pass" && f.kind != "area") { continue; }
+            if (f.kind == "hint") { continue; }
             bool present = c.HasIn(f.name);
             if (isEdit && !present && !f.required) { continue; }
             string v = present ? c.In(f.name) : (!isEdit ? f.value : "");
+            if (f.kind == "select" || f.kind == "list") {
+                string sv = v != null ? v.Trim() : "";
+                if (!isEdit && sv.Length == 0 && !f.required && f.value.Length > 0) {
+                    sv = f.value.Trim();
+                }
+                bool hasBlankZero = f.blank != null && f.blank.Length > 0;
+                if (f.required) {
+                    if (sv.Length == 0 || (hasBlankZero && sv == "0")) {
+                        return Lang.T(f.label) + "不能为空";
+                    }
+                }
+                if (sv.Length > 0) {
+                    if (hasBlankZero && sv == "0") { continue; }
+                    if (f.kind == "select") {
+                        bool isLookup = f.lookupTable != null && f.lookupTable.Length > 0;
+                        if (!isLookup && f.options != null && f.options.Length > 0 && !OptAllowed(f.options, sv)) {
+                            return Lang.T(f.label) + "不在可选项内";
+                        }
+                    } else if (f.rows != null) {
+                        bool matched = false;
+                        for (int k = 0; k < f.rows.Count; k = k + 1) {
+                            if (f.rows[k].Get("id").Trim() == sv) { matched = true; break; }
+                        }
+                        if (!matched) {
+                            return Lang.T(f.label) + "不在可选项内";
+                        }
+                    }
+                }
+                continue;
+            }
+            if (f.kind != "text" && f.kind != "pass" && f.kind != "area") { continue; }
             if (!isEdit && f.type == "int" && v.Trim().Length == 0 && !f.required && f.value.Length > 0) {
                 v = f.value;
             }
             if (f.required && v.Trim().Length == 0) {
                 return Lang.T(f.label) + "不能为空";
             }
-            /* 整数列：min/max 是数值界限，不是长度。 */
+            /* 整数列：min/max 是数值界限，不是长度；禁止非数字静默回退为 0。 */
             if (f.type == "int") {
-                long n = Filter.ToLong(v, 0);
-                if (f.min > 0 && n < f.min) {
-                    return Lang.T(f.label) + "不能小于 " + Convert.ToString(f.min);
-                }
-                if (f.max > 0 && n > f.max) {
-                    return Lang.T(f.label) + "不能大于 " + Convert.ToString(f.max);
+                string iv = v.Trim();
+                if (iv.Length > 0) {
+                    if (!Validator.IsValidInt64(iv)) {
+                        return Lang.T(f.label) + "必须是整数";
+                    }
+                    long n = Filter.ToLong(iv, 0);
+                    if ((f.hasMin || f.min > 0) && n < (long)f.min) {
+                        return Lang.T(f.label) + "不能小于 " + Convert.ToString(f.min);
+                    }
+                    if ((f.hasMax || f.max > 0) && n > (long)f.max) {
+                        return Lang.T(f.label) + "不能大于 " + Convert.ToString(f.max);
+                    }
                 }
                 continue;
             }
@@ -223,6 +266,23 @@ public class FormPage {
             }
         }
         return "";
+    }
+
+    private static bool OptAllowed(string options, string value) {
+        string rest = options;
+        while (rest.Length > 0) {
+            string one = rest;
+            int comma = rest.IndexOf(",");
+            if (comma >= 0) {
+                one = rest.Substring(0, comma);
+                rest = rest.Substring(comma + 1);
+            } else { rest = ""; }
+            int eq = one.IndexOf("=");
+            if ((eq > 0 ? one.Substring(0, eq) : one).Trim() == value) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /* ---- 渲染：表单体 -------------------------------------------- */
@@ -254,8 +314,8 @@ public class FormPage {
                     sb.Append(" value=\"" + ListPage.Esc(f.value) + "\"");
                 }
                 if (f.type == "int") {
-                    if (f.min > 0) { sb.Append(" min=\"" + Convert.ToString(f.min) + "\""); }
-                    if (f.max > 0) { sb.Append(" max=\"" + Convert.ToString(f.max) + "\""); }
+                    if (f.hasMin || f.min > 0) { sb.Append(" min=\"" + Convert.ToString(f.min) + "\""); }
+                    if (f.hasMax || f.max > 0) { sb.Append(" max=\"" + Convert.ToString(f.max) + "\""); }
                 } else {
                     if (f.max > 0) { sb.Append(" maxlength=\"" + Convert.ToString(f.max) + "\""); }
                     if (f.min > 0) { sb.Append(" minlength=\"" + Convert.ToString(f.min) + "\""); }

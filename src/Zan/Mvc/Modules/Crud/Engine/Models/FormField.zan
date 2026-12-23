@@ -22,6 +22,8 @@ public class FormField {
     public List<StrMap> rows;
     public int max;
     public int min;
+    public bool hasMax;
+    public bool hasMin;
     public int areaRows;
     public bool required;
     public bool span;

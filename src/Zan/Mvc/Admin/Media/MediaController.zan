@@ -131,6 +131,7 @@ public class MediaController : AdminController {
         byte[] bytes = File.ReadAllBytes(disk);
         string mime = MimeOf(m.ext);
         this.Ctx().SetHeader("X-Content-Type-Options", "nosniff");
+        this.Ctx().SetHeader("Content-Security-Policy", "sandbox; default-src 'none'");
         this.Ctx().SetHeader("Cache-Control", "private, max-age=300");
         this.Ctx().SetHeader("Content-Disposition", "inline; filename=\"" + Validator.SafeFileName(m.name) + "\"");
         this.Ctx().Binary(mime, bytes, bytes.Length);
@@ -160,6 +161,10 @@ public class MediaController : AdminController {
             if (!Validator.ExtAllowed(safe.ToLower(), Allowed)) {
                 if (ext.Length > 0) { this.Fail(400, "0004", "不支持的文件类型 ." + ext); return; }
                 this.Fail(400, "0004", "文件缺少扩展名");
+                return;
+            }
+            if (!VerifyUploadSignature(spool, size, ext)) {
+                this.Fail(400, "0004", "文件内容与扩展名 ." + ext + " 不匹配或含可执行载荷");
                 return;
             }
             if (!this.DbReady()) { this.Fail(503, "2001", "数据库不可用"); return; }
@@ -315,6 +320,121 @@ public class MediaController : AdminController {
         string privFallback = Path.Combine(Path.Combine(PrivateRoot, "t" + Convert.ToString(m.tenantId)), m.path);
         if (File.Exists(privFallback)) { return privFallback; }
         return pubPath;
+    }
+
+    private static bool HasAsciiAtIgnoreCase(byte[] b, int len, int pos, string lowerAscii) {
+        int m = lowerAscii.Length;
+        if (pos < 0 || pos > len || m > len - pos) { return false; }
+        for (int i = 0; i < m; i = i + 1) {
+            int c = b[pos + i] & 255;
+            if (c >= 65 && c <= 90) { c = c + 32; }
+            if (c != (lowerAscii[i] & 255)) { return false; }
+        }
+        return true;
+    }
+
+    private static bool ContainsAsciiIgnoreCase(byte[] b, int len, int from, string lowerAscii) {
+        int m = lowerAscii.Length;
+        if (from < 0 || m <= 0 || from > len || m > len - from) { return false; }
+        int limit = len - m;
+        for (int pos = from; pos <= limit; pos = pos + 1) {
+            if (HasAsciiAtIgnoreCase(b, len, pos, lowerAscii)) { return true; }
+        }
+        return false;
+    }
+
+    private static bool VerifyUploadSignature(string spool, long size, string ext) {
+        int probeLen = size > 256L ? 256 : (int)size;
+        if (probeLen <= 0) { return false; }
+        byte[] h = File.ReadBytes(spool, 0, probeLen);
+        if (h == null || h.Length == 0) { return false; }
+        int n = h.Length;
+        int b0 = h[0] & 255;
+        int b1 = n > 1 ? (h[1] & 255) : -1;
+        int b2 = n > 2 ? (h[2] & 255) : -1;
+        int b3 = n > 3 ? (h[3] & 255) : -1;
+        /* 拦截 PE/ELF/Mach-O 可执行文件头伪装 */
+        if (b0 == 0x4D && b1 == 0x5A) { return false; } /* MZ */
+        if (b0 == 0x7F && b1 == 0x45 && b2 == 0x4C && b3 == 0x46) { return false; } /* ELF */
+        if ((b0 == 0xFE && b1 == 0xED && b2 == 0xFA && (b3 == 0xCE || b3 == 0xCF))
+            || ((b0 == 0xCE || b0 == 0xCF) && b1 == 0xFA && b2 == 0xED && b3 == 0xFE)
+            || (b0 == 0xCA && b1 == 0xFE && b2 == 0xBA && b3 == 0xBE)) {
+            return false; /* Mach-O / Fat */
+        }
+        string e = ext != null ? ext.ToLower() : "";
+        if (e == "png") {
+            return n >= 8 && b0 == 0x89 && b1 == 0x50 && b2 == 0x4E && b3 == 0x47
+                && (h[4] & 255) == 0x0D && (h[5] & 255) == 0x0A && (h[6] & 255) == 0x1A && (h[7] & 255) == 0x0A;
+        }
+        if (e == "jpg" || e == "jpeg") {
+            return n >= 3 && b0 == 0xFF && b1 == 0xD8 && b2 == 0xFF;
+        }
+        if (e == "gif") {
+            return n >= 6 && b0 == 0x47 && b1 == 0x49 && b2 == 0x46 && b3 == 0x38
+                && ((h[4] & 255) == 0x37 || (h[4] & 255) == 0x39) && (h[5] & 255) == 0x61;
+        }
+        if (e == "webp") {
+            return n >= 12 && b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46
+                && (h[8] & 255) == 0x57 && (h[9] & 255) == 0x45 && (h[10] & 255) == 0x42 && (h[11] & 255) == 0x50;
+        }
+        if (e == "bmp") {
+            return n >= 2 && b0 == 0x42 && b1 == 0x4D;
+        }
+        if (e == "ico") {
+            return n >= 4 && b0 == 0x00 && b1 == 0x00 && (b2 == 0x01 || b2 == 0x02) && b3 == 0x00;
+        }
+        if (e == "pdf") {
+            return n >= 5 && b0 == 0x25 && b1 == 0x50 && b2 == 0x44 && b3 == 0x46 && (h[4] & 255) == 0x2D;
+        }
+        if (e == "zip" || e == "docx" || e == "xlsx" || e == "pptx") {
+            return n >= 4 && b0 == 0x50 && b1 == 0x4B && ((b2 == 0x03 && b3 == 0x04) || (b2 == 0x05 && b3 == 0x06));
+        }
+        if (e == "doc" || e == "xls" || e == "ppt") {
+            return n >= 8 && b0 == 0xD0 && b1 == 0xCF && b2 == 0x11 && b3 == 0xE0;
+        }
+        if (e == "gz") {
+            return n >= 2 && b0 == 0x1F && b1 == 0x8B;
+        }
+        if (e == "wav") {
+            return n >= 12 && b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46
+                && (h[8] & 255) == 0x57 && (h[9] & 255) == 0x41 && (h[10] & 255) == 0x56 && (h[11] & 255) == 0x45;
+        }
+        if (e == "webm") {
+            return n >= 4 && b0 == 0x1A && b1 == 0x45 && b2 == 0xDF && b3 == 0xA3;
+        }
+        if (e == "mp4") {
+            return n >= 8 && (h[4] & 255) == 0x66 && (h[5] & 255) == 0x74 && (h[6] & 255) == 0x79 && (h[7] & 255) == 0x70;
+        }
+        if (e == "mp3") {
+            return (n >= 3 && b0 == 0x49 && b1 == 0x44 && b2 == 0x33) || (n >= 2 && b0 == 0xFF && (b1 & 0xE0) == 0xE0);
+        }
+        /* 文本类（txt/md/csv/json/tar）：字节级跳过 UTF-8 BOM/空白/NUL，拒绝前导 HTML/SVG/XML+SVG/PHP/Script 活动标记伪装 */
+        int p = 0;
+        if (n >= 3 && b0 == 0xEF && b1 == 0xBB && b2 == 0xBF) { p = 3; }
+        while (p < n) {
+            int ws = h[p] & 255;
+            if (ws == 32 || ws == 9 || ws == 13 || ws == 10 || ws == 0) { p = p + 1; }
+            else { break; }
+        }
+        if (HasAsciiAtIgnoreCase(h, n, p, "<!doctype html")
+            || HasAsciiAtIgnoreCase(h, n, p, "<!doctype svg")
+            || HasAsciiAtIgnoreCase(h, n, p, "<html")
+            || HasAsciiAtIgnoreCase(h, n, p, "<script")
+            || HasAsciiAtIgnoreCase(h, n, p, "<svg")
+            || HasAsciiAtIgnoreCase(h, n, p, "<?php")) {
+            return false;
+        }
+        if (HasAsciiAtIgnoreCase(h, n, p, "<?xml") || HasAsciiAtIgnoreCase(h, n, p, "<!--")) {
+            if (ContainsAsciiIgnoreCase(h, n, p, "<svg")
+                || ContainsAsciiIgnoreCase(h, n, p, "<!doctype svg")
+                || ContainsAsciiIgnoreCase(h, n, p, "<html")
+                || ContainsAsciiIgnoreCase(h, n, p, "<!doctype html")
+                || ContainsAsciiIgnoreCase(h, n, p, "<script")
+                || ContainsAsciiIgnoreCase(h, n, p, "<?php")) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static string MimeOf(string ext) {

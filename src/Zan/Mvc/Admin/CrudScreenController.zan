@@ -481,11 +481,17 @@ public abstract class CrudScreenController : AdminController {
             if (isNew && v.Trim().Length == 0 && f.value.Length > 0 && (!present || def.Get("type") == "int" || f.kind == "select")) {
                 v = f.value;
             }
-            if (conf.tenantCol.Length > 0 && Gen.Safe(conf.tenantCol) && f.lookupTable.Length > 0 && f.lookupScopeCol != "-" && present) {
+            if (f.lookupTable.Length > 0 && present && this.DbReady()) {
                 string fkTrim = v.Trim();
                 if (fkTrim.Length > 0 && fkTrim != "0" && Gen.Safe(f.lookupTable) && Gen.Safe(f.lookupKey)) {
-                    DbTableQuery fkQ = DbTable.Of(this.Held(), f.lookupTable).Query()
-                        .WhereEq(conf.tenantCol, (long)this.TenantId());
+                    DbTableQuery fkQ = DbTable.Of(this.Held(), f.lookupTable).Query();
+                    if (conf.tenantCol.Length > 0 && Gen.Safe(conf.tenantCol) && f.lookupScopeCol != "-") {
+                        fkQ = fkQ.WhereEq(conf.tenantCol, (long)this.TenantId());
+                    }
+                    if (f.lookupScopeCol != null && f.lookupScopeCol.Length > 0 && f.lookupScopeCol != "-" && Gen.Safe(f.lookupScopeCol) && conf.scopeKey.Length > 0) {
+                        RowScope lsc = await this.ScopeRow(conf);
+                        if (lsc != null && !lsc.all) { fkQ = fkQ.WhereIn(f.lookupScopeCol, lsc.ids); }
+                    }
                     if (def.Get("type") == "int") { fkQ = fkQ.WhereEq(f.lookupKey, Filter.ToLong(fkTrim, 0)); }
                     else { fkQ = fkQ.WhereEq(f.lookupKey, fkTrim); }
                     if (await fkQ.CountAsync() <= 0L) {
@@ -884,16 +890,21 @@ public abstract class CrudScreenController : AdminController {
         for (int i = 0; i < conf.forms.Count; i = i + 1) {
             FormField f = conf.forms[i];
             if (f.name != field) { continue; }
-            if (f.kind == "select" && f.options.Length > 0) {
-                if (OptValueAllowed(f.options, value)) { return ""; }
+            if (f.kind == "select" && (f.lookupTable == null || f.lookupTable.Length == 0) && f.options.Length > 0) {
+                string sv = value != null ? value.Trim() : "";
+                if ((f.blank != null && f.blank.Length > 0 && !f.required && sv == "0") || OptValueAllowed(f.options, sv)) { return ""; }
                 return "值不在可选项内";
             }
             if (f.type == "int") {
-                long n = Filter.ToLong(value, 0);
-                if (f.min > 0 && n < f.min) {
+                string iv = value != null ? value.Trim() : "";
+                if (iv.Length == 0 || !Validator.IsValidInt64(iv)) {
+                    return "必须是整数";
+                }
+                long n = Filter.ToLong(iv, 0);
+                if ((f.hasMin || f.min > 0) && n < (long)f.min) {
                     return "不能小于 " + Convert.ToString(f.min);
                 }
-                if (f.max > 0 && n > f.max) {
+                if ((f.hasMax || f.max > 0) && n > (long)f.max) {
                     return "不能大于 " + Convert.ToString(f.max);
                 }
                 return "";

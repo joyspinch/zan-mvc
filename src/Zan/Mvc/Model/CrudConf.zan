@@ -79,6 +79,8 @@ public class CrudConf {
     public bool fReq;
     public int fMax;
     public int fMin;
+    public bool fHasMax;
+    public bool fHasMin;
     public string fPh;
     public string fDef;
     public bool fSpan;
@@ -168,6 +170,8 @@ public class CrudConf {
         this.fReq = false;
         this.fMax = 0;
         this.fMin = 0;
+        this.fHasMax = false;
+        this.fHasMin = false;
         this.fPh = "";
         this.fDef = "";
         this.fSpan = false;
@@ -255,9 +259,9 @@ public class CrudConf {
 
     public CrudConf Req() { this.fReq = true; return this; }
 
-    public CrudConf Max(int n) { this.fMax = n; return this; }
+    public CrudConf Max(int n) { this.fMax = n; this.fHasMax = true; return this; }
 
-    public CrudConf Min(int n) { this.fMin = n; return this; }
+    public CrudConf Min(int n) { this.fMin = n; this.fHasMin = true; return this; }
 
     public CrudConf Ph(string p) { this.fPh = p; return this; }
 
@@ -696,6 +700,8 @@ public class CrudConf {
             f.ph = this.fPh;
             f.max = this.fMax;
             f.min = this.fMin;
+            f.hasMax = this.fHasMax;
+            f.hasMin = this.fHasMin;
             f.required = this.fReq;
             f.span = this.fSpan;
             f.areaRows = this.fRows;
@@ -806,11 +812,14 @@ public class CrudConf {
             else if (f.kind == "text") { fp.Text(f.label, f.name); }
             else if (f.kind == "pass") { fp.Pass(f.label, f.name); }
             else if (f.kind == "area") { fp.Area(f.label, f.name); }
-            else { fp.Select(f.label, f.name, f.options); }
+            else {
+                fp.Select(f.label, f.name, f.options);
+                if (f.lookupTable != null && f.lookupTable.Length > 0) { fp.LookupTable(f.lookupTable); }
+            }
             if (f.blank != null && f.blank.Length > 0) { fp.Blank(f.blank); }
             if (f.ph.Length > 0) { fp.Ph(f.ph); }
-            if (f.max > 0) { fp.Max(f.max); }
-            if (f.min > 0) { fp.Min(f.min); }
+            if (f.hasMax || f.max > 0) { fp.Max(f.max); }
+            if (f.hasMin || f.min > 0) { fp.Min(f.min); }
             if (f.required) { fp.Req(); }
             if (f.span) { fp.Span(); }
             if (f.areaRows > 0) { fp.Rows(f.areaRows); }

@@ -114,8 +114,10 @@ public abstract class AppController : Controller {
         for (int i = 0; i < raw.Length; i = i + 1) {
             body[i + 3] = raw[i];
         }
+        string safeName = Validator.SafeFileName(fileName);
+        if (!safeName.ToLower().EndsWith(".csv")) { safeName = safeName + ".csv"; }
         ctx.SetHeader("X-Content-Type-Options", "nosniff");
-        ctx.SetHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
+        ctx.SetHeader("Content-Disposition", "attachment; filename=\"" + safeName + "\"");
         ctx.Binary("text/csv; charset=utf-8", body, body.Length);
     }
 

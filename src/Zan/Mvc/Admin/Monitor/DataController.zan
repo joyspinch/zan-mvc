@@ -301,16 +301,56 @@ public class DataController : AdminController {
             if (id == 0 && c.inCreate != 1) { continue; }
             string v = this.In(c.name);
             if (c.widget == "switch" || c.kind == "bool") {
-                v = (v == "1" || v == "true") ? "1" : "0";
+                string bv = v.Trim();
+                if (bv.Length > 0 && bv != "0" && bv != "1" && bv != "true" && bv != "false") {
+                    this.Fail(400, "0004", LabelOf(c) + "取值不合法");
+                    return;
+                }
+                v = (bv == "1" || bv == "true") ? "1" : "0";
             }
-            if (c.required == 1 && v.Length == 0) {
+            if (c.required == 1 && v.Trim().Length == 0) {
                 this.Fail(400, "0003", LabelOf(c) + "不能为空");
                 return;
             }
+            if (v.Trim().Length > 0 && (c.dictType.Length > 0 || c.relTable.Length > 0)) {
+                if (!await this.ChoiceAllowed(db, c, v.Trim())) {
+                    this.Fail(400, "0004", LabelOf(c) + "不在可选项内");
+                    return;
+                }
+            }
             string zt = Gen.ZanType(c.kind);
-            if (zt == "string") { row.Set(c.name, v); }
-            else if (zt == "double") { row.Set(c.name, Filter.ToDouble(v, 0.0)); }
-            else { row.Set(c.name, Filter.ToInt(v, 0)); }
+            if (zt == "string") {
+                int maxLen = c.size > 0 ? c.size : (c.kind == "text" ? 65535 : 4096);
+                if (v.Length > maxLen) {
+                    this.Fail(400, "0004", LabelOf(c) + "不能超过 " + Convert.ToString(maxLen) + " 个字符");
+                    return;
+                }
+                row.Set(c.name, v);
+            } else if (zt == "double") {
+                string dvStr = v.Trim();
+                double dv = 0.0;
+                if (dvStr.Length > 0) {
+                    if (!HasAsciiDigit(dvStr) || !double.TryParse(dvStr, out dv)) {
+                        this.Fail(400, "0004", LabelOf(c) + "必须是数字");
+                        return;
+                    }
+                }
+                row.Set(c.name, dv);
+            } else if (zt == "long") {
+                string lvStr = v.Trim();
+                if (lvStr.Length > 0 && !Validator.IsValidInt64(lvStr)) {
+                    this.Fail(400, "0004", LabelOf(c) + "必须是整数");
+                    return;
+                }
+                row.Set(c.name, lvStr.Length > 0 ? Filter.ToLong(lvStr, 0L) : 0L);
+            } else {
+                string ivStr = v.Trim();
+                if (ivStr.Length > 0 && !Validator.IsValidInt32(ivStr)) {
+                    this.Fail(400, "0004", LabelOf(c) + "必须是整数");
+                    return;
+                }
+                row.Set(c.name, ivStr.Length > 0 ? Filter.ToInt(ivStr, 0) : 0);
+            }
         }
         if (row.Count() == 0) { this.Fail(400, "0004", "没有可写入的字段"); return; }
 
@@ -365,6 +405,30 @@ public class DataController : AdminController {
             if (Gen.Safe(all[i].name)) { safe.Add(all[i]); }
         }
         return safe;
+    }
+
+    private static bool HasAsciiDigit(string s) {
+        for (int i = 0; i < s.Length; i = i + 1) {
+            int ch = s[i] & 255;
+            if (ch >= 48 && ch <= 57) { return true; }
+        }
+        return false;
+    }
+
+    private async bool ChoiceAllowed(IDbConnection db, SysGenColumn c, string val) {
+        if (c.dictType.Length > 0) {
+            List<SysDictItem> items = await this.SysDictItem.ByTypeCodeActive(c.dictType);
+            for (int i = 0; i < items.Count; i = i + 1) {
+                if (items[i].value == val) { return true; }
+            }
+            return false;
+        }
+        if (c.relTable.Length > 0) {
+            if (c.required != 1 && val == "0") { return true; }
+            if (!Gen.Safe(c.relTable) || !Gen.Safe(c.relValue)) { return false; }
+            return await DbTable.Of(db, c.relTable).Query().WhereEq(c.relValue, val).CountAsync() > 0L;
+        }
+        return true;
     }
 
     /* 指向另一表或字典类型的列的候选值。 */
