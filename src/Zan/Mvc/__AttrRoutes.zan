@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Text;
 using Zan.Web;
 using Zan.Mvc.Core;
 using Zan.Mvc;
@@ -326,7 +327,7 @@ public class __AttrRoutes {
 
     public static string ConventionPath(string ns, string ctrl) {
         List<string> stripped = __AttrRoutes.EnsureStripNamespaces();
-        string path = "";
+        StringBuilder pathSb = new StringBuilder();
         if (ns != null && ns.Length > 0) {
             int start = 0;
             for (int i = 0; i <= ns.Length; i = i + 1) {
@@ -338,19 +339,23 @@ public class __AttrRoutes {
                             if (seg == stripped[j]) { skip = true; break; }
                         }
                         if (!skip) {
-                            path = path + "/" + seg;
+                            pathSb.Append("/");
+                            pathSb.Append(seg);
                         }
                     }
                     start = i + 1;
                 }
             }
         }
+        string path = pathSb.ToString();
         if (ctrl != null && ctrl.Length > 0) {
             string c = ctrl.ToLower();
             if ((path == "/api" || path.EndsWith("/api")) && c.Length > 3 && c.EndsWith("api")) {
                 c = c.Substring(0, c.Length - 3);
             }
-            path = path + "/" + c;
+            pathSb.Append("/");
+            pathSb.Append(c);
+            path = pathSb.ToString();
         }
         if (path.Length == 0) { path = "/"; }
         if (prefixAliases != null) {
