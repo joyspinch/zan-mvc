@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using Zan.Data;
 using Zan.Data.Orm;
@@ -800,6 +801,7 @@ public class UsersController : AdminController {
     /* 逗号分隔的 id 串 → 去重正整数列表（复选框组由前端合并为一个字段）。 */
     private List<int> IdList(string name) {
         List<int> outp = new List<int>();
+        HashSet<int> seen = new HashSet<int>();
         string csv = this.In(name);
         int start = 0;
         int len = csv.Length;
@@ -807,7 +809,7 @@ public class UsersController : AdminController {
             if (i < len && (csv[i] & 255) != 44) { continue; }
             if (i > start) {
                 int v = Filter.ToInt(csv.Substring(start, i - start).Trim(), 0);
-                if (v > 0 && !outp.Contains(v)) { outp.Add(v); }
+                if (v > 0 && seen.Add(v)) { outp.Add(v); }
             }
             start = i + 1;
         }
@@ -846,19 +848,19 @@ public class UsersController : AdminController {
         }
         int tenantId = this.TenantId();
         DataScope callerScope = await this.Scope();
-        List<int> heldRoleIds = new List<int>();
+        HashSet<int> heldRoleIds = new HashSet<int>();
         List<SysUserRole> userRoles = await this.SysUserRole.Where(a => a.userId == target.id).ToListAsync();
         for (int i = 0; i < userRoles.Count; i = i + 1) {
-            if (!heldRoleIds.Contains(userRoles[i].roleId)) { heldRoleIds.Add(userRoles[i].roleId); }
+            heldRoleIds.Add(userRoles[i].roleId);
         }
         if (target.departmentId > 0) {
             List<SysDepartmentRole> deptRoles = await this.SysDepartmentRole
                 .Where(a => a.departmentId == target.departmentId).ToListAsync();
             for (int i = 0; i < deptRoles.Count; i = i + 1) {
-                if (!heldRoleIds.Contains(deptRoles[i].roleId)) { heldRoleIds.Add(deptRoles[i].roleId); }
+                heldRoleIds.Add(deptRoles[i].roleId);
             }
         }
-        if (heldRoleIds.Count == 0) { return; }
+        if (heldRoleIds.IsEmpty()) { return; }
         List<SysRole> roles = await this.SysRole.AllInTenant(tenantId);
         for (int i = 0; i < roles.Count; i = i + 1) {
             SysRole r = roles[i];
@@ -877,9 +879,9 @@ public class UsersController : AdminController {
         List<SysDepartmentRole> deptRoles = await this.SysDepartmentRole
             .Where(a => a.departmentId == departmentId).ToListAsync();
         if (deptRoles.Count == 0) { return; }
-        List<int> deptRoleIds = new List<int>();
+        HashSet<int> deptRoleIds = new HashSet<int>();
         for (int i = 0; i < deptRoles.Count; i = i + 1) {
-            if (!deptRoleIds.Contains(deptRoles[i].roleId)) { deptRoleIds.Add(deptRoles[i].roleId); }
+            deptRoleIds.Add(deptRoles[i].roleId);
         }
         int tenantId = this.TenantId();
         DataScope callerScope = await this.Scope();
