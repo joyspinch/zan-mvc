@@ -12,9 +12,14 @@ namespace Zan.Mvc;
 public class MarkdownLite {
 
     private static byte[] GrowBuf(byte[] buf, int pos, int need) {
-        int cap = buf.Length * 2;
-        while (cap < pos + need) { cap = cap * 2; }
-        byte[] next = new byte[cap];
+        long total = (long)pos + (long)need;
+        if (total > 2147483647L) {
+            throw new InvalidOperationException("MarkdownLite output buffer exceeded maximum size.");
+        }
+        long cap = buf.Length > 0 ? (long)buf.Length * 2L : 64L;
+        while (cap < total) { cap = cap * 2L; }
+        if (cap > 2147483647L) { cap = total; }
+        byte[] next = new byte[(int)cap];
         if (pos > 0) {
             Buffer.BlockCopy(buf, 0, next, 0, pos);
         }
