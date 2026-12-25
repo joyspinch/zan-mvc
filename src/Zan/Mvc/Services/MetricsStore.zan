@@ -128,40 +128,20 @@ public class MetricsStore {
                 /* WAL 模式：刷新写入时历史界面仍可读取。 */
                 await DbSchema.UseWriteAheadLogAsync(db);
             }
-            /* CodeFirst 建表/加列/建索引；SQL 统计按天聚合，分钟仅用于刷新时机。
-             * 直调 SyncAsync：泛型扩展包装（SyncStructureAsync<T>）在特化后
-             * Meta.For<T>() 静默失真（B-ID58），这里必须绕开。 */
-            await Sync.SyncAsync(db, Meta.For<MetricMinute>());
-            await Sync.SyncAsync(db, Meta.For<MetricError>());
-            await Sync.SyncAsync(db, Meta.For<MetricSql>());
-            if (db.GetProvider() == DbProvider.SQLite) {
-                await EnsureRouteTable(db, Meta.For<MetricRouteDiagnostic>());
-                await EnsureRouteTable(db, Meta.For<MetricRouteStage>());
-                await EnsureRouteTable(db, Meta.For<MetricRouteResource>());
-            } else {
-                await Sync.SyncAsync(db, Meta.For<MetricRouteDiagnostic>());
-                await Sync.SyncAsync(db, Meta.For<MetricRouteStage>());
-                await Sync.SyncAsync(db, Meta.For<MetricRouteResource>());
-            }
+            /* 直接复用 ORM CodeFirst 建表/加列/建索引（ORM SyncAsync 已内置 IF NOT EXISTS 并发幂等）。 */
+            await db.SyncStructureAllAsync(new Meta[] {
+                Meta.For<MetricMinute>(),
+                Meta.For<MetricError>(),
+                Meta.For<MetricSql>(),
+                Meta.For<MetricRouteDiagnostic>(),
+                Meta.For<MetricRouteStage>(),
+                Meta.For<MetricRouteResource>()
+            });
         } finally {
             Give(db);
         }
         configuredRouteEvery = RouteDiagnosticEvery();
         ready = true;
-        return true;
-    }
-
-    /* The metrics database is SQLite. IF NOT EXISTS closes the schema check/create race
-     * when the application starts multiple workers on an existing metrics database. */
-    private static async bool EnsureRouteTable(IDbConnection db, Meta meta) {
-        int provider = db.GetProvider();
-        string table = Sync.CreateDdl(provider, meta, meta.Table);
-        await Sync.ExecDdlAsync(db, table.Replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS "));
-        for (int i = 0; i < meta.Idx.Count; i += 1) {
-            var index = meta.Idx[i];
-            string ddl = Dialect.IndexDdl(provider, index.Name, meta.Table, index.Cols, index.Unique);
-            await Sync.ExecDdlAsync(db, ddl.Replace("INDEX ", "INDEX IF NOT EXISTS "));
-        }
         return true;
     }
 

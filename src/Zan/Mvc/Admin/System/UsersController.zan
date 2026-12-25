@@ -28,34 +28,9 @@ public class UsersController : AdminController {
        配置都从这里派生——加一列或开放一个可编辑字段，只改这里。 */
     private static ListPage ScreenDef() {
         return ListPage.Of()
-            .Col("id", "ID", "num", "56px")
-            .Col("username", "账号", "text", "130px")
-            .Flag("superTag", "", "64px")
-            .Col("nickname", "姓名", "text", "110px")
-            .Col("email", "邮箱", "muted", "170px")
-            .Col("mobile", "手机", "muted", "120px")
-            .Col("dept", "部门", "text", "110px")
-            .Col("roles", "角色", "text", "")
-            .Col("createdAt", "创建日期", "time", "130px")
-            .Tag("status", "状态", "1=启用|ok,0=禁用|off", "88px")
-            .OpsEdit()
-            .Ops("角色", "roles", "", "", "u")
-            .Ops("数据范围", "scopes", "", "", "u")
-            .Ops("密码", "passwordform", "", "", "u")
-            .Ops("{toggleLabel}", "status", "",
-                 "id={id}&status={nextStatus}", "u")
-            .Ops("下线", "kick",
-                 "强制下线后该账号需要重新登录，确定吗？", "id={id}", "u")
-            .OpsDel("删除后不可恢复，确定删除该账号吗？")
             .Text("账号 / 姓名 / 邮箱", "kw", "t.username|t.nickname|t.email", "搜索账号 / 姓名 / 邮箱")
             .Select("状态", "status", "t.status", "1=启用,0=禁用")
             .Time("创建日期", "createdAt", "t.createdAt")
-            .TbarAdd("新增账号")
-            .TbarReload()
-            .TbarSep()
-            .TbarEnable()
-            .TbarDisable()
-            .TbarDelete()
             .Table("sys_user")
             .EditFields("nickname:text,email:text,mobile:text,departmentId:int,status:int");
     }
@@ -73,24 +48,8 @@ public class UsersController : AdminController {
     [Description("账号表格配置")]
     public void Conf() {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("PageType", "table");
-
-        w.WritePropertyName("Conf");
-        w.WriteStartObject();
-        w.WriteProperty("showPages", true);
-        w.WriteProperty("pageSize", 20);
-        w.WriteProperty("pageSizes", "10,20,50,100");
-        w.WriteProperty("Local", false);
-        w.WriteProperty("TreeData", false);
-        w.WriteProperty("import", false);
-        w.WriteProperty("export", true);
-        w.WriteProperty("innerKey", "id");
-        w.WriteProperty("innerName", "账号");
-        w.WriteEndObject();
-
-        w.WritePropertyName("Columns");
-        w.WriteStartArray();
+        AdminUiProtocol.StartTableConf(w, "id", "账号");
+        w.Arr("Columns");
         AdminUiProtocol.WriteTableCol(w, "ID", "id", "number", 70, false, "");
         AdminUiProtocol.WriteTableCol(w, "账号", "username", "text", 130, false, "");
         AdminUiProtocol.WriteTableCol(w, "姓名", "nickname", "text", 110, true, "");
@@ -101,21 +60,14 @@ public class UsersController : AdminController {
         AdminUiProtocol.WriteTableCol(w, "创建日期", "createdAt", "text", 150, false, "");
         AdminUiProtocol.WriteTableCol(w, "状态", "status", "dict", 90, true, "1=启用,0=禁用");
         CrudExtensions.AppendColumns("sys_user", w);
-        w.WriteEndArray();
-
-        w.WritePropertyName("Filters");
-        w.WriteStartArray();
+        w.EndArr();
+        w.Arr("Filters");
         AdminUiProtocol.WriteFilterInput(w, "账号 / 姓名 / 邮箱", "kw", "搜索账号 / 姓名 / 邮箱");
         AdminUiProtocol.WriteFilterSelect(w, "状态", "status", "1=启用,0=禁用");
         CrudExtensions.AppendFilters("sys_user", w);
-        w.WriteEndArray();
-
-        w.WritePropertyName("FilterRight");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
-        w.WritePropertyName("Tools");
-        w.WriteStartArray();
+        w.EndArr();
+        AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
+        w.Arr("Tools");
         AdminUiProtocol.WriteFormAction(w, "新增账号", "Add", "primary", "formconf", "save", false);
         AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "info", "formconf", "edit", "save", true);
         AdminUiProtocol.WriteFormActionEx(w, "分配角色", "Roles", "default", "rolesconf", "rolesedit", "rolessave", true);
@@ -125,10 +77,8 @@ public class UsersController : AdminController {
         AdminUiProtocol.WriteConfirmAction(w, "批量禁用", "BatchConfirm", "warning", "batch", "禁用后其登录状态将立即失效，确认禁用吗？", true, false, "{\"value\":\"0\"}", "");
         AdminUiProtocol.WriteConfirmAction(w, "强制下线", "Custom", "warning", "kick", "强制下线后该账号需要重新登录，确定吗？", true, false, "", "id={id}");
         AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "batch", "删除后不可恢复，确认删除所选账号吗？", true, true, "{\"op\":\"delete\"}", "");
-        w.WriteEndArray();
-
-        w.WritePropertyName("MenuItems");
-        w.WriteStartArray();
+        w.EndArr();
+        w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
         AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "info", "formconf", "edit", "save", true);
         AdminUiProtocol.WriteFormActionEx(w, "分配角色", "Roles", "default", "rolesconf", "rolesedit", "rolessave", true);
@@ -136,12 +86,8 @@ public class UsersController : AdminController {
         AdminUiProtocol.WriteFormAction(w, "重置密码", "Password", "warning", "passwordconf", "password", true);
         AdminUiProtocol.WriteConfirmAction(w, "强制下线", "Custom", "warning", "kick", "强制下线后该账号需要重新登录，确定吗？", true, false, "", "id={id}");
         AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "batch", "删除后不可恢复，确认删除所选账号吗？", true, true, "{\"op\":\"delete\"}", "");
-        w.WriteEndArray();
-
-        w.WritePropertyName("Tabs");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
+        w.EndArr();
+        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
     }
@@ -228,61 +174,26 @@ public class UsersController : AdminController {
         }
         DataScope sc = await this.Scope();
         List<SysDepartment> depts = await new SysDepartmentDao(this.Held()).AllInTenant(this.TenantId());
-
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("title", id > 0 ? "编辑账号" : "新增账号");
-        w.WriteProperty("width", "600px");
-        w.WriteProperty("labelWidth", 90);
-        w.WriteProperty("cols", 24);
-        w.WritePropertyName("formItems");
-        w.WriteStartArray();
-
+        AdminUiProtocol.StartFormConf(w, id > 0 ? "编辑账号" : "新增账号", "600px", 90);
         AdminUiProtocol.WriteFormField(w, "username", "账号", "input", 12, true, "登录名", "");
         AdminUiProtocol.WriteFormField(w, "nickname", "姓名", "input", 12, false, "", "");
         AdminUiProtocol.WriteFormField(w, "email", "邮箱", "input", 12, false, "", "");
         AdminUiProtocol.WriteFormField(w, "mobile", "手机", "input", 12, false, "", "");
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "departmentId");
-        w.WriteProperty("label", "部门");
-        w.WriteProperty("component", "select");
-        w.WriteProperty("span", 12);
-        w.WriteProperty("defaultValue", "0");
-        w.WritePropertyName("options");
-        w.WriteStartArray();
-        w.WriteStartObject();
-        w.WriteProperty("value", "0");
-        w.WriteProperty("label", "未分配");
-        w.WriteEndObject();
+        AdminUiProtocol.StartOptionsField(w, "departmentId", "部门", "select", 12, "0");
+        AdminUiProtocol.WriteOption(w, "0", "未分配");
         for (int i = 0; i < depts.Count; i = i + 1) {
-            if (!sc.Any() && !sc.Covers(0, depts[i].id)) { continue; }
-            w.WriteStartObject();
-            w.WriteProperty("value", Convert.ToString(depts[i].id));
-            w.WriteProperty("label", depts[i].name);
-            w.WriteEndObject();
+            if (sc.Any() || sc.Covers(0, depts[i].id)) {
+                AdminUiProtocol.WriteOption(w, Convert.ToString(depts[i].id), depts[i].name);
+            }
         }
-        w.WriteEndArray();
-        w.WriteEndObject();
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "status");
-        w.WriteProperty("label", "状态");
-        w.WriteProperty("component", "select");
-        w.WriteProperty("span", 12);
-        w.WriteProperty("defaultValue", "1");
-        w.WritePropertyName("options");
-        AdminUiProtocol.WriteOptArray(w, "1=启用,0=禁用");
-        w.WriteEndObject();
-
+        AdminUiProtocol.EndOptionsField(w);
+        AdminUiProtocol.WriteFormField(w, "status", "状态", "select", 12, false, "", "1", "1=启用,0=禁用");
         if (id <= 0) {
             AdminUiProtocol.WriteFormField(w, "password", "初始密码", "password", 24, true, "至少 8 位", "");
         }
         await CrudExtensions.AppendFormFieldsAsync("sys_user", this.Held(), id, w);
-
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndFormConf(this, w);
     }
 
     [HttpPut]
@@ -290,17 +201,9 @@ public class UsersController : AdminController {
     [Description("重置密码表单配置")]
     public void PasswordConf() {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("title", "重置密码");
-        w.WriteProperty("width", "480px");
-        w.WriteProperty("labelWidth", 90);
-        w.WriteProperty("cols", 24);
-        w.WritePropertyName("formItems");
-        w.WriteStartArray();
+        AdminUiProtocol.StartFormConf(w, "重置密码", "480px", 90);
         AdminUiProtocol.WriteFormField(w, "password", "新密码", "password", 24, true, "至少 8 位", "");
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndFormConf(this, w);
     }
 
     [HttpPut]
@@ -309,31 +212,13 @@ public class UsersController : AdminController {
     public async void RolesConf() {
         List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(this.TenantId());
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("title", "分配角色");
-        w.WriteProperty("width", "540px");
-        w.WriteProperty("labelWidth", 80);
-        w.WriteProperty("cols", 24);
-        w.WritePropertyName("formItems");
-        w.WriteStartArray();
-        w.WriteStartObject();
-        w.WriteProperty("field", "roleIds");
-        w.WriteProperty("label", "拥有角色");
-        w.WriteProperty("component", "checkbox-group");
-        w.WriteProperty("span", 24);
-        w.WritePropertyName("options");
-        w.WriteStartArray();
+        AdminUiProtocol.StartFormConf(w, "分配角色", "540px", 80);
+        AdminUiProtocol.StartOptionsField(w, "roleIds", "拥有角色", "checkbox-group", 24);
         for (int i = 0; i < roles.Count; i = i + 1) {
-            w.WriteStartObject();
-            w.WriteProperty("value", Convert.ToString(roles[i].id));
-            w.WriteProperty("label", roles[i].name);
-            w.WriteEndObject();
+            AdminUiProtocol.WriteOption(w, Convert.ToString(roles[i].id), roles[i].name);
         }
-        w.WriteEndArray();
-        w.WriteEndObject();
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndOptionsField(w);
+        AdminUiProtocol.EndFormConf(this, w);
     }
 
     [HttpPost]
@@ -347,12 +232,11 @@ public class UsersController : AdminController {
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
         w.WriteProperty("id", u.id);
-        w.WritePropertyName("roleIds");
-        w.WriteStartArray();
+        w.Arr("roleIds");
         for (int i = 0; i < mine.Count; i = i + 1) {
             w.WriteString(Convert.ToString(mine[i].roleId));
         }
-        w.WriteEndArray();
+        w.EndArr();
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
     }
@@ -365,32 +249,17 @@ public class UsersController : AdminController {
         DataScope callerScope = await this.Scope();
         int callerId = Filter.ToInt(this.uid, 0);
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("title", "分配数据范围");
-        w.WriteProperty("width", "600px");
-        w.WriteProperty("labelWidth", 100);
-        w.WriteProperty("cols", 24);
-        w.WritePropertyName("formItems");
-        w.WriteStartArray();
+        AdminUiProtocol.StartFormConf(w, "分配数据范围", "600px", 100);
         for (int i = 0; i < domains.Count; i = i + 1) {
             GrantDomain g = domains[i];
             RowScope allowedScope = await DataGrant.Of(this.Held(), callerId, g.key, callerScope);
             string opts = await DataGrant.Options(this.Held(), g.key, allowedScope, 300);
-            w.WriteStartObject();
-            w.WriteProperty("field", "scope_" + g.key);
-            w.WriteProperty("label", g.label);
-            w.WriteProperty("component", "checkbox-group");
-            w.WriteProperty("span", 24);
-            w.WritePropertyName("options");
-            AdminUiProtocol.WriteOptArray(w, opts);
-            w.WriteEndObject();
+            AdminUiProtocol.WriteFormField(w, "scope_" + g.key, g.label, "checkbox-group", 24, false, "", "", opts);
         }
         if (domains.Count == 0) {
             AdminUiProtocol.WriteFormField(w, "_hint", "提示", "input", 24, false, "", "当前应用未注册业务资源域（DataGrant.Define）");
         }
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndFormConf(this, w);
     }
 
     [HttpPost]
@@ -874,30 +743,15 @@ public class UsersController : AdminController {
             this.Fail(403, "0403", "无权操作超级管理员账号");
             return;
         }
-        int tenantId = this.TenantId();
-        DataScope callerScope = await this.Scope();
         HashSet<int> heldRoleIds = new HashSet<int>();
         List<SysUserRole> userRoles = await new SysUserRoleDao(this.Held()).Where(a => a.userId == target.id).ToListAsync();
-        for (int i = 0; i < userRoles.Count; i = i + 1) {
-            heldRoleIds.Add(userRoles[i].roleId);
-        }
+        for (int i = 0; i < userRoles.Count; i = i + 1) { heldRoleIds.Add(userRoles[i].roleId); }
         if (target.departmentId > 0) {
             List<SysDepartmentRole> deptRoles = await new SysDepartmentRoleDao(this.Held())
                 .Where(a => a.departmentId == target.departmentId).ToListAsync();
-            for (int i = 0; i < deptRoles.Count; i = i + 1) {
-                heldRoleIds.Add(deptRoles[i].roleId);
-            }
+            for (int i = 0; i < deptRoles.Count; i = i + 1) { heldRoleIds.Add(deptRoles[i].roleId); }
         }
-        if (heldRoleIds.IsEmpty()) { return; }
-        List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(tenantId);
-        for (int i = 0; i < roles.Count; i = i + 1) {
-            SysRole r = roles[i];
-            if (!heldRoleIds.Contains(r.id)) { continue; }
-            if (!await RolesController.CanManageRole(this.Held(), tenantId, me, this.uid, callerScope, r)) {
-                this.Fail(403, "0403", "无权操作持有超出自身权限或数据范围角色的账号");
-                return;
-            }
-        }
+        await this.EnsureRoleIdsManageable(me, heldRoleIds, "无权操作持有超出自身权限或数据范围角色的账号");
     }
 
     private async void EnsureDeptRolesManageable(int departmentId) {
@@ -906,19 +760,21 @@ public class UsersController : AdminController {
         if (me != null && me.isSuper == 1) { return; }
         List<SysDepartmentRole> deptRoles = await new SysDepartmentRoleDao(this.Held())
             .Where(a => a.departmentId == departmentId).ToListAsync();
-        if (deptRoles.Count == 0) { return; }
         HashSet<int> deptRoleIds = new HashSet<int>();
-        for (int i = 0; i < deptRoles.Count; i = i + 1) {
-            deptRoleIds.Add(deptRoles[i].roleId);
-        }
+        for (int i = 0; i < deptRoles.Count; i = i + 1) { deptRoleIds.Add(deptRoles[i].roleId); }
+        await this.EnsureRoleIdsManageable(me, deptRoleIds, "目标部门包含超出自身权限或数据范围的继承角色");
+    }
+
+    private async void EnsureRoleIdsManageable(SysUser me, HashSet<int> roleIds, string errMsg) {
+        if (roleIds.IsEmpty()) { return; }
         int tenantId = this.TenantId();
         DataScope callerScope = await this.Scope();
         List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(tenantId);
         for (int i = 0; i < roles.Count; i = i + 1) {
             SysRole r = roles[i];
-            if (!deptRoleIds.Contains(r.id)) { continue; }
+            if (!roleIds.Contains(r.id)) { continue; }
             if (!await RolesController.CanManageRole(this.Held(), tenantId, me, this.uid, callerScope, r)) {
-                this.Fail(403, "0403", "目标部门包含超出自身权限或数据范围的继承角色");
+                this.Fail(403, "0403", errMsg);
                 return;
             }
         }

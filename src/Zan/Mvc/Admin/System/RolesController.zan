@@ -32,24 +32,8 @@ public class RolesController : AdminController {
     [Description("角色表格配置")]
     public void Conf() {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("PageType", "table");
-
-        w.WritePropertyName("Conf");
-        w.WriteStartObject();
-        w.WriteProperty("showPages", true);
-        w.WriteProperty("pageSize", 20);
-        w.WriteProperty("pageSizes", "10,20,50,100");
-        w.WriteProperty("Local", false);
-        w.WriteProperty("TreeData", false);
-        w.WriteProperty("import", false);
-        w.WriteProperty("export", true);
-        w.WriteProperty("innerKey", "id");
-        w.WriteProperty("innerName", "角色");
-        w.WriteEndObject();
-
-        w.WritePropertyName("Columns");
-        w.WriteStartArray();
+        AdminUiProtocol.StartTableConf(w, "id", "角色");
+        w.Arr("Columns");
         AdminUiProtocol.WriteTableCol(w, "ID", "id", "number", 70, "");
         AdminUiProtocol.WriteTableCol(w, "角色名称", "name", "text", 140, "");
         AdminUiProtocol.WriteTableCol(w, "角色标识", "code", "text", 130, "");
@@ -59,37 +43,24 @@ public class RolesController : AdminController {
         AdminUiProtocol.WriteTableCol(w, "账号数", "users", "number", 85, "");
         AdminUiProtocol.WriteTableCol(w, "状态", "status", "dict", 90, "1=启用,0=禁用");
         AdminUiProtocol.WriteTableCol(w, "说明", "description", "text", 200, "");
-        w.WriteEndArray();
-
-        w.WritePropertyName("Filters");
-        w.WriteStartArray();
+        w.EndArr();
+        w.Arr("Filters");
         AdminUiProtocol.WriteFilterInput(w, "角色名称", "kw", "搜索角色名称");
-        w.WriteEndArray();
-
-        w.WritePropertyName("FilterRight");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
-        w.WritePropertyName("Tools");
-        w.WriteStartArray();
+        w.EndArr();
+        AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
+        w.Arr("Tools");
         AdminUiProtocol.WriteFormAction(w, "新增角色", "Add", "primary", "formconf", "save", false);
         AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "info", "formconf", "edit", "save", true);
         AdminUiProtocol.WriteFormActionEx(w, "权限配置", "Grant", "warning", "grantconf", "grantedit", "grantsave", true);
         AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "delete", "删除后不可恢复，确认删除所选角色吗？", true, false, "", "id={id}");
-        w.WriteEndArray();
-
-        w.WritePropertyName("MenuItems");
-        w.WriteStartArray();
+        w.EndArr();
+        w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
         AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "info", "formconf", "edit", "save", true);
         AdminUiProtocol.WriteFormActionEx(w, "权限配置", "Grant", "warning", "grantconf", "grantedit", "grantsave", true);
         AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "delete", "删除后不可恢复，确认删除该角色吗？", true, false, "", "id={id}");
-        w.WriteEndArray();
-
-        w.WritePropertyName("Tabs");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
+        w.EndArr();
+        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
     }
@@ -181,91 +152,20 @@ public class RolesController : AdminController {
     public async void FormConf() {
         int id = this.InInt("id", 0);
         List<SysDepartment> depts = await new SysDepartmentDao(this.Held()).AllInTenant(this.TenantId());
-
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("title", id > 0 ? "编辑角色" : "新增角色");
-        w.WriteProperty("width", "620px");
-        w.WriteProperty("labelWidth", 95);
-        w.WriteProperty("cols", 24);
-        w.WritePropertyName("formItems");
-        w.WriteStartArray();
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "name");
-        w.WriteProperty("label", "角色名称");
-        w.WriteProperty("component", "input");
-        w.WriteProperty("span", 12);
-        w.WriteProperty("required", true);
-        w.WriteEndObject();
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "code");
-        w.WriteProperty("label", "角色标识");
-        w.WriteProperty("component", "input");
-        w.WriteProperty("span", 12);
-        w.WriteProperty("required", true);
-        w.WriteEndObject();
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "rank");
-        w.WriteProperty("label", "排序");
-        w.WriteProperty("component", "input-number");
-        w.WriteProperty("span", 12);
-        w.WriteProperty("defaultValue", 10);
-        w.WriteEndObject();
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "status");
-        w.WriteProperty("label", "状态");
-        w.WriteProperty("component", "select");
-        w.WriteProperty("span", 12);
-        w.WriteProperty("defaultValue", "1");
-        w.WritePropertyName("options");
-        AdminUiProtocol.WriteOptArray(w, "1=启用,0=禁用");
-        w.WriteEndObject();
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "dataScope");
-        w.WriteProperty("label", "数据权限");
-        w.WriteProperty("component", "select");
-        w.WriteProperty("span", 24);
-        w.WriteProperty("defaultValue", "0");
-        w.WritePropertyName("options");
-        AdminUiProtocol.WriteOptArray(w, "0=全部数据,1=本部门及以下,2=仅本部门,3=仅本人,4=自定义部门");
-        w.WriteEndObject();
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "scopeDepts");
-        w.WriteProperty("label", "自定义部门");
-        w.WriteProperty("component", "checkbox-group");
-        w.WriteProperty("span", 24);
-        w.WritePropertyName("visibleWhen");
-        w.WriteStartObject();
-        w.WriteProperty("field", "dataScope");
-        w.WriteProperty("equals", "4");
-        w.WriteEndObject();
-        w.WritePropertyName("options");
-        w.WriteStartArray();
+        AdminUiProtocol.StartFormConf(w, id > 0 ? "编辑角色" : "新增角色", "620px", 95);
+        AdminUiProtocol.WriteFormField(w, "name", "角色名称", "input", 12, true, "", "");
+        AdminUiProtocol.WriteFormField(w, "code", "角色标识", "input", 12, true, "", "");
+        AdminUiProtocol.WriteFormFieldInt(w, "rank", "排序", 12, false, "", 10);
+        AdminUiProtocol.WriteFormField(w, "status", "状态", "select", 12, false, "", "1", "1=启用,0=禁用");
+        AdminUiProtocol.WriteFormField(w, "dataScope", "数据权限", "select", 24, false, "", "0", "0=全部数据,1=本部门及以下,2=仅本部门,3=仅本人,4=自定义部门");
+        AdminUiProtocol.StartOptionsField(w, "scopeDepts", "自定义部门", "checkbox-group", 24, "", "dataScope", "4");
         for (int i = 0; i < depts.Count; i = i + 1) {
-            w.WriteStartObject();
-            w.WriteProperty("value", Convert.ToString(depts[i].id));
-            w.WriteProperty("label", depts[i].name);
-            w.WriteEndObject();
+            AdminUiProtocol.WriteOption(w, Convert.ToString(depts[i].id), depts[i].name);
         }
-        w.WriteEndArray();
-        w.WriteEndObject();
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "description");
-        w.WriteProperty("label", "说明");
-        w.WriteProperty("component", "textarea");
-        w.WriteProperty("span", 24);
-        w.WriteEndObject();
-
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndOptionsField(w);
+        AdminUiProtocol.WriteFormField(w, "description", "说明", "textarea", 24, false, "", "");
+        AdminUiProtocol.EndFormConf(this, w);
     }
 
     [HttpPut]
@@ -276,29 +176,17 @@ public class RolesController : AdminController {
         List<string> screens = Perm.Screens();
         List<int> order = Perm.Order();
         List<string> gaps = Perm.Unmarked();
-
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("title", "角色权限配置");
-        w.WriteProperty("width", "860px");
-        w.WriteProperty("labelWidth", 90);
-        w.WriteProperty("cols", 24);
-        w.WritePropertyName("formItems");
-        w.WriteStartArray();
-
+        AdminUiProtocol.StartFormConf(w, "角色权限配置", "860px", 90);
         w.WriteStartObject();
         w.WriteProperty("field", "permIds");
         w.WriteProperty("label", "功能权限");
         w.WriteProperty("component", "perm-matrix");
         w.WriteProperty("customType", "perm-matrix");
         w.WriteProperty("span", 24);
-        w.WritePropertyName("props");
-        w.WriteStartObject();
-        if (gaps.Count > 0) {
-            w.WriteProperty("unmarked", Perm.Join(gaps, 20));
-        }
-        w.WritePropertyName("screens");
-        w.WriteStartArray();
+        w.Obj("props");
+        if (gaps.Count > 0) { w.WriteProperty("unmarked", Perm.Join(gaps, 20)); }
+        w.Arr("screens");
         for (int i = 0; i < screens.Count; i = i + 1) {
             string screen = screens[i];
             if (tenantId > 0 && IsPlatformOnlyScreen(screen)) { continue; }
@@ -306,8 +194,7 @@ public class RolesController : AdminController {
             w.WriteStartObject();
             w.WriteProperty("screen", screen);
             w.WriteProperty("name", Perm.TitleOf(screen));
-            w.WritePropertyName("bits");
-            w.WriteStartArray();
+            w.Arr("bits");
             for (int b = 0; b < order.Count; b = b + 1) {
                 int bit = order[b];
                 if ((exists & bit) == 0) { continue; }
@@ -317,16 +204,13 @@ public class RolesController : AdminController {
                 w.WriteProperty("value", screen + ":" + Convert.ToString(bit));
                 w.WriteEndObject();
             }
-            w.WriteEndArray();
+            w.EndArr();
             w.WriteEndObject();
         }
-        w.WriteEndArray();
+        w.EndArr();
+        w.EndObj();
         w.WriteEndObject();
-        w.WriteEndObject();
-
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndFormConf(this, w);
     }
 
     [HttpPost]

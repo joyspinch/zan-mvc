@@ -32,24 +32,8 @@ public class LogsController : AdminController {
     [Description("操作日志表格配置")]
     public void Conf() {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("PageType", "table");
-
-        w.WritePropertyName("Conf");
-        w.WriteStartObject();
-        w.WriteProperty("showPages", true);
-        w.WriteProperty("pageSize", 30);
-        w.WriteProperty("pageSizes", "20,30,50,100");
-        w.WriteProperty("Local", false);
-        w.WriteProperty("TreeData", false);
-        w.WriteProperty("import", false);
-        w.WriteProperty("export", true);
-        w.WriteProperty("innerKey", "id");
-        w.WriteProperty("innerName", "操作日志");
-        w.WriteEndObject();
-
-        w.WritePropertyName("Columns");
-        w.WriteStartArray();
+        AdminUiProtocol.StartTableConf(w, "id", "操作日志", true, 30, "20,30,50,100");
+        w.Arr("Columns");
         AdminUiProtocol.WriteTableCol(w, "ID", "id", "number", 75, "");
         AdminUiProtocol.WriteTableCol(w, "操作人", "username", "text", 110, "");
         AdminUiProtocol.WriteTableCol(w, "操作归属", "origin", "text", 100, "");
@@ -61,34 +45,21 @@ public class LogsController : AdminController {
         AdminUiProtocol.WriteTableCol(w, "结果", "ok", "dict", 85, "1=成功,0=失败");
         AdminUiProtocol.WriteTableCol(w, "说明", "message", "text", 180, "");
         AdminUiProtocol.WriteTableCol(w, "时间", "createdAt", "text", 160, "");
-        w.WriteEndArray();
-
-        w.WritePropertyName("Filters");
-        w.WriteStartArray();
+        w.EndArr();
+        w.Arr("Filters");
         AdminUiProtocol.WriteFilterInput(w, "操作人 / 标题", "kw", "搜索操作人 / 标题");
         AdminUiProtocol.WriteFilterDateRange(w, "时间", "createdAt");
-        w.WriteEndArray();
-
-        w.WritePropertyName("FilterRight");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
-        w.WritePropertyName("Tools");
-        w.WriteStartArray();
+        w.EndArr();
+        AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
+        w.Arr("Tools");
         if (this.Tenant().userTenantId == 0) {
             AdminUiProtocol.WriteConfirmAction(w, "清空操作日志", "Custom", "danger", "clear", "清空后不可恢复，确认清空全部操作日志吗？", false, false, "{\"kind\":\"op\"}", "");
         }
-        w.WriteEndArray();
-
-        w.WritePropertyName("MenuItems");
-        w.WriteStartArray();
+        w.EndArr();
+        w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
-        w.WriteEndArray();
-
-        w.WritePropertyName("Tabs");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
+        w.EndArr();
+        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
     }
@@ -143,24 +114,8 @@ public class LogsController : AdminController {
     [Description("登录日志表格配置")]
     public void LoginConf() {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("PageType", "table");
-
-        w.WritePropertyName("Conf");
-        w.WriteStartObject();
-        w.WriteProperty("showPages", true);
-        w.WriteProperty("pageSize", 30);
-        w.WriteProperty("pageSizes", "20,30,50,100");
-        w.WriteProperty("Local", false);
-        w.WriteProperty("TreeData", false);
-        w.WriteProperty("import", false);
-        w.WriteProperty("export", true);
-        w.WriteProperty("innerKey", "id");
-        w.WriteProperty("innerName", "登录日志");
-        w.WriteEndObject();
-
-        w.WritePropertyName("Columns");
-        w.WriteStartArray();
+        AdminUiProtocol.StartTableConf(w, "id", "登录日志", true, 30, "20,30,50,100");
+        w.Arr("Columns");
         AdminUiProtocol.WriteTableCol(w, "ID", "id", "number", 75, "");
         AdminUiProtocol.WriteTableCol(w, "账号", "username", "text", 130, "");
         AdminUiProtocol.WriteTableCol(w, "IP", "ip", "text", 130, "");
@@ -168,33 +123,20 @@ public class LogsController : AdminController {
         AdminUiProtocol.WriteTableCol(w, "结果", "ok", "dict", 90, "1=登录成功,0=登录失败");
         AdminUiProtocol.WriteTableCol(w, "说明", "message", "text", 180, "");
         AdminUiProtocol.WriteTableCol(w, "时间", "createdAt", "text", 160, "");
-        w.WriteEndArray();
-
-        w.WritePropertyName("Filters");
-        w.WriteStartArray();
+        w.EndArr();
+        w.Arr("Filters");
         AdminUiProtocol.WriteFilterInput(w, "账号 / IP", "kw", "搜索账号或 IP");
-        w.WriteEndArray();
-
-        w.WritePropertyName("FilterRight");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
-        w.WritePropertyName("Tools");
-        w.WriteStartArray();
+        w.EndArr();
+        AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
+        w.Arr("Tools");
         if (this.Tenant().userTenantId == 0) {
             AdminUiProtocol.WriteConfirmAction(w, "清空登录日志", "Custom", "danger", "/admin/system/logs/clear", "清空后不可恢复，确认清空全部登录日志吗？", false, false, "{\"kind\":\"login\"}", "");
         }
-        w.WriteEndArray();
-
-        w.WritePropertyName("MenuItems");
-        w.WriteStartArray();
+        w.EndArr();
+        w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
-        w.WriteEndArray();
-
-        w.WritePropertyName("Tabs");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
+        w.EndArr();
+        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
     }

@@ -706,4 +706,69 @@ public class AdminUiProtocol {
         w.WriteEndObject();
         w.WriteEndObject();
     }
+
+    /* ---- 表格/弹窗表单极简构型原语（消除控制器重复手写 JsonWriter 壳代码） ---- */
+
+    public static void StartTableConf(JsonWriter w, string innerKey, string innerName,
+                                      bool showPages = true, int pageSize = 20,
+                                      string pageSizes = "10,20,50,100", bool allowExport = true) {
+        w.WriteStartObject();
+        w.WriteProperty("PageType", "table");
+        w.Obj("Conf");
+        w.WriteProperty("showPages", showPages);
+        w.WriteProperty("pageSize", pageSize);
+        w.WriteProperty("pageSizes", pageSizes);
+        w.WriteProperty("Local", false);
+        w.WriteProperty("TreeData", false);
+        w.WriteProperty("import", false);
+        w.WriteProperty("export", allowExport);
+        w.WriteProperty("innerKey", innerKey);
+        w.WriteProperty("innerName", innerName);
+        w.EndObj();
+    }
+
+    public static void WriteEmptyArray(JsonWriter w, string prop) {
+        w.Arr(prop);
+        w.EndArr();
+    }
+
+    public static void StartFormConf(JsonWriter w, string title, string width, int labelWidth = 90) {
+        w.WriteStartObject();
+        w.WriteProperty("title", title);
+        w.WriteProperty("width", width);
+        w.WriteProperty("labelWidth", labelWidth);
+        w.WriteProperty("cols", 24);
+        w.Arr("formItems");
+    }
+
+    public static void EndFormConf(Controller c, JsonWriter w) {
+        w.EndArr();
+        w.WriteEndObject();
+        Ok(c, w.ToString());
+    }
+
+    public static void WriteOption(JsonWriter w, string value, string label) {
+        w.WriteStartObject();
+        w.WriteProperty("value", value);
+        w.WriteProperty("label", label);
+        w.WriteEndObject();
+    }
+
+    public static void StartOptionsField(JsonWriter w, string field, string label, string comp,
+                                         int span, string defVal = "",
+                                         string showField = "", string showValue = "") {
+        w.WriteStartObject();
+        w.WriteProperty("field", field);
+        w.WriteProperty("label", label);
+        w.WriteProperty("component", comp);
+        w.WriteProperty("span", span);
+        if (defVal != null && defVal.Length > 0) { w.WriteProperty("defaultValue", defVal); }
+        WriteVisibleWhen(w, showField, showValue);
+        w.Arr("options");
+    }
+
+    public static void EndOptionsField(JsonWriter w) {
+        w.EndArr();
+        w.WriteEndObject();
+    }
 }

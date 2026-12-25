@@ -32,24 +32,8 @@ public class DepartmentsController : AdminController {
     [Description("部门左树右表配置")]
     public void Conf() {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("PageType", "table");
-
-        w.WritePropertyName("Conf");
-        w.WriteStartObject();
-        w.WriteProperty("showPages", false);
-        w.WriteProperty("pageSize", 50);
-        w.WriteProperty("pageSizes", "20,50,100");
-        w.WriteProperty("Local", false);
-        w.WriteProperty("TreeData", false);
-        w.WriteProperty("import", false);
-        w.WriteProperty("export", true);
-        w.WriteProperty("innerKey", "id");
-        w.WriteProperty("innerName", "成员");
-        w.WriteEndObject();
-
-        w.WritePropertyName("LeftPanel");
-        w.WriteStartObject();
+        AdminUiProtocol.StartTableConf(w, "id", "成员", false, 50, "20,50,100");
+        w.Obj("LeftPanel");
         w.WriteProperty("title", "组织架构");
         w.WriteProperty("mode", "tree");
         w.WriteProperty("dataUrl", "tree");
@@ -62,20 +46,16 @@ public class DepartmentsController : AdminController {
         w.WriteProperty("paramField", "id");
         w.WriteProperty("defaultPayloadField", "parentId");
         w.WriteProperty("searchable", true);
-        w.WritePropertyName("tools");
-        w.WriteStartArray();
+        w.Arr("tools");
         AdminUiProtocol.WriteFormAction(w, "新增部门", "Add", "primary", "formconf", "save", false);
-        w.WriteEndArray();
-        w.WritePropertyName("itemActions");
-        w.WriteStartArray();
+        w.EndArr();
+        w.Arr("itemActions");
         AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "info", "formconf", "edit", "save", true);
         AdminUiProtocol.WriteFormActionEx(w, "部门角色", "Roles", "warning", "rolesconf", "rolesedit", "rolessave", true);
         AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "delete", "删除后不可恢复，确认删除该部门吗？", true, false, "", "id={id}");
-        w.WriteEndArray();
-        w.WriteEndObject();
-
-        w.WritePropertyName("Columns");
-        w.WriteStartArray();
+        w.EndArr();
+        w.EndObj();
+        w.Arr("Columns");
         AdminUiProtocol.WriteTableCol(w, "ID", "id", "number", 60, "");
         AdminUiProtocol.WriteTableCol(w, "账号", "username", "text", 115, "");
         AdminUiProtocol.WriteTableCol(w, "姓名", "nickname", "text", 100, "");
@@ -83,35 +63,20 @@ public class DepartmentsController : AdminController {
         AdminUiProtocol.WriteTableCol(w, "手机", "mobile", "text", 115, "");
         AdminUiProtocol.WriteTableCol(w, "个人角色", "roles", "text", 150, "");
         AdminUiProtocol.WriteTableCol(w, "状态", "status", "dict", 80, "1=启用,0=禁用");
-        w.WriteEndArray();
-
-        w.WritePropertyName("Filters");
-        w.WriteStartArray();
-        w.WriteEndArray();
-        w.WritePropertyName("FilterRight");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
-        w.WritePropertyName("Tools");
-        w.WriteStartArray();
+        w.EndArr();
+        AdminUiProtocol.WriteEmptyArray(w, "Filters");
+        AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
+        w.Arr("Tools");
         WriteAddMemberPickerTool(w);
         AdminUiProtocol.WriteConfirmAction(w, "移出部门", "RemoveMembers", "warning",
-            "removemembers", "确认将所选成员移出当前部门吗？（仅解除部门归属，不会删除账号）",
-            true, false, "", "");
-        w.WriteEndArray();
-
-        w.WritePropertyName("MenuItems");
-        w.WriteStartArray();
+            "removemembers", "确认将所选成员移出当前部门吗？（仅解除部门归属，不会删除账号）", true, false, "", "");
+        w.EndArr();
+        w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看成员详情", "");
         AdminUiProtocol.WriteConfirmAction(w, "移出部门", "RemoveMembers", "warning",
-            "removemembers", "确认将所选成员移出当前部门吗？（仅解除部门归属，不会删除账号）",
-            true, false, "", "");
-        w.WriteEndArray();
-
-        w.WritePropertyName("Tabs");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
+            "removemembers", "确认将所选成员移出当前部门吗？（仅解除部门归属，不会删除账号）", true, false, "", "");
+        w.EndArr();
+        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
     }
@@ -316,121 +281,37 @@ public class DepartmentsController : AdminController {
             .WhereIf(sc.ByDept(), a => scoped.Contains(a.id))
             .WhereIf(sc.Mine(), a => a.id == myDept)
             .OrderBy(a => a.sortOrder).OrderBy(a => a.id).ToListAsync();
-
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("title", id > 0 ? "编辑部门" : "新增部门");
-        w.WriteProperty("width", "540px");
-        w.WriteProperty("labelWidth", 90);
-        w.WriteProperty("cols", 24);
-        w.WritePropertyName("formItems");
-        w.WriteStartArray();
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "parentId");
-        w.WriteProperty("label", "上级部门");
-        w.WriteProperty("component", "select");
-        w.WriteProperty("span", 24);
-        w.WriteProperty("defaultValue", "0");
-        w.WritePropertyName("options");
-        w.WriteStartArray();
-        if (sc.Any()) {
-            w.WriteStartObject();
-            w.WriteProperty("value", "0");
-            w.WriteProperty("label", "顶级部门");
-            w.WriteEndObject();
-        }
+        AdminUiProtocol.StartFormConf(w, id > 0 ? "编辑部门" : "新增部门", "540px", 90);
+        AdminUiProtocol.StartOptionsField(w, "parentId", "上级部门", "select", 24, "0");
+        if (sc.Any()) { AdminUiProtocol.WriteOption(w, "0", "顶级部门"); }
         for (int i = 0; i < all.Count; i = i + 1) {
-            if (all[i].id == id) { continue; }
-            w.WriteStartObject();
-            w.WriteProperty("value", Convert.ToString(all[i].id));
-            w.WriteProperty("label", all[i].name);
-            w.WriteEndObject();
+            if (all[i].id != id) {
+                AdminUiProtocol.WriteOption(w, Convert.ToString(all[i].id), all[i].name);
+            }
         }
-        w.WriteEndArray();
-        w.WriteEndObject();
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "name");
-        w.WriteProperty("label", "部门名称");
-        w.WriteProperty("component", "input");
-        w.WriteProperty("span", 12);
-        w.WriteProperty("required", true);
-        w.WriteEndObject();
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "code");
-        w.WriteProperty("label", "部门编码");
-        w.WriteProperty("component", "input");
-        w.WriteProperty("span", 12);
-        w.WriteEndObject();
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "sortOrder");
-        w.WriteProperty("label", "排序");
-        w.WriteProperty("component", "input-number");
-        w.WriteProperty("span", 12);
-        w.WriteProperty("defaultValue", 1);
-        w.WriteEndObject();
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "status");
-        w.WriteProperty("label", "状态");
-        w.WriteProperty("component", "select");
-        w.WriteProperty("span", 12);
-        w.WriteProperty("defaultValue", "1");
-        w.WritePropertyName("options");
-        AdminUiProtocol.WriteOptArray(w, "1=启用,0=禁用");
-        w.WriteEndObject();
-
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndOptionsField(w);
+        AdminUiProtocol.WriteFormField(w, "name", "部门名称", "input", 12, true, "", "");
+        AdminUiProtocol.WriteFormField(w, "code", "部门编码", "input", 12, false, "", "");
+        AdminUiProtocol.WriteFormFieldInt(w, "sortOrder", "排序", 12, false, "", 1);
+        AdminUiProtocol.WriteFormField(w, "status", "状态", "select", 12, false, "", "1", "1=启用,0=禁用");
+        AdminUiProtocol.EndFormConf(this, w);
     }
 
     [HttpPut]
     [Custom(Perm = PermBit.Update)]
     [Description("部门角色表单配置")]
     public async void RolesConf() {
-        int tenantId = this.TenantId();
-        List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(tenantId);
+        List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(this.TenantId());
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("title", "分配部门继承角色");
-        w.WriteProperty("width", "540px");
-        w.WriteProperty("labelWidth", 90);
-        w.WriteProperty("cols", 24);
-        w.WritePropertyName("formItems");
-        w.WriteStartArray();
-        w.WriteStartObject();
-        w.WriteProperty("field", "roleIds");
-        w.WriteProperty("label", "继承角色");
-        w.WriteProperty("component", "checkbox-group");
-        w.WriteProperty("span", 24);
-        w.WritePropertyName("options");
-        w.WriteStartArray();
+        AdminUiProtocol.StartFormConf(w, "分配部门继承角色", "540px", 90);
+        AdminUiProtocol.StartOptionsField(w, "roleIds", "继承角色", "checkbox-group", 24);
         for (int i = 0; i < roles.Count; i = i + 1) {
-            w.WriteStartObject();
-            w.WriteProperty("value", Convert.ToString(roles[i].id));
-            w.WriteProperty("label", roles[i].name);
-            w.WriteEndObject();
+            AdminUiProtocol.WriteOption(w, Convert.ToString(roles[i].id), roles[i].name);
         }
-        w.WriteEndArray();
-        w.WriteEndObject();
-
-        w.WriteStartObject();
-        w.WriteProperty("field", "inheritChildren");
-        w.WriteProperty("label", "下级继承");
-        w.WriteProperty("component", "select");
-        w.WriteProperty("span", 24);
-        w.WriteProperty("defaultValue", "1");
-        w.WritePropertyName("options");
-        AdminUiProtocol.WriteOptArray(w, "1=向下级部门继承（默认）,0=仅当前部门生效");
-        w.WriteEndObject();
-
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndOptionsField(w);
+        AdminUiProtocol.WriteFormField(w, "inheritChildren", "下级继承", "select", 24, false, "", "1", "1=向下级部门继承（默认）,0=仅当前部门生效");
+        AdminUiProtocol.EndFormConf(this, w);
     }
 
     [HttpPost]
@@ -869,33 +750,6 @@ public class DepartmentsController : AdminController {
             for (int i = 0; i < roles.Count; i = i + 1) { names[roles[i].id] = roles[i].name; }
         }
         return names;
-    }
-
-    /* 每层两个全角空格，使平表仍读作树。 */
-    private static string Indent(List<SysDepartment> all, SysDepartment dept) {
-        string pad = "";
-        int parent = dept.parentId;
-        int guard = 0;
-        while (parent > 0 && guard < 8) {
-            pad = pad + "　";
-            parent = ParentOf(all, parent);
-            guard = guard + 1;
-        }
-        return pad;
-    }
-
-    private static int ParentOf(List<SysDepartment> all, int id) {
-        for (int i = 0; i < all.Count; i = i + 1) {
-            if (all[i].id == id) { return all[i].parentId; }
-        }
-        return 0;
-    }
-
-    private static string NameOf(List<SysDepartment> all, int id) {
-        for (int i = 0; i < all.Count; i = i + 1) {
-            if (all[i].id == id) { return all[i].name; }
-        }
-        return "—";
     }
 
 }

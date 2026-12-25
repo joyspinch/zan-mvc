@@ -31,24 +31,8 @@ public class DictsController : AdminController {
     [Description("数据字典配置")]
     public void Conf() {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("PageType", "table");
-
-        w.WritePropertyName("Conf");
-        w.WriteStartObject();
-        w.WriteProperty("showPages", false);
-        w.WriteProperty("pageSize", 100);
-        w.WriteProperty("pageSizes", "50,100,200");
-        w.WriteProperty("Local", false);
-        w.WriteProperty("TreeData", false);
-        w.WriteProperty("import", false);
-        w.WriteProperty("export", true);
-        w.WriteProperty("innerKey", "id");
-        w.WriteProperty("innerName", "字典条目");
-        w.WriteEndObject();
-
-        w.WritePropertyName("LeftPanel");
-        w.WriteStartObject();
+        AdminUiProtocol.StartTableConf(w, "id", "字典条目", false, 100, "50,100,200");
+        w.Obj("LeftPanel");
         w.WriteProperty("title", "字典类型");
         w.WriteProperty("mode", "list");
         w.WriteProperty("dataUrl", "types");
@@ -60,19 +44,15 @@ public class DictsController : AdminController {
         w.WriteProperty("paramField", "type");
         w.WriteProperty("defaultPayloadField", "typeCode");
         w.WriteProperty("searchable", true);
-        w.WritePropertyName("tools");
-        w.WriteStartArray();
+        w.Arr("tools");
         AdminUiProtocol.WriteFormAction(w, "新增类型", "Add", "primary", "typeformconf", "typesave", false);
-        w.WriteEndArray();
-        w.WritePropertyName("itemActions");
-        w.WriteStartArray();
+        w.EndArr();
+        w.Arr("itemActions");
         AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "info", "typeformconf", "typeedit", "typesave", true);
         AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "typedelete", "删除类型将连带删除其下所有条目，确认删除吗？", true, false, "", "id={id}");
-        w.WriteEndArray();
-        w.WriteEndObject();
-
-        w.WritePropertyName("Columns");
-        w.WriteStartArray();
+        w.EndArr();
+        w.EndObj();
+        w.Arr("Columns");
         AdminUiProtocol.WriteTableCol(w, "ID", "id", "number", 70, false, "");
         AdminUiProtocol.WriteTableCol(w, "类型标识", "typeCode", "text", 130, false, "");
         AdminUiProtocol.WriteTableCol(w, "显示名", "label", "text", 160, true, "");
@@ -80,33 +60,20 @@ public class DictsController : AdminController {
         AdminUiProtocol.WriteTableCol(w, "排序", "sortOrder", "number", 90, true, "");
         AdminUiProtocol.WriteTableCol(w, "状态", "status", "dict", 90, true, "1=启用,0=停用");
         AdminUiProtocol.WriteTableCol(w, "更新时间", "updatedAt", "text", 160, false, "");
-        w.WriteEndArray();
-
-        w.WritePropertyName("Filters");
-        w.WriteStartArray();
-        w.WriteEndArray();
-        w.WritePropertyName("FilterRight");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
-        w.WritePropertyName("Tools");
-        w.WriteStartArray();
+        w.EndArr();
+        AdminUiProtocol.WriteEmptyArray(w, "Filters");
+        AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
+        w.Arr("Tools");
         AdminUiProtocol.WriteFormAction(w, "新增条目", "Add", "primary", "formconf", "itemsave", false);
         AdminUiProtocol.WriteFormActionEx(w, "编辑条目", "Edit", "info", "formconf", "edit", "itemsave", true);
         AdminUiProtocol.WriteConfirmAction(w, "删除条目", "Delete", "danger", "itemdelete", "确认删除该字典条目吗？", true, false, "", "id={id}");
-        w.WriteEndArray();
-
-        w.WritePropertyName("MenuItems");
-        w.WriteStartArray();
+        w.EndArr();
+        w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
         AdminUiProtocol.WriteFormActionEx(w, "编辑条目", "Edit", "info", "formconf", "edit", "itemsave", true);
         AdminUiProtocol.WriteConfirmAction(w, "删除条目", "Delete", "danger", "itemdelete", "确认删除该字典条目吗？", true, false, "", "id={id}");
-        w.WriteEndArray();
-
-        w.WritePropertyName("Tabs");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
+        w.EndArr();
+        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
     }
@@ -169,28 +136,12 @@ public class DictsController : AdminController {
     public void TypeFormConf() {
         int id = this.InInt("id", 0);
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("title", id > 0 ? "编辑字典类型" : "新增字典类型");
-        w.WriteProperty("width", "520px");
-        w.WriteProperty("labelWidth", 90);
-        w.WriteProperty("cols", 24);
-        w.WritePropertyName("formItems");
-        w.WriteStartArray();
+        AdminUiProtocol.StartFormConf(w, id > 0 ? "编辑字典类型" : "新增字典类型", "520px", 90);
         AdminUiProtocol.WriteFormField(w, "code", "类型标识", "input", 12, true, "", "");
         AdminUiProtocol.WriteFormField(w, "name", "类型名称", "input", 12, true, "", "");
-        w.WriteStartObject();
-        w.WriteProperty("field", "status");
-        w.WriteProperty("label", "状态");
-        w.WriteProperty("component", "select");
-        w.WriteProperty("span", 12);
-        w.WriteProperty("defaultValue", "1");
-        w.WritePropertyName("options");
-        AdminUiProtocol.WriteOptArray(w, "1=启用,0=停用");
-        w.WriteEndObject();
+        AdminUiProtocol.WriteFormField(w, "status", "状态", "select", 12, false, "", "1", "1=启用,0=停用");
         AdminUiProtocol.WriteFormField(w, "description", "说明", "textarea", 24, false, "", "");
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndFormConf(this, w);
     }
 
     [HttpPost]
@@ -213,35 +164,13 @@ public class DictsController : AdminController {
         string defType = this.In("typeCode").Trim();
         if (defType.Length == 0) { defType = this.In("type").Trim(); }
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("title", id > 0 ? "编辑字典条目" : "新增字典条目");
-        w.WriteProperty("width", "520px");
-        w.WriteProperty("labelWidth", 90);
-        w.WriteProperty("cols", 24);
-        w.WritePropertyName("formItems");
-        w.WriteStartArray();
+        AdminUiProtocol.StartFormConf(w, id > 0 ? "编辑字典条目" : "新增字典条目", "520px", 90);
         AdminUiProtocol.WriteFormField(w, "typeCode", "所属类型", "input", 24, true, "", defType);
         AdminUiProtocol.WriteFormField(w, "label", "显示名", "input", 12, true, "", "");
         AdminUiProtocol.WriteFormField(w, "value", "键值", "input", 12, true, "", "");
-        w.WriteStartObject();
-        w.WriteProperty("field", "sortOrder");
-        w.WriteProperty("label", "排序");
-        w.WriteProperty("component", "input-number");
-        w.WriteProperty("span", 12);
-        w.WriteProperty("defaultValue", 1);
-        w.WriteEndObject();
-        w.WriteStartObject();
-        w.WriteProperty("field", "status");
-        w.WriteProperty("label", "状态");
-        w.WriteProperty("component", "select");
-        w.WriteProperty("span", 12);
-        w.WriteProperty("defaultValue", "1");
-        w.WritePropertyName("options");
-        AdminUiProtocol.WriteOptArray(w, "1=启用,0=停用");
-        w.WriteEndObject();
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.WriteFormFieldInt(w, "sortOrder", "排序", 12, false, "", 1);
+        AdminUiProtocol.WriteFormField(w, "status", "状态", "select", 12, false, "", "1", "1=启用,0=停用");
+        AdminUiProtocol.EndFormConf(this, w);
     }
 
     [HttpPost]

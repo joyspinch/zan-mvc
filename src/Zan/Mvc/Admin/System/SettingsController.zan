@@ -189,27 +189,14 @@ public class SettingsController : AdminController {
         w.WriteProperty("submitAllTabs", false);
         w.WriteProperty("isTenantSettings", tenantId > 0);
 
-        w.WritePropertyName("summary");
-        w.WriteStartArray();
-        w.WriteStartObject();
-        w.WriteProperty("label", "AI 服务");
-        w.WriteProperty("value", aiReady ? "已配置" : "未配置");
-        w.WriteProperty("tone", aiReady ? "success" : "default");
-        w.WriteEndObject();
-        w.WriteStartObject();
-        w.WriteProperty("label", "邮件 SMTP");
-        w.WriteProperty("value", mailHost.Length > 0 ? "已配置" : "未配置");
-        w.WriteProperty("tone", mailHost.Length > 0 ? "success" : "default");
-        w.WriteEndObject();
-        w.WriteStartObject();
-        w.WriteProperty("label", "对象存储");
-        w.WriteProperty("value", storageLabel);
-        w.WriteProperty("tone", storageCloudActive ? "success" : "default");
-        w.WriteEndObject();
+        w.Arr("summary");
+        AdminUiProtocol.WriteSummaryItem(w, "AI 服务", aiReady ? "已配置" : "未配置", aiReady ? "success" : "default");
+        AdminUiProtocol.WriteSummaryItem(w, "邮件 SMTP", mailHost.Length > 0 ? "已配置" : "未配置", mailHost.Length > 0 ? "success" : "default");
+        AdminUiProtocol.WriteSummaryItem(w, "对象存储", storageLabel, storageCloudActive ? "success" : "default");
         if (MvcHooks.HasSettingsSummaryHooks()) {
             await MvcHooks.RunSettingsSummaryHooks(this.Held(), tenantId, w);
         }
-        w.WriteEndArray();
+        w.EndArr();
 
         w.WritePropertyName("tabs");
         w.WriteStartArray();
@@ -303,13 +290,8 @@ public class SettingsController : AdminController {
                 if (s.kind == "password" && s.value.Length > 0) {
                     ph = "已配置，留空表示不修改，填 - 表示清除";
                 }
-                w.WriteStartObject();
-                w.WriteProperty("field", s.name);
-                w.WriteProperty("label", s.label.Length > 0 ? s.label : s.name);
-                w.WriteProperty("component", comp);
-                w.WriteProperty("span", comp == "textarea" ? 24 : 12);
-                if (ph.Length > 0) { w.WriteProperty("placeholder", ph); }
-                w.WriteEndObject();
+                AdminUiProtocol.WriteFormField(w, s.name, s.label.Length > 0 ? s.label : s.name,
+                    comp, comp == "textarea" ? 24 : 12, false, ph, "");
             }
             w.WriteEndArray();
             w.WriteEndObject();
@@ -430,95 +412,55 @@ public class SettingsController : AdminController {
         }
         int changed = 0;
         long now = WebApp.NowSeconds();
-        if (tenantId <= 0) {
-            for (int i = 0; i < baseRows.Count; i = i + 1) {
-                SysSiteSetting s = baseRows[i];
-                if (Boot.ShouldHidePlatformSetting(s.name) || !this.HasIn(s.name)) { continue; }
-                string value = this.In(s.name);
-                /* 兼容传统表单隐藏伴字段 sw.<name> 与 JSON 布尔 true/false/1/0。 */
-                if (s.kind == "switch") {
-                    if (this.HasIn("sw." + s.name)) {
-                        value = this.In("sw." + s.name) == "1" ? "1" : "0";
-                    } else {
-                        string low = value.Trim().ToLower();
-                        value = (low == "1" || low == "true") ? "1" : "0";
-                    }
-                }
-                /* 空密钥字段表示保留原值；单字符 "-" 表示清除；非空密钥统一 AES-256-GCM 加密落库。 */
-                string storeValue = value;
+        for (int i = 0; i < baseRows.Count; i = i + 1) {
+            SysSiteSetting s = baseRows[i];
+            bool hidden = tenantId <= 0
+                ? Boot.ShouldHidePlatformSetting(s.name)
+                : (s.groupName == "adminui" || s.name == SettingKeys.GenRoot || s.name == SettingKeys.SiteAnalytics || Boot.ShouldHideTenantSetting(s.name));
+            if (hidden || !this.HasIn(s.name)) { continue; }
+            string value = this.ReadSettingValue(s);
+            /* 空密钥字段表示保留原值；单字符 "-" 表示清除；非空密钥统一 AES-256-GCM 加密落库。 */
+            if (s.kind == "password" && value.Length == 0) { continue; }
+            string storeValue = value;
+            if (s.kind == "password") {
+                if (value == "-") { value = ""; storeValue = ""; }
+                else { storeValue = SettingsCrypto.Encrypt(value); }
+            }
+            if (tenantId <= 0) {
                 if (s.kind == "password") {
-                    if (value.Length == 0) { continue; }
-                    if (value == "-") {
-                        value = "";
-                        storeValue = "";
-                    } else {
-                        if (value == SettingsCrypto.Decrypt(s.value) && SettingsCrypto.IsEncrypted(s.value)) { continue; }
-                        storeValue = SettingsCrypto.Encrypt(value);
-                    }
-                } else {
-                    if (value == s.value) { continue; }
+                    if (value.Length > 0 && value == SettingsCrypto.Decrypt(s.value) && SettingsCrypto.IsEncrypted(s.value)) { continue; }
+                } else if (value == s.value) {
+                    continue;
                 }
-                int id = s.id;
-                int _n = await new SysSiteSettingDao(this.Held()).UpdateValueById(id, storeValue, now);
+                int _n = await new SysSiteSettingDao(this.Held()).UpdateValueById(s.id, storeValue, now);
+                changed = changed + 1;
+                continue;
+            }
+            SysSiteSetting cur = await new SysSiteSettingDao(this.Held()).ByTenantName(tenantId, s.name);
+            if (cur != null) {
+                if (s.kind == "password") {
+                    if (value == SettingsCrypto.Decrypt(cur.value) && (value.Length == 0 || SettingsCrypto.IsEncrypted(cur.value))) { continue; }
+                } else if (value == cur.value) {
+                    continue;
+                }
+                int _n = await new SysSiteSettingDao(this.Held()).UpdateValueById(cur.id, storeValue, now);
+                changed = changed + 1;
+            } else {
+                string fb = Boot.GetTenantSettingFallback(s.name);
+                if (fb.Length > 0) {
+                    if (value == fb) { continue; }
+                } else if (IsTenantIdentityKey(s.name) ? value.Length == 0 : value == SettingsCrypto.Decrypt(s.value)) {
+                    continue;
+                }
+                SysSiteSetting ins = new SysSiteSetting();
+                ins.tenantId = tenantId; ins.name = s.name; ins.value = storeValue;
+                ins.groupName = s.groupName; ins.label = s.label; ins.kind = s.kind;
+                ins.tip = s.tip; ins.sortOrder = s.sortOrder; ins.updatedAt = now;
+                int _id = await new SysSiteSettingDao(this.Held()).Insert(ins).ExecuteIdentityAsync();
                 changed = changed + 1;
             }
-            await Settings.InvalidateAsync(this.Held(), 0);
-        } else {
-            for (int i = 0; i < baseRows.Count; i = i + 1) {
-                SysSiteSetting s = baseRows[i];
-                if (s.groupName == "adminui" || s.name == SettingKeys.GenRoot || s.name == SettingKeys.SiteAnalytics || Boot.ShouldHideTenantSetting(s.name) || !this.HasIn(s.name)) { continue; }
-                string value = this.In(s.name);
-                if (s.kind == "switch") {
-                    if (this.HasIn("sw." + s.name)) {
-                        value = this.In("sw." + s.name) == "1" ? "1" : "0";
-                    } else {
-                        string low = value.Trim().ToLower();
-                        value = (low == "1" || low == "true") ? "1" : "0";
-                    }
-                }
-                string storeValue = value;
-                if (s.kind == "password") {
-                    if (value.Length == 0) { continue; }
-                    if (value == "-") {
-                        value = "";
-                        storeValue = "";
-                    } else {
-                        storeValue = SettingsCrypto.Encrypt(value);
-                    }
-                }
-                SysSiteSetting cur = await new SysSiteSettingDao(this.Held()).ByTenantName(tenantId, s.name);
-                if (cur != null) {
-                    if (s.kind == "password") {
-                        if (value == SettingsCrypto.Decrypt(cur.value) && (value.Length == 0 || SettingsCrypto.IsEncrypted(cur.value))) { continue; }
-                    } else if (value == cur.value) {
-                        continue;
-                    }
-                    int _n = await new SysSiteSettingDao(this.Held()).UpdateValueById(cur.id, storeValue, now);
-                    changed = changed + 1;
-                } else {
-                    bool isIdentityKey = IsTenantIdentityKey(s.name);
-                    string fb = Boot.GetTenantSettingFallback(s.name);
-                    if (fb.Length > 0) {
-                        if (value == fb) { continue; }
-                    } else if (isIdentityKey ? value.Length == 0 : value == SettingsCrypto.Decrypt(s.value)) {
-                        continue;
-                    }
-                    SysSiteSetting ins = new SysSiteSetting();
-                    ins.tenantId = tenantId;
-                    ins.name = s.name;
-                    ins.value = storeValue;
-                    ins.groupName = s.groupName;
-                    ins.label = s.label;
-                    ins.kind = s.kind;
-                    ins.tip = s.tip;
-                    ins.sortOrder = s.sortOrder;
-                    ins.updatedAt = now;
-                    int _id = await new SysSiteSettingDao(this.Held()).Insert(ins).ExecuteIdentityAsync();
-                    changed = changed + 1;
-                }
-            }
-            await Settings.InvalidateAsync(this.Held(), tenantId);
         }
+        await Settings.InvalidateAsync(this.Held(), tenantId > 0 ? tenantId : 0);
         await this.Note("保存站点设置", "", true,
             Convert.ToString(changed) + " 项");
         this.Saved("站点设置已保存");
@@ -612,5 +554,15 @@ public class SettingsController : AdminController {
         w.WriteEndObject();
         await this.Note("存储与系统配置自检", drv, true, extraSummary.Length > 0 ? (storageSummary + " | " + extraSummary) : storageSummary);
         AdminUiProtocol.Ok(this, w.ToString());
+    }
+
+    private string ReadSettingValue(SysSiteSetting s) {
+        string value = this.In(s.name);
+        if (s.kind != "switch") { return value; }
+        if (this.HasIn("sw." + s.name)) {
+            return this.In("sw." + s.name) == "1" ? "1" : "0";
+        }
+        string low = value.Trim().ToLower();
+        return (low == "1" || low == "true") ? "1" : "0";
     }
 }
