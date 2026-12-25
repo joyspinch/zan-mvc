@@ -69,27 +69,31 @@ public class UsersController : AdminController {
         AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
         w.Arr("Tools");
         AdminUiProtocol.WriteFormAction(w, "新增账号", "Add", "primary", "formconf", "save", false);
-        AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "info", "formconf", "edit", "save", true);
-        AdminUiProtocol.WriteFormActionEx(w, "分配角色", "Roles", "default", "rolesconf", "rolesedit", "rolessave", true);
-        AdminUiProtocol.WriteFormActionEx(w, "数据范围", "Scopes", "default", "scopesconf", "scopesedit", "scopessave", true);
-        AdminUiProtocol.WriteFormAction(w, "重置密码", "Password", "warning", "passwordconf", "password", true);
+        WriteRowFormActions(w);
         AdminUiProtocol.WriteConfirmAction(w, "批量启用", "BatchConfirm", "success", "batch", "确认启用所选账号吗？", true, false, Json.Obj("value", "1"), "");
         AdminUiProtocol.WriteConfirmAction(w, "批量禁用", "BatchConfirm", "warning", "batch", "禁用后其登录状态将立即失效，确认禁用吗？", true, false, Json.Obj("value", "0"), "");
-        AdminUiProtocol.WriteConfirmAction(w, "强制下线", "Custom", "warning", "kick", "强制下线后该账号需要重新登录，确定吗？", true, false, "", "id={id}");
-        AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "batch", "删除后不可恢复，确认删除所选账号吗？", true, true, Json.Obj("op", "delete"), "");
+        WriteKickDeleteActions(w);
         w.EndArr();
         w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
-        AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "info", "formconf", "edit", "save", true);
-        AdminUiProtocol.WriteFormActionEx(w, "分配角色", "Roles", "default", "rolesconf", "rolesedit", "rolessave", true);
-        AdminUiProtocol.WriteFormActionEx(w, "数据范围", "Scopes", "default", "scopesconf", "scopesedit", "scopessave", true);
-        AdminUiProtocol.WriteFormAction(w, "重置密码", "Password", "warning", "passwordconf", "password", true);
-        AdminUiProtocol.WriteConfirmAction(w, "强制下线", "Custom", "warning", "kick", "强制下线后该账号需要重新登录，确定吗？", true, false, "", "id={id}");
-        AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "batch", "删除后不可恢复，确认删除所选账号吗？", true, true, Json.Obj("op", "delete"), "");
+        WriteRowFormActions(w);
+        WriteKickDeleteActions(w);
         w.EndArr();
         AdminUiProtocol.WriteEmptyArray(w, "Tabs");
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
+    }
+
+    private static void WriteRowFormActions(JsonWriter w) {
+        AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "info", "formconf", "edit", "save", true);
+        AdminUiProtocol.WriteFormActionEx(w, "分配角色", "Roles", "default", "rolesconf", "rolesedit", "rolessave", true);
+        AdminUiProtocol.WriteFormActionEx(w, "数据范围", "Scopes", "default", "scopesconf", "scopesedit", "scopessave", true);
+        AdminUiProtocol.WriteFormAction(w, "重置密码", "Password", "warning", "passwordconf", "password", true);
+    }
+
+    private static void WriteKickDeleteActions(JsonWriter w) {
+        AdminUiProtocol.WriteConfirmAction(w, "强制下线", "Custom", "warning", "kick", "强制下线后该账号需要重新登录，确定吗？", true, false, "", "id={id}");
+        AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "batch", "删除后不可恢复，确认删除所选账号吗？", true, true, Json.Obj("op", "delete"), "");
     }
 
     [HttpPost]
@@ -321,11 +325,7 @@ public class UsersController : AdminController {
             return;
         }
         if (field == "status" && Filter.ToInt(val, 1) == 1 && u.status != 1) {
-            string quotaErr = await MvcHooks.RunTenantQuotaHooks(this.Held(), this.TenantId(), "users");
-            if (quotaErr != null && quotaErr.Length > 0) {
-                this.Fail(403, "0403", quotaErr);
-                return;
-            }
+            if (!await this.CheckQuotaAsync(this.TenantId(), "users")) { return; }
         }
         List<int> allowed = new List<int>();
         allowed.Add(u.id);
@@ -395,11 +395,7 @@ public class UsersController : AdminController {
                 return;
             }
             if (status == 1 && _t.status != 1) {
-                string actQuotaErr = await MvcHooks.RunTenantQuotaHooks(this.Held(), tenantId, "users");
-                if (actQuotaErr != null && actQuotaErr.Length > 0) {
-                    this.Fail(403, "0403", actQuotaErr);
-                    return;
-                }
+                if (!await this.CheckQuotaAsync(tenantId, "users")) { return; }
             }
         }
         await this.Reachable(departmentId);
@@ -417,12 +413,7 @@ public class UsersController : AdminController {
             return;
         }
 
-        string quotaKey = status == 1 ? "users" : "users_directory";
-        string quotaErr = await MvcHooks.RunTenantQuotaHooks(this.Held(), tenantId, quotaKey);
-        if (quotaErr != null && quotaErr.Length > 0) {
-            this.Fail(403, "0403", quotaErr);
-            return;
-        }
+        if (!await this.CheckQuotaAsync(tenantId, status == 1 ? "users" : "users_directory")) { return; }
 
         SysUser u = new SysUser();
         u.tenantId = tenantId;
@@ -599,17 +590,14 @@ public class UsersController : AdminController {
         await this.EnsureManageableUser(u);
         string picked = this.In("roleIds");
         List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(tenantId);
-        List<SysUserRole> current = await new SysUserRoleDao(this.Held()).Where(a => a.userId == id).ToListAsync();
         if (me.isSuper != 1) {
+            List<SysUserRole> current = await new SysUserRoleDao(this.Held()).Where(a => a.userId == id).ToListAsync();
+            HashSet<int> currentRoleIds = new HashSet<int>();
+            for (int j = 0; j < current.Count; j = j + 1) { currentRoleIds.Add(current[j].roleId); }
             DataScope callerScope = await this.Scope();
             for (int i = 0; i < roles.Count; i = i + 1) {
                 SysRole r = roles[i];
-                bool had = false;
-                for (int j = 0; j < current.Count; j = j + 1) {
-                    if (current[j].roleId == r.id) { had = true; break; }
-                }
-                bool want = AuthUser.Holds(picked, Convert.ToString(r.id));
-                if (had == want) { continue; }
+                if (currentRoleIds.Contains(r.id) == AuthUser.Holds(picked, Convert.ToString(r.id))) { continue; }
                 if (!await RolesController.CanManageRole(this.Held(), tenantId, me, this.uid, callerScope, r)) {
                     this.Fail(403, "0403", "不可分配或撤销超出自身权限或数据范围的角色");
                     return;
@@ -667,6 +655,15 @@ public class UsersController : AdminController {
         await this.Note("分配数据范围",
             "#" + Convert.ToString(id) + " " + u.username, true, detail.ToString());
         this.Saved("数据范围已保存");
+    }
+
+    private async bool CheckQuotaAsync(int tenantId, string quotaKey) {
+        string err = await MvcHooks.RunTenantQuotaHooks(this.Held(), tenantId, quotaKey);
+        if (err != null && err.Length > 0) {
+            this.Fail(403, "0403", err);
+            return false;
+        }
+        return true;
     }
 
     private async bool EnsureBatchTargetsAllowed(List<SysUser> rows, SysUser me, bool forbidSelf,

@@ -68,17 +68,20 @@ public class DepartmentsController : AdminController {
         AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
         w.Arr("Tools");
         WriteAddMemberPickerTool(w);
-        AdminUiProtocol.WriteConfirmAction(w, "移出部门", "RemoveMembers", "warning",
-            "removemembers", "确认将所选成员移出当前部门吗？（仅解除部门归属，不会删除账号）", true, false, "", "");
+        WriteRemoveMembersAction(w);
         w.EndArr();
         w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看成员详情", "");
-        AdminUiProtocol.WriteConfirmAction(w, "移出部门", "RemoveMembers", "warning",
-            "removemembers", "确认将所选成员移出当前部门吗？（仅解除部门归属，不会删除账号）", true, false, "", "");
+        WriteRemoveMembersAction(w);
         w.EndArr();
         AdminUiProtocol.WriteEmptyArray(w, "Tabs");
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
+    }
+
+    private static void WriteRemoveMembersAction(JsonWriter w) {
+        AdminUiProtocol.WriteConfirmAction(w, "移出部门", "RemoveMembers", "warning",
+            "removemembers", "确认将所选成员移出当前部门吗？（仅解除部门归属，不会删除账号）", true, false, "", "");
     }
 
     private static void WriteAddMemberPickerTool(JsonWriter w) {
@@ -355,11 +358,9 @@ public class DepartmentsController : AdminController {
         }
         if (parentId > 0) {
             List<SysDepartment> allDepts = await new SysDepartmentDao(this.Held()).AllInTenant(tenantId);
-            bool parentExists = false;
-            for (int i = 0; i < allDepts.Count; i = i + 1) {
-                if (allDepts[i].id == parentId) { parentExists = true; break; }
-            }
-            if (!parentExists) {
+            Dictionary<int, int> parentById = new Dictionary<int, int>();
+            for (int i = 0; i < allDepts.Count; i = i + 1) { parentById[allDepts[i].id] = allDepts[i].parentId; }
+            if (!parentById.ContainsKey(parentId)) {
                 this.Fail(400, "0004", "所选上级部门不存在");
                 return;
             }
@@ -371,9 +372,7 @@ public class DepartmentsController : AdminController {
                         return;
                     }
                     int next = 0;
-                    for (int i = 0; i < allDepts.Count; i = i + 1) {
-                        if (allDepts[i].id == cur) { next = allDepts[i].parentId; break; }
-                    }
+                    parentById.TryGetValue(cur, out next);
                     cur = next;
                 }
             }
@@ -558,25 +557,13 @@ public class DepartmentsController : AdminController {
         DataScope sc = await this.Scope();
         long now = WebApp.NowSeconds();
         int moved = 0;
-        IDbConnection db = this.Held();
-        List<SysUser> users = new List<SysUser>();
-        for (int start = 0; start < ids.Count; start = start + ListBatchSize) {
-            SelectQuery<SysUser> q = db.Select<SysUser>();
-            q.inner.WhereEq("tenantId", tenantId);
-            q.inner.WhereIn("id", IdBatch(ids, start));
-            users.AddRange(await q.ToListAsync());
-        }
+        List<SysUser> users = await this.LoadUsersByIdsAsync(tenantId, ids, 0);
         for (int i = 0; i < users.Count; i = i + 1) {
             SysUser u = users[i];
             if (!sc.Any() && u.departmentId > 0 && !sc.Covers(u.id, u.departmentId)) { continue; }
             if (sc.Mine() && u.id != sc.UserId()) { continue; }
             if (u.departmentId == dept.id) { continue; }
-            int n = await new SysUserDao(this.Held()).UpdateProfile(
-                u.id, u.username, u.nickname, u.email, u.mobile, dept.id, u.status, now);
-            if (n > 0) {
-                AuthUser.Forget(Convert.ToString(u.id));
-                moved = moved + 1;
-            }
+            if (await this.MoveMemberDeptAsync(u, dept.id, now)) { moved = moved + 1; }
         }
         await this.Note("添加部门成员", dept.name, moved > 0, Convert.ToString(moved) + " 人");
         this.Saved("已添加 " + Convert.ToString(moved) + " 名成员到「" + dept.name + "」");
@@ -598,27 +585,37 @@ public class DepartmentsController : AdminController {
         DataScope sc = await this.Scope();
         long now = WebApp.NowSeconds();
         int removed = 0;
+        List<SysUser> users = await this.LoadUsersByIdsAsync(tenantId, ids, dept.id);
+        for (int i = 0; i < users.Count; i = i + 1) {
+            SysUser u = users[i];
+            if (!sc.Any() && !sc.Covers(u.id, u.departmentId)) { continue; }
+            if (await this.MoveMemberDeptAsync(u, 0, now)) { removed = removed + 1; }
+        }
+        await this.Note("移出部门成员", dept.name, removed > 0, Convert.ToString(removed) + " 人");
+        this.Saved("已将 " + Convert.ToString(removed) + " 名成员移出「" + dept.name + "」");
+    }
+
+    private async List<SysUser> LoadUsersByIdsAsync(int tenantId, List<int> ids, int filterDeptId) {
         IDbConnection db = this.Held();
         List<SysUser> users = new List<SysUser>();
         for (int start = 0; start < ids.Count; start = start + ListBatchSize) {
             SelectQuery<SysUser> q = db.Select<SysUser>();
             q.inner.WhereEq("tenantId", tenantId);
-            q.inner.WhereEq("departmentId", dept.id);
+            if (filterDeptId > 0) { q.inner.WhereEq("departmentId", filterDeptId); }
             q.inner.WhereIn("id", IdBatch(ids, start));
             users.AddRange(await q.ToListAsync());
         }
-        for (int i = 0; i < users.Count; i = i + 1) {
-            SysUser u = users[i];
-            if (!sc.Any() && !sc.Covers(u.id, u.departmentId)) { continue; }
-            int n = await new SysUserDao(this.Held()).UpdateProfile(
-                u.id, u.username, u.nickname, u.email, u.mobile, 0, u.status, now);
-            if (n > 0) {
-                AuthUser.Forget(Convert.ToString(u.id));
-                removed = removed + 1;
-            }
+        return users;
+    }
+
+    private async bool MoveMemberDeptAsync(SysUser u, int targetDeptId, long now) {
+        int n = await new SysUserDao(this.Held()).UpdateProfile(
+            u.id, u.username, u.nickname, u.email, u.mobile, targetDeptId, u.status, now);
+        if (n > 0) {
+            AuthUser.Forget(Convert.ToString(u.id));
+            return true;
         }
-        await this.Note("移出部门成员", dept.name, removed > 0, Convert.ToString(removed) + " 人");
-        this.Saved("已将 " + Convert.ToString(removed) + " 名成员移出「" + dept.name + "」");
+        return false;
     }
 
     private int ResolveTargetDeptId() {

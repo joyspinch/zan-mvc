@@ -99,59 +99,29 @@ public class AuthUser {
         if (clientIp != null && clientIp.Length > 0 && !await LoginThrottle.AllowedIpAsync(clientIp)) { return ""; }
         SysUser row = await ByUsernameInTenant(tenantId, username);
         if (row == null || row.status != Active || row.userType != 0) {
-            await LoginThrottle.FailInTenantAsync(tenantId, username);
-            if (clientIp != null && clientIp.Length > 0) { await LoginThrottle.FailIpAsync(clientIp); }
+            await RecordLoginFailAsync(tenantId, username, clientIp);
             return "";
         }
         string effectivePass = password != null ? password : "";
         string effectiveTotp = totpCode != null ? totpCode.Trim() : "";
-        if (row.mfaEnabled == 1 && effectiveTotp.Length == 0 && effectivePass.Length > 7) {
-            int sepIdx = effectivePass.Length - 7;
-            char sep = effectivePass[sepIdx];
-            if (sep == ',' || sep == ':') {
-                string tail6 = effectivePass.Substring(sepIdx + 1);
-                bool allDigits = tail6.Length == 6;
-                for (int di = 0; di < tail6.Length; di = di + 1) {
-                    char dc = tail6[di];
-                    if (dc < '0' || dc > '9') { allDigits = false; break; }
-                }
-                if (allDigits && !Verify(effectivePass, row.passwordHash)) {
-                    effectivePass = effectivePass.Substring(0, sepIdx);
-                    effectiveTotp = tail6;
-                }
-            }
-            if (effectiveTotp.Length == 0 && effectivePass.Length > 9) {
-                int sepIdx8 = effectivePass.Length - 9;
-                char sep8 = effectivePass[sepIdx8];
-                if (sep8 == ',' || sep8 == ':') {
-                    string tail8 = effectivePass.Substring(sepIdx8 + 1);
-                    bool allAlnum = tail8.Length == 8;
-                    for (int ai = 0; ai < tail8.Length; ai = ai + 1) {
-                        char ac = tail8[ai];
-                        bool okc = (ac >= '0' && ac <= '9') || (ac >= 'A' && ac <= 'Z') || (ac >= 'a' && ac <= 'z');
-                        if (!okc) { allAlnum = false; break; }
-                    }
-                    if (allAlnum && !Verify(effectivePass, row.passwordHash)) {
-                        effectivePass = effectivePass.Substring(0, sepIdx8);
-                        effectiveTotp = tail8;
-                    }
-                }
+        if (row.mfaEnabled == 1 && effectiveTotp.Length == 0) {
+            string appended = ExtractAppendMfa(effectivePass, row.passwordHash, 6, true);
+            if (appended.Length == 0) { appended = ExtractAppendMfa(effectivePass, row.passwordHash, 8, false); }
+            if (appended.Length > 0) {
+                effectivePass = effectivePass.Substring(0, effectivePass.Length - appended.Length - 1);
+                effectiveTotp = appended;
             }
         }
         if (!Verify(effectivePass, row.passwordHash)) {
-            await LoginThrottle.FailInTenantAsync(tenantId, username);
-            if (clientIp != null && clientIp.Length > 0) { await LoginThrottle.FailIpAsync(clientIp); }
+            await RecordLoginFailAsync(tenantId, username, clientIp);
             return "";
         }
         if (row.mfaEnabled == 1) {
             string secret = SettingsCrypto.Decrypt(row.mfaSecretEnc);
             bool mfaOk = secret.Length > 0 && Totp.Verify(secret, effectiveTotp, WebApp.NowSeconds());
+            if (!mfaOk) { mfaOk = await ConsumeRecoveryCodeAsync(row, effectiveTotp); }
             if (!mfaOk) {
-                mfaOk = await ConsumeRecoveryCodeAsync(row, effectiveTotp);
-            }
-            if (!mfaOk) {
-                await LoginThrottle.FailInTenantAsync(tenantId, username);
-                if (clientIp != null && clientIp.Length > 0) { await LoginThrottle.FailIpAsync(clientIp); }
+                await RecordLoginFailAsync(tenantId, username, clientIp);
                 return "";
             }
         }
@@ -185,6 +155,26 @@ public class AuthUser {
         await LoginThrottle.ClearInTenantAsync(tenantId, username);
         return AuthToken.Issue(Convert.ToString(row.id), row.tokenVersion,
             WebApp.NowSeconds(), claims);
+    }
+
+    private static async void RecordLoginFailAsync(int tenantId, string username, string clientIp) {
+        await LoginThrottle.FailInTenantAsync(tenantId, username);
+        if (clientIp != null && clientIp.Length > 0) { await LoginThrottle.FailIpAsync(clientIp); }
+    }
+
+    private static string ExtractAppendMfa(string pass, string passwordHash, int codeLen, bool digitsOnly) {
+        if (pass.Length <= codeLen + 1) { return ""; }
+        int sepIdx = pass.Length - codeLen - 1;
+        char sep = pass[sepIdx];
+        if (sep != ',' && sep != ':') { return ""; }
+        string tail = pass.Substring(sepIdx + 1);
+        if (tail.Length != codeLen) { return ""; }
+        for (int i = 0; i < tail.Length; i = i + 1) {
+            char c = tail[i];
+            bool ok = (c >= '0' && c <= '9') || (!digitsOnly && ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')));
+            if (!ok) { return ""; }
+        }
+        return Verify(pass, passwordHash) ? "" : tail;
     }
 
     public static List<string> GenerateRecoveryCodes(int count) {
@@ -410,11 +400,11 @@ public class AuthUser {
 
     /* 账号已启用的角色（自身 + 所在启用部门 + 开启 inheritChildren 的启用上级部门），输出 ",3,7,"。*/
     private static async string RoleIds(IDbConnection db, SysUser me) {
-        List<int> roleIds = new List<int>();
+        HashSet<int> roleIds = new HashSet<int>();
         List<SysUserRole> mine = await db.Select<SysUserRole>()
             .WhereEq(a => a.userId, me.id).ToListAsync();
         for (int i = 0; i < mine.Count; i = i + 1) {
-            AddId(roleIds, mine[i].roleId);
+            if (mine[i].roleId > 0) { roleIds.Add(mine[i].roleId); }
         }
         int dept = me.departmentId;
         if (dept > 0) {
@@ -422,29 +412,27 @@ public class AuthUser {
                 .WhereEq(a => a.tenantId, me.tenantId)
                 .WhereEq(a => a.status, 1)
                 .ToListAsync();
-            List<int> visited = new List<int>();
+            Dictionary<int, SysDepartment> deptById = new Dictionary<int, SysDepartment>();
+            for (int i = 0; i < allDepts.Count; i = i + 1) { deptById[allDepts[i].id] = allDepts[i]; }
+            HashSet<int> visited = new HashSet<int>();
             int curId = dept;
             bool isDirect = true;
-            while (curId > 0 && !HasId(visited, curId)) {
-                visited.Add(curId);
+            while (curId > 0 && visited.Add(curId)) {
                 SysDepartment cur = null;
-                for (int i = 0; i < allDepts.Count; i = i + 1) {
-                    if (allDepts[i].id == curId) { cur = allDepts[i]; break; }
-                }
-                if (cur == null) { break; }
+                if (!deptById.TryGetValue(curId, out cur) || cur == null) { break; }
                 int dId = cur.id;
                 List<SysDepartmentRole> byDept = await db.Select<SysDepartmentRole>()
                     .WhereEq(a => a.departmentId, dId).ToListAsync();
                 for (int i = 0; i < byDept.Count; i = i + 1) {
-                    if (isDirect || byDept[i].inheritChildren == 1) {
-                        AddId(roleIds, byDept[i].roleId);
+                    if ((isDirect || byDept[i].inheritChildren == 1) && byDept[i].roleId > 0) {
+                        roleIds.Add(byDept[i].roleId);
                     }
                 }
                 curId = cur.parentId;
                 isDirect = false;
             }
         }
-        if (roleIds.Count == 0) { return ""; }
+        if (roleIds.IsEmpty()) { return ""; }
 
         StringBuilder outp = new StringBuilder();
         outp.Append(",");
@@ -454,25 +442,13 @@ public class AuthUser {
             .ToListAsync();
         for (int i = 0; i < roles.Count; i = i + 1) {
             SysRole r = roles[i];
-            if (!HasId(roleIds, r.id)) { continue; }
+            if (!roleIds.Contains(r.id)) { continue; }
             outp.Append(Convert.ToString(r.id));
             outp.Append(",");
         }
         string joined = outp.ToString();
         if (joined == ",") { return ""; }
         return joined;
-    }
-
-    private static void AddId(List<int> list, int id) {
-        if (id <= 0 || HasId(list, id)) { return; }
-        list.Add(id);
-    }
-
-    private static bool HasId(List<int> list, int id) {
-        for (int i = 0; i < list.Count; i = i + 1) {
-            if (list[i] == id) { return true; }
-        }
-        return false;
     }
 
     public static bool Holds(string haystack, string needle) {

@@ -117,10 +117,7 @@ public class AdminUiProtocol {
             string lbl = pair.Substring(eq + 1).Trim();
             int bar = lbl.IndexOf("|");
             if (bar >= 0) { lbl = lbl.Substring(0, bar).Trim(); }
-            w.WriteStartObject();
-            w.WriteProperty("value", val);
-            w.WriteProperty("label", lbl);
-            w.WriteEndObject();
+            WriteOption(w, val, lbl);
         }
         w.WriteEndArray();
     }
@@ -170,23 +167,21 @@ public class AdminUiProtocol {
 
     /* v1.2 文件下载动作原语（mode: "download"）。 */
     public static void WriteDownloadAction(JsonWriter w, string name, string btnType, string url) {
-        w.WriteStartObject();
-        w.WriteProperty("Name", name);
-        w.WriteProperty("Action", "Download");
-        w.WriteProperty("Type", btnType);
-        w.WriteProperty("mode", "download");
-        if (url != null && url.Length > 0) { w.WriteProperty("actionUrl", url); }
-        w.WriteEndObject();
+        WriteDownloadActionCore(w, name, btnType, url, false, "");
     }
 
     /* v1.2 行级文件下载动作原语（mode: "download" + needRow + argsTemplate）。 */
     public static void WriteRowDownloadAction(JsonWriter w, string name, string btnType, string url, string argsTemplate) {
+        WriteDownloadActionCore(w, name, btnType, url, true, argsTemplate);
+    }
+
+    private static void WriteDownloadActionCore(JsonWriter w, string name, string btnType, string url, bool needRow, string argsTemplate) {
         w.WriteStartObject();
         w.WriteProperty("Name", name);
         w.WriteProperty("Action", "Download");
         w.WriteProperty("Type", btnType);
         w.WriteProperty("mode", "download");
-        w.WriteProperty("needRow", true);
+        if (needRow) { w.WriteProperty("needRow", true); }
         if (url != null && url.Length > 0) { w.WriteProperty("actionUrl", url); }
         if (argsTemplate != null && argsTemplate.Length > 0) { w.WriteProperty("argsTemplate", argsTemplate); }
         w.WriteEndObject();
@@ -289,29 +284,25 @@ public class AdminUiProtocol {
     }
 
     public static void WriteTableCol(JsonWriter w, string header, string field, string type, int width, string opts) {
-        w.WriteStartObject();
-        w.WriteProperty("headerName", header);
-        w.WriteProperty("field", field);
-        w.WriteProperty("type", type);
-        w.WriteProperty("width", width);
-        if (opts != null && opts.Length > 0) {
-            w.WritePropertyName("options");
-            WriteOptArray(w, opts);
-        }
-        w.WriteEndObject();
+        WriteTableColCore(w, header, field, type, width, false, false, opts);
     }
 
     public static void WriteTableCol(JsonWriter w, string header, string field, string type, int width, bool editable, string opts) {
+        WriteTableColCore(w, header, field, type, width, true, editable, opts);
+    }
+
+    private static void WriteTableColCore(JsonWriter w, string header, string field, string type, int width,
+                                          bool hasEditable, bool editable, string opts) {
         w.WriteStartObject();
         w.WriteProperty("headerName", header);
         w.WriteProperty("field", field);
         w.WriteProperty("type", type);
         w.WriteProperty("width", width);
-        w.WriteProperty("editable", editable);
+        if (hasEditable) { w.WriteProperty("editable", editable); }
         if (opts != null && opts.Length > 0) {
             w.WritePropertyName("options");
             WriteOptArray(w, opts);
-            if (editable) { w.WriteProperty("cellEditor", "agSelectCellEditor"); }
+            if (hasEditable && editable) { w.WriteProperty("cellEditor", "agSelectCellEditor"); }
         }
         w.WriteEndObject();
     }
@@ -374,11 +365,16 @@ public class AdminUiProtocol {
                                  bool showPages = true, int pageSize = 20,
                                  bool allowExport = true, string tabMode = "tags",
                                  string sharedFiltersCsv = "") {
-        w.WritePropertyName("Conf");
-        w.WriteStartObject();
+        WriteConfCore(w, innerKey, innerName, showPages, pageSize, "10,20,50,100", allowExport, tabMode, sharedFiltersCsv);
+    }
+
+    private static void WriteConfCore(JsonWriter w, string innerKey, string innerName,
+                                      bool showPages, int pageSize, string pageSizes,
+                                      bool allowExport, string tabMode, string sharedFiltersCsv) {
+        w.Obj("Conf");
         w.WriteProperty("showPages", showPages);
         w.WriteProperty("pageSize", pageSize);
-        w.WriteProperty("pageSizes", "10,20,50,100");
+        w.WriteProperty("pageSizes", pageSizes);
         w.WriteProperty("Local", false);
         w.WriteProperty("TreeData", false);
         w.WriteProperty("import", false);
@@ -387,16 +383,15 @@ public class AdminUiProtocol {
         w.WriteProperty("innerName", innerName);
         if (tabMode != null && tabMode.Length > 0) { w.WriteProperty("tabMode", tabMode); }
         if (sharedFiltersCsv != null && sharedFiltersCsv.Length > 0) {
-            w.WritePropertyName("sharedFilterFields");
-            w.WriteStartArray();
+            w.Arr("sharedFilterFields");
             List<string> fields = sharedFiltersCsv.Split(",");
             for (int i = 0; i < fields.Count; i = i + 1) {
                 string f = fields[i].Trim();
                 if (f.Length > 0) { w.WriteString(f); }
             }
-            w.WriteEndArray();
+            w.EndArr();
         }
-        w.WriteEndObject();
+        w.EndObj();
     }
 
     public static void WriteCol(JsonWriter w, string field, string headerName, string type,
@@ -452,8 +447,8 @@ public class AdminUiProtocol {
         w.WriteEndObject();
     }
 
-    public static void WriteFormFieldInt(JsonWriter w, string field, string label, int span,
-                                         bool required, string placeholder, int defVal) {
+    private static void StartNumberField(JsonWriter w, string field, string label, int span,
+                                         bool required, string placeholder) {
         w.WriteStartObject();
         w.WriteProperty("field", field);
         w.WriteProperty("label", label);
@@ -461,19 +456,18 @@ public class AdminUiProtocol {
         w.WriteProperty("span", span);
         if (required) { w.WriteProperty("required", true); }
         if (placeholder != null && placeholder.Length > 0) { w.WriteProperty("placeholder", placeholder); }
+    }
+
+    public static void WriteFormFieldInt(JsonWriter w, string field, string label, int span,
+                                         bool required, string placeholder, int defVal) {
+        StartNumberField(w, field, label, span, required, placeholder);
         w.WriteProperty("defaultValue", defVal);
         w.WriteEndObject();
     }
 
     public static void WriteFormFieldDouble(JsonWriter w, string field, string label, int span,
                                             bool required, string placeholder, double defVal) {
-        w.WriteStartObject();
-        w.WriteProperty("field", field);
-        w.WriteProperty("label", label);
-        w.WriteProperty("component", "input-number");
-        w.WriteProperty("span", span);
-        if (required) { w.WriteProperty("required", true); }
-        if (placeholder != null && placeholder.Length > 0) { w.WriteProperty("placeholder", placeholder); }
+        StartNumberField(w, field, label, span, required, placeholder);
         w.WriteProperty("defaultValue", defVal);
         w.WriteEndObject();
     }
@@ -583,21 +577,11 @@ public class AdminUiProtocol {
                                               string actionUrl, string confirmText, int operateType,
                                               bool isDelete = false, bool dangerGuard = false,
                                               string argsTemplate = "") {
-        w.WriteStartObject();
-        w.WriteProperty("Name", name);
-        w.WriteProperty("Action", action);
-        w.WriteProperty("Type", btnType);
-        w.WriteProperty("mode", "confirm");
-        w.WriteProperty("needRow", true);
-        if (dangerGuard) { w.WriteProperty("dangerGuard", true); }
-        if (argsTemplate != null && argsTemplate.Length > 0) { w.WriteProperty("argsTemplate", argsTemplate); }
-        w.WriteProperty("actionUrl", actionUrl);
-        w.WriteProperty("confirmText", confirmText);
-        w.WritePropertyName("payload");
-        w.WriteStartObject();
+        StartConfirmAction(w, name, action, btnType, actionUrl, confirmText, true, dangerGuard, argsTemplate);
+        w.Obj("payload");
         w.WriteProperty("operateType", operateType);
         if (isDelete) { w.WriteProperty("delete", true); }
-        w.WriteEndObject();
+        w.EndObj();
         w.WriteEndObject();
     }
 
@@ -683,17 +667,7 @@ public class AdminUiProtocol {
                                       string pageSizes = "10,20,50,100", bool allowExport = true) {
         w.WriteStartObject();
         w.WriteProperty("PageType", "table");
-        w.Obj("Conf");
-        w.WriteProperty("showPages", showPages);
-        w.WriteProperty("pageSize", pageSize);
-        w.WriteProperty("pageSizes", pageSizes);
-        w.WriteProperty("Local", false);
-        w.WriteProperty("TreeData", false);
-        w.WriteProperty("import", false);
-        w.WriteProperty("export", allowExport);
-        w.WriteProperty("innerKey", innerKey);
-        w.WriteProperty("innerName", innerName);
-        w.EndObj();
+        WriteConfCore(w, innerKey, innerName, showPages, pageSize, pageSizes, allowExport, "", "");
     }
 
     public static void WriteEmptyArray(JsonWriter w, string prop) {
