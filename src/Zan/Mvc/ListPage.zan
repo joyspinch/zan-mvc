@@ -73,48 +73,35 @@ public class ListPage {
 
     /* 文本模糊搜索；col 支持 "a|b|c" —— 多列 OR LIKE（如 账号|姓名|邮箱）。 */
     public ListPage Text(string title, string name, string col, string ph) {
-        ListFilter f = new ListFilter();
-        f.type = "text";
-        f.title = title;
-        f.name = name;
-        f.col = col;
-        f.ph = ph;
-        this.fs.Add(f);
-        return this;
+        return this.AddFilter("text", title, name, col, ph, "", "");
     }
 
     /* 下拉等值筛选；options 形如 "1=启用,0=禁用"，首项自动补"全部"。 */
     public ListPage Select(string title, string name, string col, string options) {
-        ListFilter f = new ListFilter();
-        f.type = "select";
-        f.title = title;
-        f.name = name;
-        f.col = col;
-        f.options = options;
-        this.fs.Add(f);
-        return this;
+        return this.AddFilter("select", title, name, col, "", options, "");
     }
 
     /* 日期区间（创建时间类）：渲染两个 date 输入（name+From/To），
        收集时折算为本时区当日 0 点/23:59:59 的 Unix 秒。 */
     public ListPage Time(string title, string name, string col) {
-        ListFilter f = new ListFilter();
-        f.type = "time";
-        f.title = title;
-        f.name = name;
-        f.col = col;
-        this.fs.Add(f);
-        return this;
+        return this.AddFilter("time", title, name, col, "", "", "");
     }
 
     /* 远程搜索单选（外键筛选用，如按分类/账号过滤）：url 为选项端点，
        返回 {"data":[{"id":1,"label":".."}]}；前端 data-pick 组件驱动。 */
     public ListPage Pick(string title, string name, string col, string url) {
+        return this.AddFilter("pick", title, name, col, "", "", url);
+    }
+
+    private ListPage AddFilter(string type, string title, string name, string col,
+                               string ph, string options, string url) {
         ListFilter f = new ListFilter();
-        f.type = "pick";
+        f.type = type;
         f.title = title;
         f.name = name;
         f.col = col;
+        f.ph = ph;
+        f.options = options;
         f.url = url;
         this.fs.Add(f);
         return this;
@@ -211,36 +198,28 @@ public class ListPage {
        num 右对齐淡显（ID 类），time 的行值是 Unix 秒、渲染为日期，
        muted 整格淡显。行投影只出原始值，展示格式化全在这里发生。 */
     public ListPage Col(string field, string title, string kind, string width) {
-        ListCol c = new ListCol();
-        c.field = field;
-        c.title = title;
-        c.kind = kind;
-        c.width = width;
-        this.cols.Add(c);
-        return this;
+        return this.AddCol(field, title, kind, width, "");
     }
 
     /* 状态徽章列：opts 形如 "1=启用|ok,0=禁用|off"（值=文案|样式类）。
        值未命中时原样淡显——脏数据可见而不是被映射吞掉。 */
     public ListPage Tag(string field, string title, string opts, string width) {
-        ListCol c = new ListCol();
-        c.field = field;
-        c.title = title;
-        c.kind = "tag";
-        c.width = width;
-        c.opts = opts;
-        this.cols.Add(c);
-        return this;
+        return this.AddCol(field, title, "tag", width, opts);
     }
 
     /* 自由徽章列：行值本身就是 "文案|样式类"（如 "超管|warn"），空值
        整格留白。用于行列间的衍生标记（超管、置顶、置灰）。 */
     public ListPage Flag(string field, string title, string width) {
+        return this.AddCol(field, title, "flag", width, "");
+    }
+
+    private ListPage AddCol(string field, string title, string kind, string width, string opts) {
         ListCol c = new ListCol();
         c.field = field;
         c.title = title;
-        c.kind = "flag";
+        c.kind = kind;
         c.width = width;
+        c.opts = opts;
         this.cols.Add(c);
         return this;
     }
@@ -250,10 +229,19 @@ public class ListPage {
        随状态翻转的"启用/禁用"即由此而来）。perm 取 u/d/""：更新位/
        删除位/不受限，与工具栏按钮同一授权掩码。 */
     public ListPage Ops(string name, string url, string confirm, string args, string perm) {
-        return this.OpsStatus(name, url, "", "", confirm, args, perm);
+        return this.AddOps(name, url, "", "", confirm, args, perm, false);
     }
 
     public ListPage OpsStatus(string name, string url, string field, string value, string confirm, string args, string perm) {
+        return this.AddOps(name, url, field, value, confirm, args, perm, false);
+    }
+
+    public ListPage OpsNewTab(string name, string url, string confirm, string args, string perm) {
+        return this.AddOps(name, url, "", "", confirm, args, perm, true);
+    }
+
+    private ListPage AddOps(string name, string url, string field, string value,
+                            string confirm, string args, string perm, bool newTab) {
         ListOps o = new ListOps();
         o.name = name;
         o.url = url;
@@ -262,19 +250,7 @@ public class ListPage {
         o.confirm = confirm;
         o.args = args;
         o.perm = perm;
-        o.newTab = false;
-        this.ops.Add(o);
-        return this;
-    }
-
-    public ListPage OpsNewTab(string name, string url, string confirm, string args, string perm) {
-        ListOps o = new ListOps();
-        o.name = name;
-        o.url = url;
-        o.confirm = confirm;
-        o.args = args;
-        o.perm = perm;
-        o.newTab = true;
+        o.newTab = newTab;
         this.ops.Add(o);
         return this;
     }

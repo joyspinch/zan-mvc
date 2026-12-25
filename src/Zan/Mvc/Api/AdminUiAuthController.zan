@@ -92,13 +92,7 @@ public class AdminUiAuthController : AdminController {
 
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
-        w.WriteProperty("UserID", userId);
-        w.WriteProperty("RoleID", roleId);
-        w.WriteProperty("NickName", nick);
-        w.WriteProperty("UserName", uname);
-        w.WriteProperty("TenantId", tenantId);
-        w.WriteProperty("CompanyCode", ts.companyCode != null ? ts.companyCode : "");
-        w.WriteProperty("CompanyName", ts.companyName != null ? ts.companyName : "");
+        WriteUserBaseProps(w, userId, roleId, nick, uname, tenantId, ts);
         w.WriteProperty("CreateAt", createdAt > 0 ? Convert.ToString(createdAt) : "");
         w.WriteProperty("AccessToken", token);
         w.WriteProperty("Expires", Convert.ToString(expires));
@@ -169,14 +163,8 @@ public class AdminUiAuthController : AdminController {
 
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
-        w.WriteProperty("UserID", userId);
-        w.WriteProperty("RoleID", roleId);
-        w.WriteProperty("NickName", nick);
-        w.WriteProperty("UserName", uname);
-        w.WriteProperty("TenantId", ts.activeTenantId);
+        WriteUserBaseProps(w, userId, roleId, nick, uname, ts.activeTenantId, ts);
         w.WriteProperty("UserTenantId", ts.userTenantId);
-        w.WriteProperty("CompanyCode", ts.companyCode != null ? ts.companyCode : "");
-        w.WriteProperty("CompanyName", ts.companyName != null ? ts.companyName : "");
         w.WriteProperty("IsImpersonating", ts.isImpersonating);
         w.WriteProperty("MfaEnabled", me != null && me.mfaEnabled == 1);
         w.WriteProperty("CreateAt", createdAt > 0 ? Convert.ToString(createdAt) : "");
@@ -194,9 +182,10 @@ public class AdminUiAuthController : AdminController {
         int tid = this.TenantId();
         if (this.DbReady() && this.uid.Length > 0) {
             try {
-                SysSiteSetting sTheme = await new SysSiteSettingDao(this.Held()).ByTenantName(tid, "adminui.theme." + this.uid);
+                SysSiteSettingDao dao = new SysSiteSettingDao(this.Held());
+                SysSiteSetting sTheme = await dao.ByTenantName(tid, "adminui.theme." + this.uid);
                 if (sTheme != null && sTheme.value != null) { theme = sTheme.value; }
-                SysSiteSetting sCfg = await new SysSiteSettingDao(this.Held()).ByTenantName(tid, "adminui.config." + this.uid);
+                SysSiteSetting sCfg = await dao.ByTenantName(tid, "adminui.config." + this.uid);
                 if (sCfg != null && sCfg.value != null) { cfg = sCfg.value; }
             } catch (Exception _ex) {
                 /* 未初始化 sys_site_setting 时降级返回空串，前端回退本地默认主题。 */
@@ -225,9 +214,10 @@ public class AdminUiAuthController : AdminController {
             string key = (field == "Theme" ? "adminui.theme." : "adminui.config.") + this.uid;
             long now = WebApp.NowSeconds();
             try {
-                SysSiteSetting existing = await new SysSiteSettingDao(this.Held()).ByTenantName(tid, key);
+                SysSiteSettingDao dao = new SysSiteSettingDao(this.Held());
+                SysSiteSetting existing = await dao.ByTenantName(tid, key);
                 if (existing != null) {
-                    int _u = await new SysSiteSettingDao(this.Held()).UpdateValueById(existing.id, val, now);
+                    int _u = await dao.UpdateValueById(existing.id, val, now);
                 } else {
                     SysSiteSetting row = new SysSiteSetting();
                     row.tenantId = tid;
@@ -239,7 +229,7 @@ public class AdminUiAuthController : AdminController {
                     row.tip = "adminUI 用户界面偏好";
                     row.sortOrder = 999;
                     row.updatedAt = now;
-                    int _ins = await new SysSiteSettingDao(this.Held()).Insert(row).ExecuteIdentityAsync();
+                    int _ins = await dao.Insert(row).ExecuteIdentityAsync();
                 }
             } catch (Exception _ex) {
                 /* 降级：配置存储异常时不阻断前端正常使用。 */
@@ -267,12 +257,8 @@ public class AdminUiAuthController : AdminController {
     [Custom(Authorization = CustomAuthorization.Login)]
     [Description("校验并开启 TOTP 双因素认证")]
     public async void ShellMfaEnable() {
-        SysUser me = await this.Admin();
-        if (me == null || !this.DbReady()) { AdminUiProtocol.Error(this, 401, "1001", "请先登录"); return; }
-        if (!AuthUser.Verify(this.In("password"), me.passwordHash)) {
-            AdminUiProtocol.Error(this, 400, "0004", "当前密码校验失败");
-            return;
-        }
+        SysUser me = await this.RequireAuthedMfaUserAsync();
+        if (me == null) { return; }
         if (me.mfaEnabled == 1) {
             AdminUiProtocol.Error(this, 400, "0004", "请先验证并关闭现有双因素认证");
             return;
@@ -303,13 +289,9 @@ public class AdminUiAuthController : AdminController {
     [Custom(Authorization = CustomAuthorization.Login)]
     [Description("关闭 TOTP 双因素认证")]
     public async void ShellMfaDisable() {
-        SysUser me = await this.Admin();
-        if (me == null || !this.DbReady()) { AdminUiProtocol.Error(this, 401, "1001", "请先登录"); return; }
+        SysUser me = await this.RequireAuthedMfaUserAsync();
+        if (me == null) { return; }
         string code = this.FirstIn("totpCode", "code");
-        if (!AuthUser.Verify(this.In("password"), me.passwordHash)) {
-            AdminUiProtocol.Error(this, 400, "0004", "当前密码校验失败");
-            return;
-        }
         if (me.mfaEnabled == 1) {
             string secret = SettingsCrypto.Decrypt(me.mfaSecretEnc);
             if (secret.Length == 0 || !Totp.Verify(secret, code, WebApp.NowSeconds())) {
@@ -319,6 +301,30 @@ public class AdminUiAuthController : AdminController {
         }
         await this.SetMfaStateAsync(me.id, 0, "", "");
         AdminUiProtocol.Ok(this, "mfaEnabled", false);
+    }
+
+    private static void WriteUserBaseProps(JsonWriter w, int userId, int roleId,
+                                           string nick, string uname, int tenantId, TenantScope ts) {
+        w.WriteProperty("UserID", userId);
+        w.WriteProperty("RoleID", roleId);
+        w.WriteProperty("NickName", nick);
+        w.WriteProperty("UserName", uname);
+        w.WriteProperty("TenantId", tenantId);
+        w.WriteProperty("CompanyCode", ts.companyCode != null ? ts.companyCode : "");
+        w.WriteProperty("CompanyName", ts.companyName != null ? ts.companyName : "");
+    }
+
+    private async SysUser RequireAuthedMfaUserAsync() {
+        SysUser me = await this.Admin();
+        if (me == null || !this.DbReady()) {
+            AdminUiProtocol.Error(this, 401, "1001", "请先登录");
+            return null;
+        }
+        if (!AuthUser.Verify(this.In("password"), me.passwordHash)) {
+            AdminUiProtocol.Error(this, 400, "0004", "当前密码校验失败");
+            return null;
+        }
+        return me;
     }
 
     private async Task SetMfaStateAsync(int uidInt, int enabled, string enc, string recHashes) {

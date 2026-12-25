@@ -189,7 +189,7 @@ public class FormPage {
             if (!this.Visible(isEdit, f)) { continue; }
             if (f.showWhenField != null && f.showWhenField.Length > 0) {
                 string parentVal = c.In(f.showWhenField).Trim();
-                if (!MatchesAny(parentVal, f.showWhenValues)) { continue; }
+                if (!CsvContains(f.showWhenValues, parentVal)) { continue; }
             }
             if (f.kind == "hint") { continue; }
             bool present = c.HasIn(f.name);
@@ -262,7 +262,7 @@ public class FormPage {
         return "";
     }
 
-    private static bool OptAllowed(string options, string value) {
+    public static bool OptAllowed(string options, string value) {
         string rest = options;
         while (rest.Length > 0) {
             string one = rest;
@@ -279,7 +279,6 @@ public class FormPage {
         return false;
     }
 
-
     public bool IsEdit() {
         return this.idValue.Length > 0 && this.idValue != "0";
     }
@@ -290,11 +289,11 @@ public class FormPage {
         return true;
     }
 
-    private static bool MatchesAny(string value, string csv) {
+    public static bool CsvContains(string csv, string target) {
         if (csv == null || csv.Length == 0) { return true; }
         List<string> parts = csv.Split(",");
         for (int i = 0; i < parts.Count; i = i + 1) {
-            if (parts[i].Trim() == value) { return true; }
+            if (parts[i].Trim() == target) { return true; }
         }
         return false;
     }

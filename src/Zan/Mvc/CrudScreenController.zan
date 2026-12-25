@@ -844,7 +844,7 @@ public abstract class CrudScreenController : AdminController {
             if (f.name != field) { continue; }
             if (f.kind == "select" && (f.lookupTable == null || f.lookupTable.Length == 0) && f.options.Length > 0) {
                 string sv = value != null ? value.Trim() : "";
-                if ((f.blank != null && f.blank.Length > 0 && !f.required && sv == "0") || OptValueAllowed(f.options, sv)) { return ""; }
+                if ((f.blank != null && f.blank.Length > 0 && !f.required && sv == "0") || FormPage.OptAllowed(f.options, sv)) { return ""; }
                 return "值不在可选项内";
             }
             if (f.type == "int") {
@@ -871,29 +871,12 @@ public abstract class CrudScreenController : AdminController {
             ListCol c = conf.cols[i];
             if (c.field != field) { continue; }
             if (c.kind == "tag" && c.opts != null && c.opts.Length > 0) {
-                if (OptValueAllowed(CrudConf.SelectOpts(c.opts), value)) { return ""; }
+                if (FormPage.OptAllowed(CrudConf.SelectOpts(c.opts), value)) { return ""; }
                 return "值不在可选项内";
             }
             return "";
         }
         return "";
-    }
-
-    private static bool OptValueAllowed(string options, string value) {
-        string rest = options;
-        while (rest.Length > 0) {
-            string one = rest;
-            int comma = rest.IndexOf(",");
-            if (comma >= 0) {
-                one = rest.Substring(0, comma);
-                rest = rest.Substring(comma + 1);
-            } else { rest = ""; }
-            int eq = one.IndexOf("=");
-            if ((eq > 0 ? one.Substring(0, eq) : one).Trim() == value) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /* ---- 内部：状态守卫、批量预检与汇总计算 ---------------------- */
@@ -940,21 +923,12 @@ public abstract class CrudScreenController : AdminController {
             if (rule.toValue.Length > 0 && toValue != "~" && rule.toValue != toValue) { continue; }
             for (int i = 0; i < rows.Count; i = i + 1) {
                 string curVal = rows[i].Get(field).Trim();
-                if (!CsvContains(rule.allowedFromCsv, curVal)) {
+                if (!FormPage.CsvContains(rule.allowedFromCsv, curVal)) {
                     return rule.rejectMsg;
                 }
             }
         }
         return "";
-    }
-
-    private static bool CsvContains(string csv, string target) {
-        if (csv == null || csv.Length == 0) { return true; }
-        List<string> parts = csv.Split(",");
-        for (int i = 0; i < parts.Count; i = i + 1) {
-            if (parts[i].Trim() == target) { return true; }
-        }
-        return false;
     }
 
     private static List<string> PickTwoCols(string keyCol, string labelCol) {

@@ -124,34 +124,8 @@ public class AdminUiConfController : AdminController {
         List<string> groupNames = new List<string>();
         List<string> groupIcons = new List<string>();
         List<List<MenuNode>> groupItems = new List<List<MenuNode>>();
-        StrMap groupIdx = new StrMap();
         StrMap visiblePaths = new StrMap();
-
-        for (int i = 0; i < nodes.Count; i = i + 1) {
-            MenuNode n = nodes[i];
-            string p = n.Path();
-            if (p == null || p.Length == 0) { continue; }
-            visiblePaths.Set(p.ToLower(), "1");
-            string g = n.Group();
-            string comp = n.Component();
-            if ((g == null || g.Length == 0) && comp != null && comp.Length > 0) {
-                topSingles.Add(n);
-                continue;
-            }
-            if (g == null || g.Length == 0) { g = "工作台"; }
-            int idx = -1;
-            if (groupIdx.Has(g)) {
-                idx = Filter.ToInt(groupIdx.Get(g), -1);
-            }
-            if (idx < 0) {
-                idx = groupNames.Count;
-                groupIdx.Set(g, Convert.ToString(idx));
-                groupNames.Add(g);
-                groupIcons.Add(MenuService.GroupIcon(g, n.Icon()));
-                groupItems.Add(new List<MenuNode>());
-            }
-            groupItems[idx].Add(n);
-        }
+        PartitionMenuNodes(nodes, topSingles, groupNames, groupIcons, groupItems, visiblePaths);
 
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
@@ -291,11 +265,12 @@ public class AdminUiConfController : AdminController {
         if (this.DbReady()) {
             try {
                 List<SysDictType> types = await new SysDictTypeDao(this.Held()).AllActive();
+                SysDictItemDao itemDao = new SysDictItemDao(this.Held());
                 for (int i = 0; i < types.Count; i = i + 1) {
                     SysDictType dt = types[i];
                     if (dt.code == null || dt.code.Length == 0) { continue; }
                     if (dt.code == "Status") { hasStatus = true; }
-                    List<SysDictItem> items = await new SysDictItemDao(this.Held()).ByTypeCodeActive(dt.code);
+                    List<SysDictItem> items = await itemDao.ByTypeCodeActive(dt.code);
                     w.WritePropertyName(dt.code);
                     w.WriteStartObject();
                     w.WriteProperty("DictName", dt.name != null && dt.name.Length > 0 ? dt.name : dt.code);
@@ -341,38 +316,21 @@ public class AdminUiConfController : AdminController {
             IDbConnection db = this.DbReady() ? this.Held() : null;
             TenantScope scope = this.Tenant();
             List<MenuNode> nodes = await MenuService.ForUser(app, this.uid, "", db, scope);
+            List<MenuNode> topSingles = new List<MenuNode>();
+            List<string> groupNames = new List<string>();
+            List<string> groupIcons = new List<string>();
+            List<List<MenuNode>> groupItems = new List<List<MenuNode>>();
             StrMap visiblePaths = new StrMap();
-            StrMap groupIdx = new StrMap();
-            List<int> groupCounts = new List<int>();
-            int singleIdx = 0;
-            for (int i = 0; i < nodes.Count; i = i + 1) {
-                MenuNode n = nodes[i];
-                string np = n.Path();
-                if (np == null || np.Length == 0) { continue; }
-                visiblePaths.Set(np.ToLower(), "1");
-                string g = n.Group();
-                string comp = n.Component();
-                if ((g == null || g.Length == 0) && comp != null && comp.Length > 0) {
-                    if (target == SlugifyPath(np, singleIdx)) {
-                        found = true;
-                        break;
-                    }
-                    singleIdx = singleIdx + 1;
-                    continue;
-                }
-                if (g == null || g.Length == 0) { g = "工作台"; }
-                int gi = -1;
-                if (groupIdx.Has(g)) { gi = Filter.ToInt(groupIdx.Get(g), -1); }
-                if (gi < 0) {
-                    gi = groupCounts.Count;
-                    groupIdx.Set(g, Convert.ToString(gi));
-                    groupCounts.Add(0);
-                }
+            PartitionMenuNodes(nodes, topSingles, groupNames, groupIcons, groupItems, visiblePaths);
+            for (int si = 0; si < topSingles.Count && !found; si = si + 1) {
+                if (target == SlugifyPath(topSingles[si].Path(), si)) { found = true; }
+            }
+            for (int gi = 0; gi < groupItems.Count && !found; gi = gi + 1) {
                 string gSlug = "grp" + Convert.ToString(gi);
-                int ci = groupCounts[gi];
-                groupCounts[gi] = ci + 1;
-                if (!found && (target == gSlug || target == RouteNameFor(gSlug, np, ci))) {
-                    found = true;
+                if (target == gSlug) { found = true; break; }
+                List<MenuNode> items = groupItems[gi];
+                for (int ci = 0; ci < items.Count; ci = ci + 1) {
+                    if (target == RouteNameFor(gSlug, items[ci].Path(), ci)) { found = true; break; }
                 }
             }
             if (!found) {
@@ -386,6 +344,34 @@ public class AdminUiConfController : AdminController {
             }
         }
         AdminUiProtocol.Ok(this, found ? "true" : "false");
+    }
+
+    private static void PartitionMenuNodes(List<MenuNode> nodes, List<MenuNode> topSingles,
+                                           List<string> groupNames, List<string> groupIcons,
+                                           List<List<MenuNode>> groupItems, StrMap visiblePaths) {
+        StrMap groupIdx = new StrMap();
+        for (int i = 0; i < nodes.Count; i = i + 1) {
+            MenuNode n = nodes[i];
+            string p = n.Path();
+            if (p == null || p.Length == 0) { continue; }
+            visiblePaths.Set(p.ToLower(), "1");
+            string g = n.Group();
+            string comp = n.Component();
+            if ((g == null || g.Length == 0) && comp != null && comp.Length > 0) {
+                topSingles.Add(n);
+                continue;
+            }
+            if (g == null || g.Length == 0) { g = "工作台"; }
+            int idx = groupIdx.Has(g) ? Filter.ToInt(groupIdx.Get(g), -1) : -1;
+            if (idx < 0) {
+                idx = groupNames.Count;
+                groupIdx.Set(g, Convert.ToString(idx));
+                groupNames.Add(g);
+                groupIcons.Add(MenuService.GroupIcon(g, n.Icon()));
+                groupItems.Add(new List<MenuNode>());
+            }
+            groupItems[idx].Add(n);
+        }
     }
 
     private static string SlugifyPath(string path, int index) {
