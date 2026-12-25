@@ -140,20 +140,10 @@ public partial class MonitorController : AdminController {
         AppendPromMetric(sb, "zan_db_queries_total", "counter", "Total DB queries executed.", dbTotal);
         AppendPromMetric(sb, "zan_db_slow_queries_total", "counter", "Total slow DB queries.", dbSlow);
         List<MetricSql> slowShapes = await MetricsStore.SlowSqlFingerprintsAsync(15);
-        sb.Append("# HELP zan_db_slow_sql_calls_total Slow SQL executions today by normalized query fingerprint.\n# TYPE zan_db_slow_sql_calls_total gauge\n");
-        for (int si = 0; si < slowShapes.Count; si = si + 1) {
-            MetricSql ms = slowShapes[si];
-            sb.Append("zan_db_slow_sql_calls_total{fingerprint=\"").Append(MonitorController.SqlFingerprintHex(ms.sql))
-                .Append("\",shape=\"").Append(MonitorController.PromEscapeLabel(ms.sql, 96))
-                .Append("\"} ").Append(Convert.ToString(ms.slow)).Append("\n");
-        }
-        sb.Append("# HELP zan_db_slow_sql_max_us Maximum slow SQL execution latency in microseconds today by fingerprint.\n# TYPE zan_db_slow_sql_max_us gauge\n");
-        for (int si2 = 0; si2 < slowShapes.Count; si2 = si2 + 1) {
-            MetricSql ms2 = slowShapes[si2];
-            sb.Append("zan_db_slow_sql_max_us{fingerprint=\"").Append(MonitorController.SqlFingerprintHex(ms2.sql))
-                .Append("\",shape=\"").Append(MonitorController.PromEscapeLabel(ms2.sql, 96))
-                .Append("\"} ").Append(Convert.ToString(ms2.maxUs)).Append("\n");
-        }
+        AppendPromSlowSqlMetric(sb, "zan_db_slow_sql_calls_total",
+            "Slow SQL executions today by normalized query fingerprint.", slowShapes, false);
+        AppendPromSlowSqlMetric(sb, "zan_db_slow_sql_max_us",
+            "Maximum slow SQL execution latency in microseconds today by fingerprint.", slowShapes, true);
         IDbConnection heldDb = this.Held();
         long migCount = 0L;
         if (heldDb != null) {
@@ -496,6 +486,18 @@ public partial class MonitorController : AdminController {
         sb.Append("# HELP ").Append(name).Append(" ").Append(help).Append("\n")
             .Append("# TYPE ").Append(name).Append(" ").Append(kind).Append("\n")
             .Append(name).Append(" ").Append(Convert.ToString(val)).Append("\n");
+    }
+
+    private static void AppendPromSlowSqlMetric(StringBuilder sb, string name, string help,
+                                                List<MetricSql> shapes, bool useMaxUs) {
+        sb.Append("# HELP ").Append(name).Append(" ").Append(help).Append("\n")
+            .Append("# TYPE ").Append(name).Append(" gauge\n");
+        for (int i = 0; i < shapes.Count; i = i + 1) {
+            MetricSql ms = shapes[i];
+            sb.Append(name).Append("{fingerprint=\"").Append(MonitorController.SqlFingerprintHex(ms.sql))
+                .Append("\",shape=\"").Append(MonitorController.PromEscapeLabel(ms.sql, 96))
+                .Append("\"} ").Append(Convert.ToString(useMaxUs ? ms.maxUs : ms.slow)).Append("\n");
+        }
     }
 
     private static string SqlFingerprintHex(string shape) {

@@ -87,21 +87,29 @@ public class WikiController : AdminController {
     public async void Spaces() {
         SysUser me = await this.Admin();
         int tid = this.TenantId();
-        List<SysWikiSpace> rawSpaces = await new SysWikiSpaceDao(this.Held())
-            .Where(a => a.tenantId == tid)
-            .OrderBy(a => a.sortOrder).ToListAsync();
-        List<SysWikiSpace> spaces = new List<SysWikiSpace>();
-        for (int i = 0; i < rawSpaces.Count; i = i + 1) {
-            if (WikiController.CanAccessSpace(me, rawSpaces[i])) {
-                spaces.Add(rawSpaces[i]);
+        List<SysWikiSpace> spaces = await this.LoadAccessibleSpacesAsync(tid, me);
+        Dictionary<int, int> counts = new Dictionary<int, int>();
+        if (spaces.Count > 0) {
+            List<string> onlySpaceId = new List<string>();
+            onlySpaceId.Add("spaceId");
+            DbResult dr = await DbTable.Of(this.Held(), "sys_wiki_doc").Query()
+                .WhereEq("tenantId", (long)tid).ToResultAsync(onlySpaceId);
+            if (dr != null) {
+                for (int i = 0; i < dr.RowCount(); i = i + 1) {
+                    if (dr.IsNull(i, 0)) { continue; }
+                    int sid = dr.GetInt(i, 0);
+                    int cur = 0;
+                    counts.TryGetValue(sid, out cur);
+                    counts[sid] = cur + 1;
+                }
             }
         }
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
         for (int i = 0; i < spaces.Count; i = i + 1) {
             SysWikiSpace s = spaces[i];
-            int count = await new SysWikiDocDao(this.Held())
-                .Where(a => a.tenantId == tid && a.spaceId == s.id).CountAsync();
+            int count = 0;
+            counts.TryGetValue(s.id, out count);
             w.WriteStartObject();
             w.WriteProperty("id", s.id);
             w.WriteProperty("name", s.name);
@@ -138,13 +146,10 @@ public class WikiController : AdminController {
                 .Where(a => a.tenantId == tid && a.spaceId == spaceId)
                 .OrderByDescending(a => a.updatedAt).ToListAsync();
         } else {
-            List<SysWikiSpace> rawSpaces = await new SysWikiSpaceDao(this.Held())
-                .Where(a => a.tenantId == tid).ToListAsync();
+            List<SysWikiSpace> visibleSpaces = await this.LoadAccessibleSpacesAsync(tid, me);
             HashSet<int> allowedSpaces = new HashSet<int>();
-            for (int i = 0; i < rawSpaces.Count; i = i + 1) {
-                if (WikiController.CanAccessSpace(me, rawSpaces[i])) {
-                    allowedSpaces.Add(rawSpaces[i].id);
-                }
+            for (int i = 0; i < visibleSpaces.Count; i = i + 1) {
+                allowedSpaces.Add(visibleSpaces[i].id);
             }
             List<SysWikiDoc> allDocs = await new SysWikiDocDao(this.Held())
                 .Where(a => a.tenantId == tid)
@@ -350,21 +355,9 @@ public class WikiController : AdminController {
             SysWikiDoc cur = await this.LoadAccessibleDocAsync(id, tid, me, "无权修改该部门知识库文档", out curSpace);
             if (cur == null) { return; }
             int rev = cur.rev + 1;
-            int n = await new SysWikiDocDao(this.Held()).Update()
-                .Set(a => a.title, title)
-                .Set(a => a.body, body)
-                .Set(a => a.summary, Prose.Excerpt(body, 120))
-                .Set(a => a.tags, tags)
-                .Set(a => a.status, status)
-                .Set(a => a.rev, rev)
-                .Set(a => a.updatedBy, editor)
-                .Set(a => a.updatedAt, WebApp.NowSeconds())
-                .Where(a => a.id == id && a.tenantId == tid)
-                .ExecuteAffrowsAsync();
-            await this.Snapshot(tid, id, rev, title, body,
-                note.Length > 0 ? note : "编辑", editor);
-            await this.Note("编辑知识库文档", title, n > 0, "r"
-                + Convert.ToString(rev));
+            int n = await this.CommitDocRevisionAsync(tid, id, rev, title, body, tags, status, true, editor,
+                note.Length > 0 ? note : "编辑");
+            await this.Note("编辑知识库文档", title, n > 0, "r" + Convert.ToString(rev));
             this.Saved("文档已保存（r" + Convert.ToString(rev) + "）");
             return;
         }
@@ -439,10 +432,8 @@ public class WikiController : AdminController {
         SysWikiSpace sp = null;
         SysWikiDoc g = await this.LoadAccessibleDocAsync(id, tid, me, "无权查看该部门知识库版本", out sp);
         if (g == null) { return; }
-        SysWikiRevision r = await new SysWikiRevisionDao(this.Held())
-            .Where(a => a.tenantId == tid && a.docId == id)
-            .Where(a => a.rev == rev).FirstAsync();
-        if (r == null) { this.Fail(404, "0404", "版本不存在"); return; }
+        SysWikiRevision r = await this.LoadRevisionAsync(tid, id, rev);
+        if (r == null) { return; }
 
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
@@ -470,28 +461,15 @@ public class WikiController : AdminController {
         SysWikiSpace sp = null;
         SysWikiDoc g = await this.LoadAccessibleDocAsync(id, tid, me, "无权回滚该部门知识库文档", out sp);
         if (g == null) { return; }
-        SysWikiRevision r = await new SysWikiRevisionDao(this.Held())
-            .Where(a => a.tenantId == tid && a.docId == id)
-            .Where(a => a.rev == rev).FirstAsync();
-        if (r == null) { this.Fail(404, "0404", "版本不存在"); return; }
+        SysWikiRevision r = await this.LoadRevisionAsync(tid, id, rev);
+        if (r == null) { return; }
         string editor = me != null ? me.username : "";
         int next = g.rev + 1;
-        int n = await new SysWikiDocDao(this.Held()).Update()
-            .Set(a => a.title, r.title)
-            .Set(a => a.body, r.body)
-            .Set(a => a.summary, Prose.Excerpt(r.body, 120))
-            .Set(a => a.rev, next)
-            .Set(a => a.updatedBy, editor)
-            .Set(a => a.updatedAt, WebApp.NowSeconds())
-            .Where(a => a.id == id && a.tenantId == tid)
-            .ExecuteAffrowsAsync();
-        await this.Snapshot(tid, id, next, r.title, r.body,
-            "回滚自 r" + Convert.ToString(rev), editor);
+        int n = await this.CommitDocRevisionAsync(tid, id, next, r.title, r.body, "", 0, false, editor,
+            "回滚自 r" + Convert.ToString(rev));
         await this.Note("回滚知识库文档", g.title, n > 0,
-            "r" + Convert.ToString(next) + " <- r"
-            + Convert.ToString(rev));
-        this.Saved("已回滚到 r" + Convert.ToString(rev)
-            + "，当前为 r" + Convert.ToString(next));
+            "r" + Convert.ToString(next) + " <- r" + Convert.ToString(rev));
+        this.Saved("已回滚到 r" + Convert.ToString(rev) + "，当前为 r" + Convert.ToString(next));
     }
 
     [HttpPost]
@@ -516,17 +494,8 @@ public class WikiController : AdminController {
         if (body.Length > 200000) { body = body.Substring(0, 200000); }
         string editor = me != null ? me.username : "ai";
         int next = g.rev + 1;
-        int n = await new SysWikiDocDao(this.Held()).Update()
-            .Set(a => a.body, body)
-            .Set(a => a.summary, Prose.Excerpt(body, 120))
-            .Set(a => a.rev, next)
-            .Set(a => a.updatedBy, editor)
-            .Set(a => a.updatedAt, WebApp.NowSeconds())
-            .Where(a => a.id == id && a.tenantId == tid)
-            .ExecuteAffrowsAsync();
-        await this.Snapshot(tid, id, next, g.title, body, "AI 整理", editor);
-        await this.Note("AI 整理知识库文档", g.title, n > 0,
-            "r" + Convert.ToString(next));
+        int n = await this.CommitDocRevisionAsync(tid, id, next, g.title, body, "", 0, false, editor, "AI 整理");
+        await this.Note("AI 整理知识库文档", g.title, n > 0, "r" + Convert.ToString(next));
         this.Saved("AI 整理完成，已保存为 r" + Convert.ToString(next));
     }
 
@@ -550,6 +519,43 @@ public class WikiController : AdminController {
     }
 
     /* ---- 内部助手 ---- */
+
+    private async List<SysWikiSpace> LoadAccessibleSpacesAsync(int tid, SysUser me) {
+        List<SysWikiSpace> raw = await new SysWikiSpaceDao(this.Held())
+            .Where(a => a.tenantId == tid)
+            .OrderBy(a => a.sortOrder).ToListAsync();
+        List<SysWikiSpace> outp = new List<SysWikiSpace>();
+        for (int i = 0; i < raw.Count; i = i + 1) {
+            if (WikiController.CanAccessSpace(me, raw[i])) { outp.Add(raw[i]); }
+        }
+        return outp;
+    }
+
+    private async SysWikiRevision LoadRevisionAsync(int tid, int docId, int rev) {
+        SysWikiRevision r = await new SysWikiRevisionDao(this.Held())
+            .Where(a => a.tenantId == tid && a.docId == docId)
+            .Where(a => a.rev == rev).FirstAsync();
+        if (r == null) { this.Fail(404, "0404", "版本不存在"); }
+        return r;
+    }
+
+    private async int CommitDocRevisionAsync(int tid, int id, int nextRev, string title, string body,
+                                             string tags, int status, bool updateTagsStatus,
+                                             string editor, string snapNote) {
+        UpdateQuery<SysWikiDoc> u = new SysWikiDocDao(this.Held()).Update()
+            .Set(a => a.title, title)
+            .Set(a => a.body, body)
+            .Set(a => a.summary, Prose.Excerpt(body, 120))
+            .Set(a => a.rev, nextRev)
+            .Set(a => a.updatedBy, editor)
+            .Set(a => a.updatedAt, WebApp.NowSeconds());
+        if (updateTagsStatus) {
+            u = u.Set(a => a.tags, tags).Set(a => a.status, status);
+        }
+        int n = await u.Where(a => a.id == id && a.tenantId == tid).ExecuteAffrowsAsync();
+        await this.Snapshot(tid, id, nextRev, title, body, snapNote, editor);
+        return n;
+    }
 
     private async SysWikiDoc LoadAccessibleDocAsync(int id, int tid, SysUser me, string denyMsg, out SysWikiSpace space) {
         space = null;

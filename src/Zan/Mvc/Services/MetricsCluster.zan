@@ -325,25 +325,17 @@ public class MetricsCluster {
             long tot = doc.LongAt(doc.Get(p, "total_us"), 0);
             long mx = doc.LongAt(doc.Get(p, "max_us"), 0);
             if (hit == null) {
-                ClusterTopEntry row = new ClusterTopEntry();
-                row.key = k;
-                row.count = c;
-                row.errors = errs;
-                row.failed = fld;
-                row.rejected = rej;
-                row.totalUs = tot;
-                row.maxUs = mx;
-                Reavg(row);
-                merged.Add(row);
-            } else {
-                hit.count = hit.count + c;
-                hit.errors = hit.errors + errs;
-                hit.failed = hit.failed + fld;
-                hit.rejected = hit.rejected + rej;
-                hit.totalUs = hit.totalUs + tot;
-                if (mx > hit.maxUs) { hit.maxUs = mx; }
-                Reavg(hit);
+                hit = new ClusterTopEntry();
+                hit.key = k;
+                merged.Add(hit);
             }
+            hit.count = hit.count + c;
+            hit.errors = hit.errors + errs;
+            hit.failed = hit.failed + fld;
+            hit.rejected = hit.rejected + rej;
+            hit.totalUs = hit.totalUs + tot;
+            if (mx > hit.maxUs) { hit.maxUs = mx; }
+            Reavg(hit);
             p = doc.NextSibling(p);
         }
     }

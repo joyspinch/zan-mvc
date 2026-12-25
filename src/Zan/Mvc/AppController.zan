@@ -125,6 +125,12 @@ public abstract class AppController : Controller {
         ctx.Binary("text/csv; charset=utf-8", body, body.Length);
     }
 
+    private static string[] ActionSuffixes = new string[] {
+        "/conf", "/formconf", "/list", "/edit", "/form", "/save",
+        "/delete", "/batch", "/field", "/export", "/template", "/import",
+        "/options", "/index"
+    };
+
     /* 当前控制器的约定基路径（自动剥离尾部动作段），避免业务代码硬编码 /admin/xxx/yyy 路径前缀。 */
     public string BasePath() {
         HttpContext c = this.Ctx();
@@ -135,14 +141,9 @@ public abstract class AppController : Controller {
         if (q >= 0) { p = p.Substring(0, q); }
         while (p.Length > 1 && p.EndsWith("/")) { p = p.Substring(0, p.Length - 1); }
         string lower = p.ToLower();
-        string[] suffixes = new string[] {
-            "/conf", "/formconf", "/list", "/edit", "/form", "/save",
-            "/delete", "/batch", "/field", "/export", "/template", "/import",
-            "/options", "/index"
-        };
-        for (int i = 0; i < suffixes.Length; i = i + 1) {
-            if (lower.EndsWith(suffixes[i]) && p.Length > suffixes[i].Length) {
-                return p.Substring(0, p.Length - suffixes[i].Length);
+        for (int i = 0; i < ActionSuffixes.Length; i = i + 1) {
+            if (lower.EndsWith(ActionSuffixes[i]) && p.Length > ActionSuffixes[i].Length) {
+                return p.Substring(0, p.Length - ActionSuffixes[i].Length);
             }
         }
         return p;
