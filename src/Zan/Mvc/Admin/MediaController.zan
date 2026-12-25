@@ -197,15 +197,13 @@ public class MediaController : AdminController {
                 Directory.CreateDirectoryRecursive(MediaDir);
                 dest = Path.Combine(MediaDir, storedPath);
                 if (size > StaticFiles.MaxFileBytes && this.UsesBuiltInMediaMount(storedPath, dest)) {
+                    if (quotaReserved) { await this.UnreserveMediaQuotaAsync(tid, size); quotaReserved = false; }
                     this.Fail(413, "0004", "媒体文件超过静态资源服务的 4 MiB 上限");
                     return;
                 }
             }
             if (!await this.Begin()) {
-                if (quotaReserved) {
-                    string _rel = await MvcHooks.RunTenantQuotaHooks(this.Held(), tid, "media_unreserve:" + Convert.ToString(size));
-                    quotaReserved = false;
-                }
+                if (quotaReserved) { await this.UnreserveMediaQuotaAsync(tid, size); quotaReserved = false; }
                 this.Fail(503, "2001", "数据库不可用");
                 return;
             }
@@ -223,16 +221,10 @@ public class MediaController : AdminController {
             if (inserted != 1) { throw new Exception("媒体记录未写入"); }
             committing = true;
             await this.Commit();
-            if (quotaReserved) {
-                string _relOk = await MvcHooks.RunTenantQuotaHooks(this.Held(), tid, "media_unreserve:" + Convert.ToString(size));
-                quotaReserved = false;
-            }
+            if (quotaReserved) { await this.UnreserveMediaQuotaAsync(tid, size); quotaReserved = false; }
         } catch (Exception ex) {
             await this.RollbackMedia();
-            if (quotaReserved) {
-                string _relErr = await MvcHooks.RunTenantQuotaHooks(this.Held(), tid, "media_unreserve:" + Convert.ToString(size));
-                quotaReserved = false;
-            }
+            if (quotaReserved) { await this.UnreserveMediaQuotaAsync(tid, size); quotaReserved = false; }
             if (published) {
                 if (committing) { ReportMediaIssue("upload commit unconfirmed, retained " + dest); }
                 else { RemoveFile(dest); }
@@ -417,25 +409,25 @@ public class MediaController : AdminController {
             if (ws == 32 || ws == 9 || ws == 13 || ws == 10 || ws == 0) { p = p + 1; }
             else { break; }
         }
-        if (HasAsciiAtIgnoreCase(h, n, p, "<!doctype html")
-            || HasAsciiAtIgnoreCase(h, n, p, "<!doctype svg")
-            || HasAsciiAtIgnoreCase(h, n, p, "<html")
-            || HasAsciiAtIgnoreCase(h, n, p, "<script")
-            || HasAsciiAtIgnoreCase(h, n, p, "<svg")
-            || HasAsciiAtIgnoreCase(h, n, p, "<?php")) {
+        if (HasActiveMarkup(h, n, p, false)) { return false; }
+        if ((HasAsciiAtIgnoreCase(h, n, p, "<?xml") || HasAsciiAtIgnoreCase(h, n, p, "<!--"))
+            && HasActiveMarkup(h, n, p, true)) {
             return false;
         }
-        if (HasAsciiAtIgnoreCase(h, n, p, "<?xml") || HasAsciiAtIgnoreCase(h, n, p, "<!--")) {
-            if (ContainsAsciiIgnoreCase(h, n, p, "<svg")
-                || ContainsAsciiIgnoreCase(h, n, p, "<!doctype svg")
-                || ContainsAsciiIgnoreCase(h, n, p, "<html")
-                || ContainsAsciiIgnoreCase(h, n, p, "<!doctype html")
-                || ContainsAsciiIgnoreCase(h, n, p, "<script")
-                || ContainsAsciiIgnoreCase(h, n, p, "<?php")) {
-                return false;
-            }
-        }
         return true;
+    }
+
+    private static bool MatchAscii(byte[] h, int n, int p, string lowerAscii, bool scanAnywhere) {
+        return scanAnywhere ? ContainsAsciiIgnoreCase(h, n, p, lowerAscii) : HasAsciiAtIgnoreCase(h, n, p, lowerAscii);
+    }
+
+    private static bool HasActiveMarkup(byte[] h, int n, int p, bool scanAnywhere) {
+        return MatchAscii(h, n, p, "<!doctype html", scanAnywhere)
+            || MatchAscii(h, n, p, "<!doctype svg", scanAnywhere)
+            || MatchAscii(h, n, p, "<html", scanAnywhere)
+            || MatchAscii(h, n, p, "<script", scanAnywhere)
+            || MatchAscii(h, n, p, "<svg", scanAnywhere)
+            || MatchAscii(h, n, p, "<?php", scanAnywhere);
     }
 
     private static string MimeOf(string ext) {
@@ -558,6 +550,10 @@ public class MediaController : AdminController {
             ReportMediaIssue("rollback failed: " + ex.Message);
             return false;
         }
+    }
+
+    private async void UnreserveMediaQuotaAsync(int tid, long size) {
+        string _rel = await MvcHooks.RunTenantQuotaHooks(this.Held(), tid, "media_unreserve:" + Convert.ToString(size));
     }
 
     private async void AuditMedia(string title, string name) {

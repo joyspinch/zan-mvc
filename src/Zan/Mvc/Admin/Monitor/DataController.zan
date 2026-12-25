@@ -174,9 +174,7 @@ public class DataController : AdminController {
         AdminUiProtocol.StartFormConf(w, (id > 0 ? "编辑" : "新增") + t.title, "560px", 110);
         for (int i = 0; i < cols.Count; i = i + 1) {
             SysGenColumn c = cols[i];
-            if (c.name == "id") { continue; }
-            if (id > 0 && c.inEdit != 1) { continue; }
-            if (id == 0 && c.inCreate != 1) { continue; }
+            if (!IsWritableCol(c, id)) { continue; }
             w.WriteStartObject();
             w.WriteProperty("field", c.name);
             w.WriteProperty("label", LabelOf(c));
@@ -251,9 +249,7 @@ public class DataController : AdminController {
         DbValues row = new DbValues();
         for (int i = 0; i < cols.Count; i = i + 1) {
             SysGenColumn c = cols[i];
-            if (c.name == "id") { continue; }
-            if (id > 0 && c.inEdit != 1) { continue; }
-            if (id == 0 && c.inCreate != 1) { continue; }
+            if (!IsWritableCol(c, id)) { continue; }
             string v = this.In(c.name);
             if (c.widget == "switch" || c.kind == "bool") {
                 string bv = v.Trim();
@@ -410,15 +406,9 @@ public class DataController : AdminController {
             }
             return outRows;
         }
-        if (c.relTable.Length == 0) { return outRows; }
-        if (!Gen.Safe(c.relTable) || !Gen.Safe(c.relValue) || !Gen.Safe(c.relLabel)) {
-            return outRows;
-        }
-        List<string> pick = new List<string>();
-        pick.Add(c.relValue);
-        if (c.relLabel != c.relValue) { pick.Add(c.relLabel); }
+        if (!IsSafeRel(c)) { return outRows; }
         DbResult r = await DbTable.Of(db, c.relTable).Query().Limit(500)
-            .ToResultAsync(pick);
+            .ToResultAsync(PickRelCols(c));
         if (r == null) { return outRows; }
         for (int i = 0; i < r.RowCount(); i = i + 1) {
             StrMap row = new StrMap();
@@ -440,9 +430,7 @@ public class DataController : AdminController {
             }
             return map;
         }
-        if (c.relTable.Length == 0 || !Gen.Safe(c.relTable) || !Gen.Safe(c.relValue) || !Gen.Safe(c.relLabel)) {
-            return map;
-        }
+        if (!IsSafeRel(c)) { return map; }
         List<string> keys = new List<string>();
         for (int i = 0; i < rowCount; i = i + 1) {
             string raw = res.GetByName(i, c.name);
@@ -453,18 +441,31 @@ public class DataController : AdminController {
             }
         }
         if (keys.Count == 0) { return map; }
-        List<string> pick = new List<string>();
-        pick.Add(c.relValue);
-        if (c.relLabel != c.relValue) { pick.Add(c.relLabel); }
         DbTableQuery q = DbTable.Of(db, c.relTable).Query();
         q.qb.WhereIn(c.relValue, keys);
-        DbResult r = await q.ToResultAsync(pick);
+        DbResult r = await q.ToResultAsync(PickRelCols(c));
         if (r != null) {
             for (int i = 0; i < r.RowCount(); i = i + 1) {
                 map.Set(r.GetByName(i, c.relValue), r.GetByName(i, c.relLabel));
             }
         }
         return map;
+    }
+
+    private static bool IsWritableCol(SysGenColumn c, int id) {
+        if (c.name == "id") { return false; }
+        return id > 0 ? c.inEdit == 1 : c.inCreate == 1;
+    }
+
+    private static bool IsSafeRel(SysGenColumn c) {
+        return c.relTable.Length > 0 && Gen.Safe(c.relTable) && Gen.Safe(c.relValue) && Gen.Safe(c.relLabel);
+    }
+
+    private static List<string> PickRelCols(SysGenColumn c) {
+        List<string> pick = new List<string>();
+        pick.Add(c.relValue);
+        if (c.relLabel != c.relValue) { pick.Add(c.relLabel); }
+        return pick;
     }
 
     private static string FormatMappedCell(SysGenColumn c, StrMap map, string raw) {
@@ -479,10 +480,8 @@ public class DataController : AdminController {
         return raw;
     }
 
-
     private static string LabelOf(SysGenColumn c) {
         if (c.label.Length > 0) { return c.label; }
         return c.name;
     }
-
-    /* 此处构造的标记原样插入，故设计表返回的每个值入时都转义。 */}
+}

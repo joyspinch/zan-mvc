@@ -64,25 +64,27 @@ public class SettingsController : AdminController {
             || s.name == SettingKeys.SiteAnalytics || Boot.ShouldHideTenantSetting(s.name);
     }
 
+    private static string GroupOf(SysSiteSetting s) {
+        return s.groupName != null && s.groupName.Length > 0 ? s.groupName : "基本设置";
+    }
+
     private static void WriteStoragePreset(JsonWriter w, string label, string driver,
                                            string endpoint, string region, bool pathStyle) {
         w.WriteStartObject();
         w.WriteProperty("label", label);
-        w.WritePropertyName("values");
-        w.WriteStartObject();
+        w.Obj("values");
         w.WriteProperty(SettingKeys.StorageDriver, driver);
         w.WriteProperty(SettingKeys.StorageEndpoint, endpoint);
         w.WriteProperty(SettingKeys.StorageRegion, region);
         w.WriteProperty(SettingKeys.StoragePathStyle, pathStyle);
-        w.WriteEndObject();
+        w.EndObj();
         w.WriteEndObject();
     }
 
     private static void WriteStorageResetPreset(JsonWriter w, string label, string driver) {
         w.WriteStartObject();
         w.WriteProperty("label", label);
-        w.WritePropertyName("values");
-        w.WriteStartObject();
+        w.Obj("values");
         w.WriteProperty(SettingKeys.StorageDriver, driver);
         w.WriteProperty(SettingKeys.StorageEndpoint, "");
         w.WriteProperty(SettingKeys.StorageBucket, "");
@@ -91,7 +93,7 @@ public class SettingsController : AdminController {
         w.WriteProperty(SettingKeys.StorageSecretKey, "-");
         w.WriteProperty(SettingKeys.StoragePrefix, "");
         w.WriteProperty(SettingKeys.StoragePathStyle, true);
-        w.WriteEndObject();
+        w.EndObj();
         w.WriteEndObject();
     }
 
@@ -176,14 +178,10 @@ public class SettingsController : AdminController {
         List<AiVendor> vendors = Ai.Vendors();
 
         List<string> groups = new List<string>();
+        HashSet<string> seenGroups = new HashSet<string>();
         for (int i = 0; i < rows.Count; i = i + 1) {
-            string g = rows[i].groupName;
-            if (g == null || g.Length == 0) { g = "基本设置"; }
-            bool seen = false;
-            for (int j = 0; j < groups.Count; j = j + 1) {
-                if (groups[j] == g) { seen = true; break; }
-            }
-            if (!seen) { groups.Add(g); }
+            string g = GroupOf(rows[i]);
+            if (seenGroups.Add(g)) { groups.Add(g); }
         }
 
         JsonWriter w = new JsonWriter();
@@ -204,16 +202,14 @@ public class SettingsController : AdminController {
         }
         w.EndArr();
 
-        w.WritePropertyName("tabs");
-        w.WriteStartArray();
+        w.Arr("tabs");
         for (int gi = 0; gi < groups.Count; gi = gi + 1) {
             string g = groups[gi];
             bool hasAi = false;
             bool hasMail = false;
             bool hasStorage = false;
             for (int i = 0; i < rows.Count; i = i + 1) {
-                string rg = rows[i].groupName != null && rows[i].groupName.Length > 0 ? rows[i].groupName : "基本设置";
-                if (rg != g) { continue; }
+                if (GroupOf(rows[i]) != g) { continue; }
                 if (rows[i].name == SettingKeys.AiBaseUrl || rows[i].name.StartsWith("ai.")) { hasAi = true; }
                 if (rows[i].name == SettingKeys.MailHost || rows[i].name.StartsWith("mail.")) { hasMail = true; }
                 if (rows[i].name == SettingKeys.StorageDriver || rows[i].name.StartsWith("storage.")) { hasStorage = true; }
@@ -281,12 +277,10 @@ public class SettingsController : AdminController {
                 w.WriteEndArray();
             }
 
-            w.WritePropertyName("formItems");
-            w.WriteStartArray();
+            w.Arr("formItems");
             for (int i = 0; i < rows.Count; i = i + 1) {
                 SysSiteSetting s = rows[i];
-                string rg = s.groupName != null && s.groupName.Length > 0 ? s.groupName : "基本设置";
-                if (rg != g) { continue; }
+                if (GroupOf(s) != g) { continue; }
                 string comp = "input";
                 if (s.kind == "textarea") { comp = "textarea"; }
                 else if (s.kind == "switch") { comp = "switch"; }
@@ -299,10 +293,10 @@ public class SettingsController : AdminController {
                 AdminUiProtocol.WriteFormField(w, s.name, s.label.Length > 0 ? s.label : s.name,
                     comp, comp == "textarea" ? 24 : 12, false, ph, "");
             }
-            w.WriteEndArray();
+            w.EndArr();
             w.WriteEndObject();
         }
-        w.WriteEndArray();
+        w.EndArr();
 
         w.WritePropertyName("values");
         w.WriteStartObject();

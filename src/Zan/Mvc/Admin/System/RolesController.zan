@@ -20,6 +20,8 @@ namespace Zan.Mvc.Admin.System;
 [Custom(Authorization = CustomAuthorization.Grant, Group = "系统管理", GroupOrder = 90)]
 [Description("角色管理")]
 public class RolesController : AdminController {
+    private static const string DataScopeOptions = "0=全部数据,1=本部门及以下,2=仅本部门,3=仅本人,4=自定义部门";
+
     [HttpGet]
     [Custom(IsMenu = true, Icon = "mdi:shield-account", Perm = PermBit.View)]
     [Description("角色管理")]
@@ -38,7 +40,7 @@ public class RolesController : AdminController {
         AdminUiProtocol.WriteTableCol(w, "角色名称", "name", "text", 140, "");
         AdminUiProtocol.WriteTableCol(w, "角色标识", "code", "text", 130, "");
         AdminUiProtocol.WriteTableCol(w, "排序", "rank", "number", 80, "");
-        AdminUiProtocol.WriteTableCol(w, "数据范围", "dataScope", "dict", 130, "0=全部数据,1=本部门及以下,2=仅本部门,3=仅本人,4=自定义部门");
+        AdminUiProtocol.WriteTableCol(w, "数据范围", "dataScope", "dict", 130, DataScopeOptions);
         AdminUiProtocol.WriteTableCol(w, "权限数", "perms", "number", 85, "");
         AdminUiProtocol.WriteTableCol(w, "账号数", "users", "number", 85, "");
         AdminUiProtocol.WriteTableCol(w, "状态", "status", "dict", 90, "1=启用,0=禁用");
@@ -50,19 +52,22 @@ public class RolesController : AdminController {
         AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
         w.Arr("Tools");
         AdminUiProtocol.WriteFormAction(w, "新增角色", "Add", "primary", "formconf", "save", false);
-        AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "info", "formconf", "edit", "save", true);
-        AdminUiProtocol.WriteFormActionEx(w, "权限配置", "Grant", "warning", "grantconf", "grantedit", "grantsave", true);
+        WriteRowActions(w);
         AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "delete", "删除后不可恢复，确认删除所选角色吗？", true, false, "", "id={id}");
         w.EndArr();
         w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
-        AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "info", "formconf", "edit", "save", true);
-        AdminUiProtocol.WriteFormActionEx(w, "权限配置", "Grant", "warning", "grantconf", "grantedit", "grantsave", true);
+        WriteRowActions(w);
         AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "delete", "删除后不可恢复，确认删除该角色吗？", true, false, "", "id={id}");
         w.EndArr();
         AdminUiProtocol.WriteEmptyArray(w, "Tabs");
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
+    }
+
+    private static void WriteRowActions(JsonWriter w) {
+        AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "info", "formconf", "edit", "save", true);
+        AdminUiProtocol.WriteFormActionEx(w, "权限配置", "Grant", "warning", "grantconf", "grantedit", "grantsave", true);
     }
 
     [HttpPost]
@@ -158,7 +163,7 @@ public class RolesController : AdminController {
         AdminUiProtocol.WriteFormField(w, "code", "角色标识", "input", 12, true, "", "");
         AdminUiProtocol.WriteFormFieldInt(w, "rank", "排序", 12, false, "", 10);
         AdminUiProtocol.WriteFormField(w, "status", "状态", "select", 12, false, "", "1", "1=启用,0=禁用");
-        AdminUiProtocol.WriteFormField(w, "dataScope", "数据权限", "select", 24, false, "", "0", "0=全部数据,1=本部门及以下,2=仅本部门,3=仅本人,4=自定义部门");
+        AdminUiProtocol.WriteFormField(w, "dataScope", "数据权限", "select", 24, false, "", "0", DataScopeOptions);
         AdminUiProtocol.StartOptionsField(w, "scopeDepts", "自定义部门", "checkbox-group", 24, "", "dataScope", "4");
         for (int i = 0; i < depts.Count; i = i + 1) {
             AdminUiProtocol.WriteOption(w, Convert.ToString(depts[i].id), depts[i].name);
@@ -222,6 +227,12 @@ public class RolesController : AdminController {
         SysRole r = await this.Find(id);
         List<SysRoleGrant> held = await new SysRoleGrantDao(this.Held())
             .Where(a => a.roleId == r.id).ToListAsync();
+        Dictionary<string, int> heldMasks = new Dictionary<string, int>();
+        for (int j = 0; j < held.Count; j = j + 1) {
+            int prev = 0;
+            heldMasks.TryGetValue(held[j].action, out prev);
+            heldMasks[held[j].action] = prev | held[j].mask;
+        }
         List<string> screens = Perm.Screens();
         List<int> order = Perm.Order();
         StringBuilder picked = new StringBuilder();
@@ -230,9 +241,7 @@ public class RolesController : AdminController {
             if (tenantId > 0 && IsPlatformOnlyScreen(screen)) { continue; }
             int exists = Perm.MaskOf(screen);
             int mine = 0;
-            for (int j = 0; j < held.Count; j = j + 1) {
-                if (held[j].action == screen) { mine = mine | held[j].mask; }
-            }
+            heldMasks.TryGetValue(screen, out mine);
             for (int b = 0; b < order.Count; b = b + 1) {
                 int bit = order[b];
                 if ((exists & bit) == 0 || (mine & bit) == 0) { continue; }

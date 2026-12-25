@@ -136,39 +136,36 @@ public class CrudOps {
         }
         w.WriteEndArray();
 
-        w.WritePropertyName("Filters");
-        w.WriteStartArray();
+        w.Arr("Filters");
         for (int i = 0; i < lp.Filters().Count; i = i + 1) {
             ListFilter f = lp.Filters()[i];
-            w.WriteStartObject();
-            w.WriteProperty("Name", f.title);
-            w.WriteProperty("Field", f.name);
             if (f.type == "text") {
-                w.WriteProperty("Type", "Input");
-                w.WriteProperty("placeholder", f.ph);
-            } else if (f.type == "select") {
-                w.WriteProperty("Type", "Select");
-                if (f.dictCode != null && f.dictCode.Length > 0) {
-                    w.WriteProperty("DictKey", f.dictCode);
-                }
-                if (f.options != null && f.options.Length > 0) {
-                    w.WritePropertyName("Options");
-                    AdminUiProtocol.WriteOptArray(w, f.options);
-                }
+                AdminUiProtocol.WriteFilterInput(w, f.title, f.name, f.ph);
             } else if (f.type == "time") {
-                w.WriteProperty("Type", "DateRange");
-            } else if (f.type == "pick") {
-                w.WriteProperty("Type", "Select");
-                w.WriteProperty("OptionsUrl", f.url);
+                AdminUiProtocol.WriteFilterDateRange(w, f.title, f.name);
+            } else {
+                w.WriteStartObject();
+                w.WriteProperty("Name", f.title);
+                w.WriteProperty("Field", f.name);
+                if (f.type == "select") {
+                    w.WriteProperty("Type", "Select");
+                    if (f.dictCode != null && f.dictCode.Length > 0) { w.WriteProperty("DictKey", f.dictCode); }
+                    if (f.options != null && f.options.Length > 0) {
+                        w.WritePropertyName("Options");
+                        AdminUiProtocol.WriteOptArray(w, f.options);
+                    }
+                } else if (f.type == "pick") {
+                    w.WriteProperty("Type", "Select");
+                    w.WriteProperty("OptionsUrl", f.url);
+                }
+                w.WriteEndObject();
             }
-            w.WriteEndObject();
         }
-        w.WriteEndArray();
+        w.EndArr();
 
         AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
 
-        w.WritePropertyName("Tools");
-        w.WriteStartArray();
+        w.Arr("Tools");
         string pageBase = c != null ? c.BasePath() : "";
         string defaultSaveUrl = HasRoute("POST", pageBase + "/save") ? "save" : "";
         string defaultEditLoadUrl = HasRoute("POST", pageBase + "/edit") ? "edit" : "";
@@ -263,29 +260,27 @@ public class CrudOps {
         if (hasEdit) {
             AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "info", editConfUrl, editLoadUrl, editSaveUrl, true);
         }
+        bool useDefaultCrud = !hasAdd && !hasEdit && !hasDelete && lp.Edits().Count > 0;
         for (int i = 0; i < lp.Operations().Count; i = i + 1) {
             WriteOperationAction(w, lp.Operations()[i], pageBase);
         }
         if (hasDelete && !HasDeleteButton(lp)) {
             string delUrl = opsDelUrl.Length > 0 ? opsDelUrl : "batch";
-            string delPayload = opsDelUrl.Length > 0 ? "" : Json.Obj("op", "delete");
-            string delArgs = opsDelUrl.Length > 0 ? "id={id}" : "";
             AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", delUrl,
-                opsDelConfirm, true, true, delPayload, delArgs);
+                opsDelConfirm, true, true, opsDelUrl.Length > 0 ? "" : Json.Obj("op", "delete"), opsDelUrl.Length > 0 ? "id={id}" : "");
         }
-        if (!hasAdd && !hasEdit && !hasDelete && lp.Edits().Count > 0) {
+        if (useDefaultCrud) {
             AdminUiProtocol.WriteFormAction(w, "新增", "Add", "primary", "formconf", "save", false);
             AdminUiProtocol.WriteFormAction(w, "编辑", "Edit", "info", "formconf", "save", true);
             AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "batch",
                 "删除后不可恢复，确认删除所选记录吗？", true, true, Json.Obj("op", "delete"), "");
         }
-        w.WriteEndArray();
+        w.EndArr();
 
         /* 服务端右键菜单（MenuItems）：自动提供详情查看 + 行内编辑/自定义操作/批量启停/删除，零重复配置。 */
-        w.WritePropertyName("MenuItems");
-        w.WriteStartArray();
+        w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
-        if (hasEdit || (!hasAdd && !hasEdit && !hasDelete && lp.Edits().Count > 0)) {
+        if (hasEdit || useDefaultCrud) {
             AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "info", editConfUrl, editLoadUrl, editSaveUrl, true);
         }
         for (int i = 0; i < lp.Operations().Count; i = i + 1) {
@@ -297,18 +292,15 @@ public class CrudOps {
                 WriteBatchButton(w, b, ResolvePageUrl(pageBase, b.url));
             }
         }
-        if (hasDelete || (!hasAdd && !hasEdit && !hasDelete && lp.Edits().Count > 0)) {
+        if (hasDelete || useDefaultCrud) {
             string delUrl = opsDelUrl.Length > 0 ? opsDelUrl : (tbarDelUrl.Length > 0 ? tbarDelUrl : "batch");
             bool isBatchDel = delUrl == "batch" || delUrl.EndsWith("/batch");
-            string delPayload = isBatchDel ? Json.Obj("op", "delete") : "";
-            string delArgs = isBatchDel ? "" : "id={id}";
             AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", delUrl,
-                opsDelConfirm, true, true, delPayload, delArgs);
+                opsDelConfirm, true, true, isBatchDel ? Json.Obj("op", "delete") : "", isBatchDel ? "" : "id={id}");
         }
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("Tabs");
-        w.WriteStartArray();
+        w.Arr("Tabs");
         for (int i = 0; i < lp.Tabs().Count; i = i + 1) {
             StrMap tab = lp.Tabs()[i];
             w.WriteStartObject();
@@ -317,7 +309,7 @@ public class CrudOps {
             w.WriteProperty("Value", tab.Get("value"));
             w.WriteEndObject();
         }
-        w.WriteEndArray();
+        w.EndArr();
 
         w.WriteEndObject();
         AdminUiProtocol.Ok(c, w.ToString());
@@ -406,19 +398,23 @@ public class CrudOps {
         AdminUiProtocol.Ok(c, w.ToString());
     }
 
+    private static void WriteValueConfirmAction(JsonWriter w, string name, string action, string url,
+                                                string field, string value, string confirm, string args) {
+        string btnType = value == "0" ? "warning" : (value == "~" ? "info" : "success");
+        string payload = (field != null && field.Length > 0)
+            ? Json.Obj("field", field, "value", value)
+            : Json.Obj("value", value);
+        AdminUiProtocol.WriteConfirmAction(w, name, action, btnType, url, confirm, true, false, payload, args);
+    }
+
     private static void WriteOperationAction(JsonWriter w, ListOps op, string pageBase) {
         if (op.url.Length == 0) { return; }
         string opUrl = ResolvePageUrl(pageBase, op.url);
         string opPath = SplitPath(opUrl);
         if (opPath.EndsWith("/delete")) { return; }
         if (op.value != null && op.value.Length > 0) {
-            string stType = op.value == "0" ? "warning" : (op.value == "~" ? "info" : "success");
-            string stPayload = (op.field != null && op.field.Length > 0)
-                ? Json.Obj("field", op.field, "value", op.value)
-                : Json.Obj("value", op.value);
             string stArgs = (op.args != null && op.args.Length > 0) ? op.args : "id={id}";
-            AdminUiProtocol.WriteConfirmAction(w, op.name, "StatusConfirm", stType,
-                opUrl, op.confirm, true, false, stPayload, stArgs);
+            WriteValueConfirmAction(w, op.name, "StatusConfirm", opUrl, op.field, op.value, op.confirm, stArgs);
             return;
         }
         if (opPath.EndsWith("/form")) {
@@ -438,13 +434,7 @@ public class CrudOps {
     }
 
     private static void WriteBatchButton(JsonWriter w, ListButton b, string btnUrl) {
-        string bUrl = btnUrl.Length > 0 ? btnUrl : "batch";
-        string bType = b.value == "0" ? "warning" : (b.value == "~" ? "info" : "success");
-        string bPayload = (b.field != null && b.field.Length > 0)
-            ? Json.Obj("field", b.field, "value", b.value)
-            : Json.Obj("value", b.value);
-        AdminUiProtocol.WriteConfirmAction(w, b.name, "BatchConfirm", bType,
-            bUrl, b.confirm, true, false, bPayload, "");
+        WriteValueConfirmAction(w, b.name, "BatchConfirm", btnUrl.Length > 0 ? btnUrl : "batch", b.field, b.value, b.confirm, "");
     }
 
     private static void WriteFormTargetAction(JsonWriter w, string name, string prefix, string query,

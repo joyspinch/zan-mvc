@@ -100,11 +100,7 @@ public class OidcService {
             long now = WebApp.NowSeconds();
             OidcDiscoveryDoc doc = null;
             lock (OidcService.discLock) { OidcService.discoveryCache.TryGetValue(discUrl, out doc); }
-            if (doc != null && now < doc.expiresAt) {
-                if (cfg.authorizeUrl.Length == 0) { cfg.authorizeUrl = doc.authorizeUrl; }
-                if (cfg.tokenUrl.Length == 0) { cfg.tokenUrl = doc.tokenUrl; }
-                if (cfg.userInfoUrl.Length == 0) { cfg.userInfoUrl = doc.userInfoUrl; }
-            } else {
+            if (doc == null || now >= doc.expiresAt) {
                 int statusCode = 0;
                 JsonValue meta = null;
                 string netErr = await OidcService.SendOidcJsonAsync(
@@ -113,25 +109,21 @@ public class OidcService {
                 if (statusCode < 200 || statusCode >= 300) {
                     return "OIDC Discovery HTTP " + Convert.ToString(statusCode);
                 }
-                if (meta == null) {
-                    return "OIDC Discovery 返回非有效 JSON";
-                }
-                if (!meta.IsObject()) {
-                    return "OIDC Discovery 响应必须是 JSON 对象";
-                }
-                OidcDiscoveryDoc fresh = new OidcDiscoveryDoc();
-                fresh.authorizeUrl = OidcService.ReadStr(meta, "authorization_endpoint");
-                fresh.tokenUrl = OidcService.ReadStr(meta, "token_endpoint");
-                fresh.userInfoUrl = OidcService.ReadStr(meta, "userinfo_endpoint");
-                fresh.expiresAt = now + (long)OidcService.DiscoveryCacheSeconds;
+                if (meta == null) { return "OIDC Discovery 返回非有效 JSON"; }
+                if (!meta.IsObject()) { return "OIDC Discovery 响应必须是 JSON 对象"; }
+                doc = new OidcDiscoveryDoc();
+                doc.authorizeUrl = OidcService.ReadStr(meta, "authorization_endpoint");
+                doc.tokenUrl = OidcService.ReadStr(meta, "token_endpoint");
+                doc.userInfoUrl = OidcService.ReadStr(meta, "userinfo_endpoint");
+                doc.expiresAt = now + (long)OidcService.DiscoveryCacheSeconds;
                 lock (OidcService.discLock) {
                     if (OidcService.discoveryCache.Count >= 256) { OidcService.discoveryCache.Clear(); }
-                    OidcService.discoveryCache[discUrl] = fresh;
+                    OidcService.discoveryCache[discUrl] = doc;
                 }
-                if (cfg.authorizeUrl.Length == 0) { cfg.authorizeUrl = fresh.authorizeUrl; }
-                if (cfg.tokenUrl.Length == 0) { cfg.tokenUrl = fresh.tokenUrl; }
-                if (cfg.userInfoUrl.Length == 0) { cfg.userInfoUrl = fresh.userInfoUrl; }
             }
+            if (cfg.authorizeUrl.Length == 0) { cfg.authorizeUrl = doc.authorizeUrl; }
+            if (cfg.tokenUrl.Length == 0) { cfg.tokenUrl = doc.tokenUrl; }
+            if (cfg.userInfoUrl.Length == 0) { cfg.userInfoUrl = doc.userInfoUrl; }
         }
         if (cfg.authorizeUrl.Length == 0 || cfg.tokenUrl.Length == 0 || cfg.userInfoUrl.Length == 0) {
             return "OIDC 授权、令牌或 UserInfo 端点不完整";
@@ -402,8 +394,7 @@ public class OidcService {
         }
 
         long now = WebApp.NowSeconds();
-        byte[]? randBytes = RandomNumberGenerator.GetBytes(16);
-        string randPass = randBytes != null ? Hex.Encode(randBytes, 16) : OidcService.NewNonce();
+        string randPass = OidcService.NewNonce();
         SysUser nu = new SysUser();
         nu.tenantId = tenantId;
         nu.username = finalName;
