@@ -17,7 +17,7 @@ using Zan.Mvc.Model;
 using Zan.Mvc.Security;
 using Zan.Mvc.Services;
 
-namespace Zan.Mvc.Admin.Dev;
+namespace Zan.Mvc.Admin;
 
 /* /admin/dev/coder 表设计器：纯 JSON 协议（设计表 → 字段行内编辑/AI 字段设计 → 同步数据库 → 预览/生成代码）。 */
 [Custom(Authorization = CustomAuthorization.Grant, Group = "开发工具", GroupOrder = 100)]

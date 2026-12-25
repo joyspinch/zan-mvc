@@ -11,7 +11,7 @@ using Zan.Mvc.Account;
 using Zan.Mvc.Admin;
 using Zan.Mvc.Admin.Monitor;
 using Zan.Mvc.Core;
-using Zan.Mvc.Health;
+using Zan.Mvc.Api;
 using Zan.Mvc.Model;
 using Zan.Mvc.Security;
 using Zan.Mvc.Services;

@@ -4,6 +4,7 @@ namespace Zan.Mvc.Core;
 
 /* [saas] 多租户与域名解析配置。 */
 public class SaasCfg {
+    public bool enabled;
     public string baseDomain;
     public string platformDomain;
     public string defaultCompanyCode;
@@ -11,6 +12,7 @@ public class SaasCfg {
 
     public static SaasCfg Defaults() {
         SaasCfg c = new SaasCfg();
+        c.enabled = false;
         c.baseDomain = "saas.local";
         c.platformDomain = "admin.saas.local";
         c.defaultCompanyCode = "default";

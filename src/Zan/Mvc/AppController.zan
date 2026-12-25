@@ -253,6 +253,57 @@ public abstract class AppController : Controller {
         return 0;
     }
 
+    /* 是否处于 SaaS 多租户隔离模式（配置开启或当前请求绑定了有效租户）。 */
+    public bool IsSaasEnabled() {
+        return Cfg.Saas.enabled || this.TenantId() > 0;
+    }
+
+    /* 数据层 SaaS 租户隔离查询：当前请求绑定了租户（tenantId > 0）时自动追加 tenantId 过滤，
+       将多租户隔离收口在数据处理层而非权限层。 */
+    protected SelectQuery<T> TenantSelect<T>(string tenantCol = "tenantId") {
+        SelectQuery<T> q = this.Held().Select<T>();
+        int tid = this.TenantId();
+        if (tid > 0 && tenantCol != null && tenantCol.Length > 0) {
+            q.WhereEq(tenantCol, tid);
+        }
+        return q;
+    }
+
+    /* 数据层 SaaS 租户隔离 + 业务资源范围隔离查询（例如多运营按负责店铺 shopId 隔离）：
+       - allowedIds == null：不施加资源维度限制（超管/全量视角）；
+       - allowedIds.Count == 0：fail-closed 过滤为 -1，绝不泄漏；
+       - allowedIds.Count > 0：自动追加 resourceCol IN (allowedIds)。 */
+    protected SelectQuery<T> ScopedSelect<T>(string resourceCol, List<int> allowedIds,
+                                             string tenantCol = "tenantId") {
+        SelectQuery<T> q = this.TenantSelect<T>(tenantCol);
+        if (allowedIds != null && resourceCol != null && resourceCol.Length > 0) {
+            if (allowedIds.Count == 0) {
+                q.WhereEq(resourceCol, -1);
+            } else {
+                q.WhereIn(resourceCol, allowedIds);
+            }
+        }
+        return q;
+    }
+
+    protected UpdateQuery<T> TenantUpdate<T>(string tenantCol = "tenantId") {
+        UpdateQuery<T> q = this.Held().Update<T>();
+        int tid = this.TenantId();
+        if (tid > 0 && tenantCol != null && tenantCol.Length > 0) {
+            q.WhereEq(tenantCol, tid);
+        }
+        return q;
+    }
+
+    protected DeleteQuery<T> TenantDelete<T>(string tenantCol = "tenantId") {
+        DeleteQuery<T> q = this.Held().Delete<T>();
+        int tid = this.TenantId();
+        if (tid > 0 && tenantCol != null && tenantCol.Length > 0) {
+            q.WhereEq(tenantCol, tid);
+        }
+        return q;
+    }
+
     /* 本次请求是否有可用数据库。已借出 → true；借用失败过 → false；
        否则不挂起地取一条空闲连接；池正忙（全部借出但连接存活）也算
        可用，随后的异步语句排队等池。需要确证可达（健康探针）用

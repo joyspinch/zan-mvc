@@ -17,7 +17,7 @@ using Zan.Mvc.Model;
 using Zan.Mvc.Security;
 using Zan.Mvc.View;
 
-namespace Zan.Mvc.Admin.Wiki;
+namespace Zan.Mvc.Admin;
 
 /* /admin/wiki/wiki 知识库：左侧空间 + 右侧文档、Markdown 阅读/编辑、修订历史与回滚、AI 整理（纯 JSON 协议）。 */
 [Custom(Authorization = CustomAuthorization.Grant, Group = "知识库", GroupOrder = 70)]

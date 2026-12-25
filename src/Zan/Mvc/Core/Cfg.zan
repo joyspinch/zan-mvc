@@ -178,6 +178,7 @@ public class Cfg {
         Storage.allowPrivateEndpoint = EnvBool("ZAN_STORAGE_ALLOW_PRIVATE", Storage.allowPrivateEndpoint);
         Job.enabled = EnvBool("ZAN_JOB_ENABLED", Job.enabled);
         Cluster.enabled = EnvBool("ZAN_CLUSTER_ENABLED", Cluster.enabled);
+        Saas.enabled = EnvBool("ZAN_SAAS_ENABLED", Saas.enabled);
         Saas.baseDomain = EnvStr("ZAN_SAAS_BASE_DOMAIN", Saas.baseDomain);
         Saas.platformDomain = EnvStr("ZAN_SAAS_PLATFORM_DOMAIN", Saas.platformDomain);
         Saas.defaultCompanyCode = EnvStr("ZAN_SAAS_DEFAULT_COMPANY", Saas.defaultCompanyCode);
@@ -327,6 +328,7 @@ public class Cfg {
         Security.csrfHeader = doc.PathStr("security.csrfHeader", Security.csrfHeader);
         Security.csrfForm = doc.PathStr("security.csrfForm", Security.csrfForm);
 
+        Saas.enabled = doc.PathBool("saas.enabled", Saas.enabled);
         Saas.baseDomain = doc.PathStr("saas.baseDomain", Saas.baseDomain);
         Saas.platformDomain = doc.PathStr("saas.platformDomain", Saas.platformDomain);
         Saas.defaultCompanyCode = doc.PathStr("saas.defaultCompanyCode", Saas.defaultCompanyCode);

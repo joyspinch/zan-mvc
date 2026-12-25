@@ -1,4 +1,4 @@
-namespace Zan.Mvc.Model.Dev;
+namespace Zan.Mvc.Model;
 
 public class AiStateDoc { public bool ready; public List<AiAgentDoc> agents; }
 

@@ -3,11 +3,10 @@ using Zan.Data;
 using Zan.Json;
 using Zan.Web;
 using Zan.Mvc.Core;
-using Zan.Mvc.Health;
+using Zan.Mvc.Api;
 using Zan.Mvc;
 using Zan.Mvc.Admin;
 using Zan.Mvc.Admin.Monitor;
-using Zan.Mvc.Admin.Dev;
 
 class ApiProbe : ApiController {
     void Success() { this.Ok("{\"answer\":42}"); }
@@ -309,7 +308,7 @@ class Program {
             if (r.Action() == dataAction) { hasDataAction = true; }
             if (r.Pattern() == "/admin/dev/txprobe/sum") { hasSum = true; }
             if (r.Pattern() == "/admin/dev/txprobe/disable"
-                || r.Action() == typeof(Zan.Mvc.Admin.Dev.TxProbeController).FullName + ".Disable") { hasDisable = true; }
+                || r.Action() == typeof(Zan.Mvc.Admin.TxProbeController).FullName + ".Disable") { hasDisable = true; }
             if (r.Pattern() == "/admin/monitor/data" && r.InMenu()) { bareDataMenu = true; }
             if (r.Pattern() == "/admin/monitor/sql/detail") {
                 hasSqlDetail = true;

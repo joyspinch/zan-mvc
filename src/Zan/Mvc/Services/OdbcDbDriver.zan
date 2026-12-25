@@ -6,7 +6,7 @@ using Zan.Data.Odbc;
 
 using Zan.Mvc.Core;
 
-namespace Zan.Mvc.Odbc;
+namespace Zan.Mvc.Services;
 
 /* 按需注册平台 ODBC 驱动（odbc / oracle / dm）到 Zan.Mvc.Core.Db。
    独立命名空间确保不使用 ODBC 的应用（SQLite / MySQL / PostgreSQL / SQL Server）

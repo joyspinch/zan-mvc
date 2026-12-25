@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using Zan.Mvc.Core;
 using Zan.Mvc.Security;
+using Zan.Mvc.Services;
 
 class Program {
     static int failures = 0;
@@ -42,6 +43,29 @@ class Program {
         Program.Check(!await LoginThrottle.AllowedInTenantAsync(1, "alice"), "throttle blocks after MaxFails");
         await LoginThrottle.ClearInTenantAsync(1, "alice");
         Program.Check(await LoginThrottle.AllowedInTenantAsync(1, "alice"), "throttle resets after Clear");
+
+        /* DistributedStateStore via SharedTable (db=null, zero DB writes) */
+        Program.Check(DistributedStateStore.CanUseDb(), "DistributedStateStore ready via MvcTables");
+        Program.Check(await DistributedStateStore.TryAcquireWindowOnDbAsync(null, "wh:test", 1L, 2L, 60)
+            && await DistributedStateStore.TryAcquireWindowOnDbAsync(null, "wh:test", 1L, 2L, 60)
+            && !await DistributedStateStore.TryAcquireWindowOnDbAsync(null, "wh:test", 1L, 2L, 60),
+            "DistributedStateStore shm rate window");
+        Program.Check(await DistributedStateStore.TryAcquireWindowOnDbAsync(null, "quota:media:1", 500L, 1000L, 60)
+            && await DistributedStateStore.GetWindowCountOnDbAsync(null, "quota:media:1") == 500L
+            && !await DistributedStateStore.TryAcquireWindowOnDbAsync(null, "quota:media:1", 600L, 1000L, 60),
+            "DistributedStateStore shm delta quota");
+        await DistributedStateStore.ReleaseDeltaOnDbAsync(null, "quota:media:1", 500L);
+        Program.Check(await DistributedStateStore.GetWindowCountOnDbAsync(null, "quota:media:1") == 0L,
+            "DistributedStateStore shm delta release");
+        Program.Check(await DistributedStateStore.UpsertCodeOnDbAsync(null, "vc:user1", "884422", 60)
+            && !await DistributedStateStore.ConsumeCodeAsync("vc:user1", "000000", 3)
+            && await DistributedStateStore.ConsumeCodeAsync("vc:user1", "884422", 3)
+            && !await DistributedStateStore.ConsumeCodeAsync("vc:user1", "884422", 3),
+            "DistributedStateStore shm verify code single-use consume");
+
+        /* SaasCfg.enabled default */
+        SaasCfg sc = SaasCfg.Defaults();
+        Program.Check(!sc.enabled, "SaasCfg.enabled defaults to false");
 
         Console.WriteLine("failures=" + Convert.ToString(Program.failures));
         if (Program.failures != 0) { throw new Exception("mvc_shared_tables regression"); }

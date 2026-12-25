@@ -7,7 +7,7 @@ using Zan.Json;
 using Zan.Mvc;
 using Zan.Mvc.Model;
 
-namespace Zan.Mvc.Admin.Dev;
+namespace Zan.Mvc.Admin;
 
 /* 清洗结果：有效列 + 被丢弃数。 */
 public class ColumnDraft {

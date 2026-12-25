@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using Zan.Mvc.Core;
-using Zan.Mvc.Admin.Dev;
+using Zan.Mvc.Admin;
 using Zan.Mvc.Model;
 
 class Program {

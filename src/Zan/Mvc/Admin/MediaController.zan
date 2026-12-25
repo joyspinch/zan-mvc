@@ -15,7 +15,7 @@ using Zan.Mvc.Model;
 using Zan.Mvc.Security;
 using Zan.Mvc.View;
 
-namespace Zan.Mvc.Admin.Media;
+namespace Zan.Mvc.Admin;
 
 /* 上传体先由 [Upload] 写入暂存文件。展示名经 SafeFileName 处理，
    多租户模式落 data/media/t{tid}/ 并通过 /admin/media/file 鉴权输出；

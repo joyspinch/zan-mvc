@@ -6,7 +6,7 @@ using System.IO;
 using Zan.Json;
 using Zan.Web;
 using Zan.Mvc;
-using Zan.Mvc.Admin.Media;
+using Zan.Mvc.Admin;
 using Zan.Mvc.Admin.System;
 using Zan.Mvc.Core;
 using Zan.Mvc.Model;
