@@ -567,6 +567,13 @@ public class MetricsStore {
         return now - (long)Cfg.Metrics.keepDays * 86400;
     }
 
+    private static async void DeleteBefore<T>(IZanSql fsql, string col, long cut) {
+        DeleteQuery<T> q = fsql.Delete<T>();
+        q.inner.W(col + " < ?");
+        q.inner.Pl(cut);
+        int _n = await q.ExecuteAffrowsAsync();
+    }
+
     /* 按保留天数清理过期数据，每小时最多执行一次。 */
     public static async void Sweep(IZanSql fsql) {
         long now = (long)WebApp.NowSeconds();
@@ -574,33 +581,12 @@ public class MetricsStore {
         lastSweep = now;
         long cut = RetentionCutoff(now);
         long dayCut = Day(cut);
-        /* 批量清扫走显式列谓词下推（范围比较 + 参数绑定），整表过滤
-         * 不进内存；bool lambda Where 现按主键集合下推，留给行数有限的
-         * 业务路径。 */
-        DeleteQuery<MetricMinute> dm = fsql.Delete<MetricMinute>();
-        dm.inner.W("minute < ?");
-        dm.inner.Pl(cut);
-        int _a = await dm.ExecuteAffrowsAsync();
-        DeleteQuery<MetricError> de = fsql.Delete<MetricError>();
-        de.inner.W("ts < ?");
-        de.inner.Pl(cut);
-        int _b = await de.ExecuteAffrowsAsync();
-        DeleteQuery<MetricSql> ds = fsql.Delete<MetricSql>();
-        ds.inner.W("day < ?");
-        ds.inner.Pl(dayCut);
-        int _c = await ds.ExecuteAffrowsAsync();
-        DeleteQuery<MetricRouteDiagnostic> dr = fsql.Delete<MetricRouteDiagnostic>();
-        dr.inner.W("minute < ?");
-        dr.inner.Pl(cut);
-        int _d = await dr.ExecuteAffrowsAsync();
-        DeleteQuery<MetricRouteStage> dt = fsql.Delete<MetricRouteStage>();
-        dt.inner.W("minute < ?");
-        dt.inner.Pl(cut);
-        int _e = await dt.ExecuteAffrowsAsync();
-        DeleteQuery<MetricRouteResource> rr = fsql.Delete<MetricRouteResource>();
-        rr.inner.W("minute < ?");
-        rr.inner.Pl(cut);
-        int _f = await rr.ExecuteAffrowsAsync();
+        await DeleteBefore<MetricMinute>(fsql, "minute", cut);
+        await DeleteBefore<MetricError>(fsql, "ts", cut);
+        await DeleteBefore<MetricSql>(fsql, "day", dayCut);
+        await DeleteBefore<MetricRouteDiagnostic>(fsql, "minute", cut);
+        await DeleteBefore<MetricRouteStage>(fsql, "minute", cut);
+        await DeleteBefore<MetricRouteResource>(fsql, "minute", cut);
     }
 
     /* 查询窗口内 SQL 模板聚合，按调用/耗时/慢次数排序，数据库端聚合，无原始行入内存。 */

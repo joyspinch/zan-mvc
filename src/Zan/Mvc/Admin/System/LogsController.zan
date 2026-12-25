@@ -53,7 +53,7 @@ public class LogsController : AdminController {
         AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
         w.Arr("Tools");
         if (this.Tenant().userTenantId == 0) {
-            AdminUiProtocol.WriteConfirmAction(w, "清空操作日志", "Custom", "danger", "clear", "清空后不可恢复，确认清空全部操作日志吗？", false, false, "{\"kind\":\"op\"}", "");
+            AdminUiProtocol.WriteConfirmAction(w, "清空操作日志", "Custom", "danger", "clear", "清空后不可恢复，确认清空全部操作日志吗？", false, false, Json.Obj("kind", "op"), "");
         }
         w.EndArr();
         w.Arr("MenuItems");
@@ -130,7 +130,7 @@ public class LogsController : AdminController {
         AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
         w.Arr("Tools");
         if (this.Tenant().userTenantId == 0) {
-            AdminUiProtocol.WriteConfirmAction(w, "清空登录日志", "Custom", "danger", "/admin/system/logs/clear", "清空后不可恢复，确认清空全部登录日志吗？", false, false, "{\"kind\":\"login\"}", "");
+            AdminUiProtocol.WriteConfirmAction(w, "清空登录日志", "Custom", "danger", "/admin/system/logs/clear", "清空后不可恢复，确认清空全部登录日志吗？", false, false, Json.Obj("kind", "login"), "");
         }
         w.EndArr();
         w.Arr("MenuItems");

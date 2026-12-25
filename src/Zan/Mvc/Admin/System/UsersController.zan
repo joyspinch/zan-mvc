@@ -73,10 +73,10 @@ public class UsersController : AdminController {
         AdminUiProtocol.WriteFormActionEx(w, "分配角色", "Roles", "default", "rolesconf", "rolesedit", "rolessave", true);
         AdminUiProtocol.WriteFormActionEx(w, "数据范围", "Scopes", "default", "scopesconf", "scopesedit", "scopessave", true);
         AdminUiProtocol.WriteFormAction(w, "重置密码", "Password", "warning", "passwordconf", "password", true);
-        AdminUiProtocol.WriteConfirmAction(w, "批量启用", "BatchConfirm", "success", "batch", "确认启用所选账号吗？", true, false, "{\"value\":\"1\"}", "");
-        AdminUiProtocol.WriteConfirmAction(w, "批量禁用", "BatchConfirm", "warning", "batch", "禁用后其登录状态将立即失效，确认禁用吗？", true, false, "{\"value\":\"0\"}", "");
+        AdminUiProtocol.WriteConfirmAction(w, "批量启用", "BatchConfirm", "success", "batch", "确认启用所选账号吗？", true, false, Json.Obj("value", "1"), "");
+        AdminUiProtocol.WriteConfirmAction(w, "批量禁用", "BatchConfirm", "warning", "batch", "禁用后其登录状态将立即失效，确认禁用吗？", true, false, Json.Obj("value", "0"), "");
         AdminUiProtocol.WriteConfirmAction(w, "强制下线", "Custom", "warning", "kick", "强制下线后该账号需要重新登录，确定吗？", true, false, "", "id={id}");
-        AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "batch", "删除后不可恢复，确认删除所选账号吗？", true, true, "{\"op\":\"delete\"}", "");
+        AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "batch", "删除后不可恢复，确认删除所选账号吗？", true, true, Json.Obj("op", "delete"), "");
         w.EndArr();
         w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
@@ -85,7 +85,7 @@ public class UsersController : AdminController {
         AdminUiProtocol.WriteFormActionEx(w, "数据范围", "Scopes", "default", "scopesconf", "scopesedit", "scopessave", true);
         AdminUiProtocol.WriteFormAction(w, "重置密码", "Password", "warning", "passwordconf", "password", true);
         AdminUiProtocol.WriteConfirmAction(w, "强制下线", "Custom", "warning", "kick", "强制下线后该账号需要重新登录，确定吗？", true, false, "", "id={id}");
-        AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "batch", "删除后不可恢复，确认删除所选账号吗？", true, true, "{\"op\":\"delete\"}", "");
+        AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "batch", "删除后不可恢复，确认删除所选账号吗？", true, true, Json.Obj("op", "delete"), "");
         w.EndArr();
         AdminUiProtocol.WriteEmptyArray(w, "Tabs");
         w.WriteEndObject();

@@ -32,23 +32,9 @@ public partial class MonitorController : AdminController {
     [Description("SQL 统计表格配置")]
     public void SqlConf() {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("PageType", "table");
-        w.WritePropertyName("Conf");
-        w.WriteStartObject();
-        w.WriteProperty("showPages", true);
-        w.WriteProperty("pageSize", 50);
-        w.WriteProperty("pageSizes", "20,50,100");
-        w.WriteProperty("Local", false);
-        w.WriteProperty("TreeData", false);
-        w.WriteProperty("import", false);
-        w.WriteProperty("export", true);
-        w.WriteProperty("innerKey", "id");
-        w.WriteProperty("innerName", "SQL 模板");
-        w.WriteEndObject();
+        AdminUiProtocol.StartTableConf(w, "id", "SQL 模板", true, 50, "20,50,100");
 
-        w.WritePropertyName("Columns");
-        w.WriteStartArray();
+        w.Arr("Columns");
         AdminUiProtocol.WriteTableCol(w, "SQL 模板", "sql", "text", 420);
         AdminUiProtocol.WriteTableCol(w, "执行次数", "calls", "number", 100);
         AdminUiProtocol.WriteTableCol(w, "慢查询数", "slow", "number", 100);
@@ -56,34 +42,28 @@ public partial class MonitorController : AdminController {
         AdminUiProtocol.WriteTableCol(w, "平均耗时", "avg", "text", 110);
         AdminUiProtocol.WriteTableCol(w, "最大耗时", "max", "text", 110);
         AdminUiProtocol.WriteTableCol(w, "总耗时", "total", "text", 120);
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("Filters");
-        w.WriteStartArray();
+        w.Arr("Filters");
         AdminUiProtocol.WriteFilterSelect(w, "时间窗", "h", "24=近 24 小时,1=近 1 小时,6=近 6 小时,72=近 3 天,168=近 7 天");
         AdminUiProtocol.WriteFilterInput(w, "SQL 关键词", "kw", "过滤 SQL 语句");
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("FilterRight");
-        w.WriteStartArray();
-        w.WriteEndArray();
+        AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
 
-        w.WritePropertyName("Tools");
-        w.WriteStartArray();
+        w.Arr("Tools");
         AdminUiProtocol.WriteDownloadAction(w, "导出 CSV", "info", this.ActionUrl("sqlexport"));
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("MenuItems");
-        w.WriteStartArray();
+        w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看 SQL 详情", "");
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("Tabs");
-        w.WriteStartArray();
+        w.Arr("Tabs");
         WriteTab(w, "按调用次数", "by", "calls");
         WriteTab(w, "按总耗时", "by", "time");
         WriteTab(w, "按慢查询数", "by", "slow");
-        w.WriteEndArray();
+        w.EndArr();
 
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
@@ -152,16 +132,8 @@ public partial class MonitorController : AdminController {
             label = win.day;
             if (win.day2 != win.day) { label = label + " → " + win.day2; }
         }
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("window", label);
-        w.WriteProperty("sql", e.sql);
-        w.WriteProperty("calls", e.calls);
-        w.WriteProperty("slow", e.slow);
-        w.WriteProperty("avg", Fmt.Dur(Avg(e.totalUs, e.calls)));
-        w.WriteProperty("max", Fmt.Dur(e.maxUs));
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.Ok(this, "window", label, "sql", e.sql, "calls", e.calls,
+            "slow", e.slow, "avg", Fmt.Dur(Avg(e.totalUs, e.calls)), "max", Fmt.Dur(e.maxUs));
     }
 
     /* 与屏同窗的 SQL 统计导出；同一条目上限，查询串不能一次拉走整库。 */
@@ -273,23 +245,9 @@ public partial class MonitorController : AdminController {
     [Description("共享内存表配置")]
     public void TablesConf() {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("PageType", "table");
-        w.WritePropertyName("Conf");
-        w.WriteStartObject();
-        w.WriteProperty("showPages", false);
-        w.WriteProperty("pageSize", 100);
-        w.WriteProperty("pageSizes", "50,100");
-        w.WriteProperty("Local", false);
-        w.WriteProperty("TreeData", false);
-        w.WriteProperty("import", false);
-        w.WriteProperty("export", true);
-        w.WriteProperty("innerKey", "id");
-        w.WriteProperty("innerName", "共享内存表");
-        w.WriteEndObject();
+        AdminUiProtocol.StartTableConf(w, "id", "共享内存表", false, 100, "50,100");
 
-        w.WritePropertyName("Columns");
-        w.WriteStartArray();
+        w.Arr("Columns");
         AdminUiProtocol.WriteTableCol(w, "表名", "name", "text", 200);
         AdminUiProtocol.WriteTableCol(w, "已用行", "used", "number", 100);
         AdminUiProtocol.WriteTableCol(w, "容量", "capacity", "number", 100);
@@ -299,32 +257,16 @@ public partial class MonitorController : AdminController {
         AdminUiProtocol.WriteTableCol(w, "列数", "columns", "number", 80);
         AdminUiProtocol.WriteTableCol(w, "预留空间", "reserved", "text", 110);
         AdminUiProtocol.WriteTableCol(w, "实际驻留", "resident", "text", 110);
-        w.WriteStartObject();
-        w.WriteProperty("headerName", "状态");
-        w.WriteProperty("field", "state");
-        w.WriteProperty("type", "dict");
-        w.WriteProperty("width", 100);
-        w.WritePropertyName("options");
-        AdminUiProtocol.WriteOptArray(w, "正常=正常,接近容量=接近容量");
-        w.WriteEndObject();
-        w.WriteEndArray();
+        AdminUiProtocol.WriteTableCol(w, "状态", "state", "dict", 100, "正常=正常,接近容量=接近容量");
+        w.EndArr();
 
-        w.WritePropertyName("Filters");
-        w.WriteStartArray();
-        w.WriteEndArray();
-        w.WritePropertyName("FilterRight");
-        w.WriteStartArray();
-        w.WriteEndArray();
-        w.WritePropertyName("Tools");
-        w.WriteStartArray();
-        w.WriteEndArray();
-        w.WritePropertyName("MenuItems");
-        w.WriteStartArray();
+        AdminUiProtocol.WriteEmptyArray(w, "Filters");
+        AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
+        AdminUiProtocol.WriteEmptyArray(w, "Tools");
+        w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
-        w.WriteEndArray();
-        w.WritePropertyName("Tabs");
-        w.WriteStartArray();
-        w.WriteEndArray();
+        w.EndArr();
+        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
 
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());

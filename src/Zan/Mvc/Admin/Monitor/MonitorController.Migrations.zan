@@ -34,21 +34,11 @@ public partial class MonitorController : AdminController {
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
         w.WriteProperty("total", rows.Count);
-        w.WritePropertyName("items");
-        w.WriteStartArray();
+        w.Arr("items");
         for (int i = 0; i < rows.Count; i = i + 1) {
-            SysSchemaMigration r = rows[i];
-            w.WriteStartObject();
-            w.WriteProperty("id", r.id);
-            w.WriteProperty("version", r.version != null ? r.version : "");
-            w.WriteProperty("name", r.name != null ? r.name : "");
-            w.WriteProperty("checksum", r.checksum != null ? r.checksum : "");
-            w.WriteProperty("status", r.status != null ? r.status : "");
-            w.WriteProperty("durationMs", r.durationMs);
-            w.WriteProperty("appliedAt", r.appliedAt);
-            w.WriteEndObject();
+            WriteMigrationRow(w, rows[i], false);
         }
-        w.WriteEndArray();
+        w.EndArr();
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
     }
@@ -85,59 +75,43 @@ public partial class MonitorController : AdminController {
 
     private void WriteMigrationsConf() {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("PageType", "table");
-        w.WritePropertyName("Conf");
-        w.WriteStartObject();
-        w.WriteProperty("showPages", true);
-        w.WriteProperty("pageSize", 50);
-        w.WriteProperty("pageSizes", "20,50,100");
-        w.WriteProperty("Local", false);
-        w.WriteProperty("TreeData", false);
-        w.WriteProperty("import", false);
-        w.WriteProperty("export", true);
-        w.WriteProperty("innerKey", "id");
-        w.WriteProperty("innerName", "数据库版本迁移");
-        w.WriteEndObject();
+        AdminUiProtocol.StartTableConf(w, "id", "数据库版本迁移", true, 50, "20,50,100");
 
-        w.WritePropertyName("Columns");
-        w.WriteStartArray();
+        w.Arr("Columns");
         AdminUiProtocol.WriteTableCol(w, "ID", "id", "number", 75);
         AdminUiProtocol.WriteTableCol(w, "版本号", "version", "text", 125);
         AdminUiProtocol.WriteTableCol(w, "迁移说明", "name", "text", 280);
         AdminUiProtocol.WriteTableCol(w, "SHA-256 校验摘要", "checksum", "text", 220);
-        w.WriteStartObject();
-        w.WriteProperty("headerName", "执行状态");
-        w.WriteProperty("field", "status");
-        w.WriteProperty("type", "dict");
-        w.WriteProperty("width", 105);
-        w.WritePropertyName("options");
-        AdminUiProtocol.WriteOptArray(w, "ok=已应用,applied=已应用,failed=失败");
-        w.WriteEndObject();
+        AdminUiProtocol.WriteTableCol(w, "执行状态", "status", "dict", 105, "ok=已应用,applied=已应用,failed=失败");
         AdminUiProtocol.WriteTableCol(w, "耗时(ms)", "durationMs", "number", 105);
         AdminUiProtocol.WriteTableCol(w, "应用时间", "appliedAtText", "text", 170);
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("Filters");
-        w.WriteStartArray();
+        w.Arr("Filters");
         AdminUiProtocol.WriteFilterInput(w, "关键词", "kw", "搜索版本号或迁移名称");
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("FilterRight");
-        w.WriteStartArray();
-        w.WriteEndArray();
-        w.WritePropertyName("Tools");
-        w.WriteStartArray();
-        w.WriteEndArray();
-        w.WritePropertyName("MenuItems");
-        w.WriteStartArray();
+        AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
+        AdminUiProtocol.WriteEmptyArray(w, "Tools");
+        w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
-        w.WriteEndArray();
-        w.WritePropertyName("Tabs");
-        w.WriteStartArray();
-        w.WriteEndArray();
+        w.EndArr();
+        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
+    }
+
+    private static void WriteMigrationRow(JsonWriter w, SysSchemaMigration r, bool withText) {
+        w.WriteStartObject();
+        w.WriteProperty("id", r.id);
+        w.WriteProperty("version", r.version != null ? r.version : "");
+        w.WriteProperty("name", r.name != null ? r.name : "");
+        w.WriteProperty("checksum", r.checksum != null ? r.checksum : "");
+        w.WriteProperty("status", r.status != null ? r.status : "");
+        w.WriteProperty("durationMs", r.durationMs);
+        w.WriteProperty("appliedAt", r.appliedAt);
+        if (withText) { w.WriteProperty("appliedAtText", r.appliedAt > 0L ? Fmt.Stamp(r.appliedAt) : "—"); }
+        w.WriteEndObject();
     }
 
     [HttpPost]
@@ -170,17 +144,7 @@ public partial class MonitorController : AdminController {
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
         for (int i = start; i < end; i = i + 1) {
-            SysSchemaMigration r = matched[i];
-            w.WriteStartObject();
-            w.WriteProperty("id", r.id);
-            w.WriteProperty("version", r.version != null ? r.version : "");
-            w.WriteProperty("name", r.name != null ? r.name : "");
-            w.WriteProperty("checksum", r.checksum != null ? r.checksum : "");
-            w.WriteProperty("status", r.status != null ? r.status : "");
-            w.WriteProperty("durationMs", r.durationMs);
-            w.WriteProperty("appliedAt", r.appliedAt);
-            w.WriteProperty("appliedAtText", r.appliedAt > 0L ? Fmt.Stamp(r.appliedAt) : "—");
-            w.WriteEndObject();
+            WriteMigrationRow(w, matched[i], true);
         }
         w.WriteEndArray();
         AdminUiProtocol.WriteListData(this, total, w.ToString());

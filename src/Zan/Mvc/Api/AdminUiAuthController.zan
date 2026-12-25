@@ -440,7 +440,7 @@ public class AdminUiAuthController : AdminController {
             }
         }
         this.Ctx().SetCookie(Cfg.Auth.cookieName, "", 0);
-        AdminUiProtocol.Ok(this, "{}");
+        AdminUiProtocol.Ok(this);
     }
 
     private async Task HandleUserInfo() {
@@ -544,7 +544,7 @@ public class AdminUiAuthController : AdminController {
                 /* 降级：配置存储异常时不阻断前端正常使用。 */
             }
         }
-        AdminUiProtocol.Ok(this, "{}");
+        AdminUiProtocol.Ok(this);
     }
 
     private async int FirstRoleId(int userId) {

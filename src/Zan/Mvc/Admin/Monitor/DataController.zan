@@ -43,24 +43,9 @@ public class DataController : AdminController {
         bool mayDelete = t.hasDelete == 1 && await this.Can((int)PermBit.Delete);
 
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("PageType", "table");
+        AdminUiProtocol.StartTableConf(w, "id", t.title, true, t.pageSize > 0 ? t.pageSize : 20);
 
-        w.WritePropertyName("Conf");
-        w.WriteStartObject();
-        w.WriteProperty("showPages", true);
-        w.WriteProperty("pageSize", t.pageSize > 0 ? t.pageSize : 20);
-        w.WriteProperty("pageSizes", "10,20,50,100");
-        w.WriteProperty("Local", false);
-        w.WriteProperty("TreeData", false);
-        w.WriteProperty("import", false);
-        w.WriteProperty("export", true);
-        w.WriteProperty("innerKey", "id");
-        w.WriteProperty("innerName", t.title);
-        w.WriteEndObject();
-
-        w.WritePropertyName("Columns");
-        w.WriteStartArray();
+        w.Arr("Columns");
         AdminUiProtocol.WriteTableCol(w, "ID", "id", "number", 80);
         for (int i = 0; i < cols.Count; i = i + 1) {
             if (cols[i].inList != 1 || cols[i].name == "id") { continue; }
@@ -70,31 +55,26 @@ public class DataController : AdminController {
             }
             AdminUiProtocol.WriteTableCol(w, LabelOf(cols[i]), cols[i].name, colType, 150);
         }
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("Filters");
-        w.WriteStartArray();
+        w.Arr("Filters");
         for (int i = 0; i < cols.Count; i = i + 1) {
             if (cols[i].inFilter != 1) { continue; }
             AdminUiProtocol.WriteFilterInput(w, LabelOf(cols[i]), "f_" + cols[i].name, LabelOf(cols[i]));
         }
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("FilterRight");
-        w.WriteStartArray();
-        w.WriteEndArray();
+        AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
 
         string tq = "?t=" + Encoding.UrlEncode(t.tableName);
-        w.WritePropertyName("Tools");
-        w.WriteStartArray();
+        w.Arr("Tools");
         if (mayCreate && t.migrated == 1) {
             AdminUiProtocol.WriteFormActionEx(w, "新增" + t.title, "Add", "primary",
                 this.ActionUrl("formconf") + tq, "", this.ActionUrl("save") + tq, false);
         }
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("MenuItems");
-        w.WriteStartArray();
+        w.Arr("MenuItems");
         if (mayEdit && t.migrated == 1) {
             AdminUiProtocol.WriteFormActionEx(w, "编辑", "Edit", "primary",
                 this.ActionUrl("formconf") + tq, this.ActionUrl("edit") + tq, this.ActionUrl("save") + tq, true);
@@ -104,12 +84,9 @@ public class DataController : AdminController {
                 this.ActionUrl("delete") + tq, "确定删除这条数据吗？", true, true, "", "");
         }
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("Tabs");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
+        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
     }
@@ -201,12 +178,7 @@ public class DataController : AdminController {
         if (db == null) { this.Fail(503, "2001", "数据库不可用"); return; }
 
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("title", (id > 0 ? "编辑" : "新增") + t.title);
-        w.WriteProperty("cols", 24);
-        w.WriteProperty("labelWidth", 110);
-        w.WritePropertyName("formItems");
-        w.WriteStartArray();
+        AdminUiProtocol.StartFormConf(w, (id > 0 ? "编辑" : "新增") + t.title, "560px", 110);
         for (int i = 0; i < cols.Count; i = i + 1) {
             SysGenColumn c = cols[i];
             if (c.name == "id") { continue; }
@@ -221,16 +193,12 @@ public class DataController : AdminController {
 
             if (c.relTable.Length > 0 || c.dictType.Length > 0) {
                 w.WriteProperty("type", "select");
-                w.WritePropertyName("options");
-                w.WriteStartArray();
+                w.Arr("options");
                 List<StrMap> choices = await this.Choices(db, c);
                 for (int o = 0; o < choices.Count; o = o + 1) {
-                    w.WriteStartObject();
-                    w.WriteProperty("value", choices[o].Get("value"));
-                    w.WriteProperty("label", choices[o].Get("label"));
-                    w.WriteEndObject();
+                    AdminUiProtocol.WriteOption(w, choices[o].Get("value"), choices[o].Get("label"));
                 }
-                w.WriteEndArray();
+                w.EndArr();
             } else if (c.widget == "textarea" || c.kind == "text") {
                 w.WriteProperty("type", "textarea");
             } else if (c.widget == "switch" || c.kind == "bool") {
@@ -246,9 +214,7 @@ public class DataController : AdminController {
             }
             w.WriteEndObject();
         }
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndFormConf(this, w);
     }
 
     [HttpPost]
@@ -517,21 +483,6 @@ public class DataController : AdminController {
         return raw;
     }
 
-    /* 单元格展示：关联行显示其标签而非键，字典显示其标签而非值，switch 显示是/否。 */
-    public async string Display(IDbConnection db, SysGenColumn c, string raw) {
-        if (raw == null || raw.Length == 0) { return ""; }
-        if (c.widget == "switch" || c.kind == "bool") {
-            if (raw == "1") { return "是"; }
-            return "否";
-        }
-        if (c.dictType.Length > 0 || c.relTable.Length > 0) {
-            List<StrMap> choices = await this.Choices(db, c);
-            for (int i = 0; i < choices.Count; i = i + 1) {
-                if (choices[i].Get("value") == raw) { return choices[i].Get("label"); }
-            }
-        }
-        return raw;
-    }
 
     private static string LabelOf(SysGenColumn c) {
         if (c.label.Length > 0) { return c.label; }

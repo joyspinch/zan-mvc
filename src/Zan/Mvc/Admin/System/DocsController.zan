@@ -72,35 +72,22 @@ public class DocsController : AdminController {
         AdminUiProtocol.WriteFilterInput(w, "关键词", "kw", "搜索路径或接口描述");
         w.WriteEndArray();
 
-        w.WritePropertyName("FilterRight");
-        w.WriteStartArray();
-        w.WriteEndArray();
+        AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
 
-        w.WritePropertyName("Tools");
-        w.WriteStartArray();
+        w.Arr("Tools");
         AdminUiProtocol.WriteDownloadAction(w, "导出 OpenAPI JSON", "info", "/api/docs.json");
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("MenuItems");
-        w.WriteStartArray();
+        w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看接口详情", "");
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("Tabs");
-        w.WriteStartArray();
-        w.WriteStartObject();
-        w.WriteProperty("Name", "全部");
-        w.WriteProperty("Field", "g");
-        w.WriteProperty("Value", "");
-        w.WriteEndObject();
+        w.Arr("Tabs");
+        AdminUiProtocol.WriteTab(w, "全部", "g", "");
         for (int i = 0; i < groups.Count; i = i + 1) {
-            w.WriteStartObject();
-            w.WriteProperty("Name", groups[i]);
-            w.WriteProperty("Field", "g");
-            w.WriteProperty("Value", groups[i]);
-            w.WriteEndObject();
+            AdminUiProtocol.WriteTab(w, groups[i], "g", groups[i]);
         }
-        w.WriteEndArray();
+        w.EndArr();
 
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
@@ -271,10 +258,10 @@ public class DocsController : AdminController {
 
     private static string Sample(Route r) {
         if (IsStream(r)) {
-            return "event: metrics / data: {\"count\":128,\"errors\":0,\"avg_us\":312}";
+            return "event: metrics / data: " + Json.Obj("count", 128, "errors", 0, "avg_us", 312);
         }
         if (IsJson(r)) {
-            return "{\"code\":\"0000\",\"msg\":\"ok\",\"data\":null}";
+            return Json.Obj("code", "0000", "msg", "ok", "data", Json.Raw("null"));
         }
         return "HTML 文档（管理后台内以面板片段返回）";
     }
@@ -316,19 +303,6 @@ public class DocsController : AdminController {
         return "公开";
     }
 
-    private static string AuthClass(Route r) {
-        if (Guarded(r)) { return "warn"; }
-        if (Private(r)) { return "post"; }
-        return "ok";
-    }
-
-    private static string MethodClass(string method) {
-        if (method == "GET") { return "get"; }
-        if (method == "POST") { return "post"; }
-        if (method == "PUT") { return "put"; }
-        if (method == "DELETE") { return "del"; }
-        return "";
-    }
 
     /* 第一段路径，读者扫的就是它。 */
     private static string Section(string path) {

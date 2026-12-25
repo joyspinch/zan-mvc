@@ -886,13 +886,33 @@ public class CoderController : AdminController {
 
     /* 字段设计任务的系统提示词：严格 JSON 契约 + 控件配型规则。 */
     private static string DesignPrompt() {
+        JsonWriter ex = new JsonWriter();
+        ex.WriteStartObject();
+        ex.Arr("columns");
+        ex.WriteStartObject();
+        ex.WriteProperty("name", "field_name");
+        ex.WriteProperty("label", "中文名");
+        ex.WriteProperty("kind", "string");
+        ex.WriteProperty("size", 255);
+        ex.WriteProperty("widget", "text");
+        ex.WriteProperty("required", 1);
+        ex.WriteProperty("nullable", 0);
+        ex.WriteProperty("inList", 1);
+        ex.WriteProperty("inFilter", 0);
+        ex.WriteProperty("inCreate", 1);
+        ex.WriteProperty("inEdit", 1);
+        ex.WriteProperty("defValue", "");
+        ex.WriteProperty("sortOrder", 10);
+        ex.WriteProperty("dictType", "");
+        ex.WriteProperty("relTable", "");
+        ex.WriteProperty("relValue", "");
+        ex.WriteProperty("relLabel", "");
+        ex.WriteEndObject();
+        ex.EndArr();
+        ex.WriteEndObject();
         return "你是 ZanWeb 表设计器的字段设计助手。根据业务描述为一张表设计字段，"
             + "只输出一个 JSON 对象，不要解释、不要 Markdown 代码块，格式："
-            + "{\"columns\":[{\"name\":\"field_name\",\"label\":\"中文名\","
-            + "\"kind\":\"string\",\"size\":255,\"widget\":\"text\","
-            + "\"required\":1,\"nullable\":0,\"inList\":1,\"inFilter\":0,"
-            + "\"inCreate\":1,\"inEdit\":1,\"defValue\":\"\",\"sortOrder\":10,"
-            + "\"dictType\":\"\",\"relTable\":\"\",\"relValue\":\"\",\"relLabel\":\"\"}]}。"
+            + ex.ToString() + "。"
             + "规则：name 用小写下划线，不与已有字段重复；kind 只能是 string/text/"
             + "int/long/decimal/bool/datetime；widget 只能是 text/textarea/number/"
             + "select/switch/date/richtext/upload；bool 配 switch，text 配 textarea，"

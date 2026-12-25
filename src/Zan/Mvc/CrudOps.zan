@@ -97,21 +97,7 @@ public class CrudOps {
        confUrl="formconf" / saveUrl="save" / deleteUrl="batch" 直连既有 CRUD 路由。 */
     public static void Conf(AdminController c, ListPage lp) {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("PageType", "table");
-
-        w.WritePropertyName("Conf");
-        w.WriteStartObject();
-        w.WriteProperty("showPages", true);
-        w.WriteProperty("pageSize", 20);
-        w.WriteProperty("pageSizes", "10,20,50,100");
-        w.WriteProperty("Local", false);
-        w.WriteProperty("TreeData", false);
-        w.WriteProperty("import", false);
-        w.WriteProperty("export", lp.AllowExport());
-        w.WriteProperty("innerKey", lp.KeyName().Length > 0 ? lp.KeyName() : "id");
-        w.WriteProperty("innerName", "标题");
-        w.WriteEndObject();
+        AdminUiProtocol.StartTableConf(w, lp.KeyName().Length > 0 ? lp.KeyName() : "id", "标题", true, 20, "10,20,50,100", lp.AllowExport());
 
         w.WritePropertyName("Columns");
         w.WriteStartArray();
@@ -178,9 +164,7 @@ public class CrudOps {
         }
         w.WriteEndArray();
 
-        w.WritePropertyName("FilterRight");
-        w.WriteStartArray();
-        w.WriteEndArray();
+        AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
 
         w.WritePropertyName("Tools");
         w.WriteStartArray();
@@ -222,7 +206,7 @@ public class CrudOps {
                 string delUrl = btnUrl.Length > 0 ? btnUrl : "batch";
                 if (btnUrl.Length > 0) { tbarDelUrl = btnUrl; }
                 AdminUiProtocol.WriteConfirmAction(w, b.name.Length > 0 ? b.name : "删除", "Delete", "danger",
-                    delUrl, b.confirm, true, true, "{\"op\":\"delete\"}", "");
+                    delUrl, b.confirm, true, true, Json.Obj("op", "delete"), "");
             } else if (b.type == "batch" && b.value.Length > 0) {
                 string bUrl = btnUrl.Length > 0 ? btnUrl : "batch";
                 string bType = b.value == "0" ? "warning" : (b.value == "~" ? "info" : "success");
@@ -296,7 +280,7 @@ public class CrudOps {
         }
         if (hasDelete && !HasDeleteButton(lp)) {
             string delUrl = opsDelUrl.Length > 0 ? opsDelUrl : "batch";
-            string delPayload = opsDelUrl.Length > 0 ? "" : "{\"op\":\"delete\"}";
+            string delPayload = opsDelUrl.Length > 0 ? "" : Json.Obj("op", "delete");
             string delArgs = opsDelUrl.Length > 0 ? "id={id}" : "";
             AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", delUrl,
                 opsDelConfirm, true, true, delPayload, delArgs);
@@ -305,7 +289,7 @@ public class CrudOps {
             AdminUiProtocol.WriteFormAction(w, "新增", "Add", "primary", "formconf", "save", false);
             AdminUiProtocol.WriteFormAction(w, "编辑", "Edit", "info", "formconf", "save", true);
             AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "batch",
-                "删除后不可恢复，确认删除所选记录吗？", true, true, "{\"op\":\"delete\"}", "");
+                "删除后不可恢复，确认删除所选记录吗？", true, true, Json.Obj("op", "delete"), "");
         }
         w.WriteEndArray();
 
@@ -335,7 +319,7 @@ public class CrudOps {
         if (hasDelete || (!hasAdd && !hasEdit && !hasDelete && lp.Edits().Count > 0)) {
             string delUrl = opsDelUrl.Length > 0 ? opsDelUrl : (tbarDelUrl.Length > 0 ? tbarDelUrl : "batch");
             bool isBatchDel = delUrl == "batch" || delUrl.EndsWith("/batch");
-            string delPayload = isBatchDel ? "{\"op\":\"delete\"}" : "";
+            string delPayload = isBatchDel ? Json.Obj("op", "delete") : "";
             string delArgs = isBatchDel ? "" : "id={id}";
             AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", delUrl,
                 opsDelConfirm, true, true, delPayload, delArgs);
@@ -411,10 +395,7 @@ public class CrudOps {
                 w.WritePropertyName("options");
                 w.WriteStartArray();
                 if (f.blank != null && f.blank.Length > 0) {
-                    w.WriteStartObject();
-                    w.WriteProperty("value", "0");
-                    w.WriteProperty("label", f.blank);
-                    w.WriteEndObject();
+                    AdminUiProtocol.WriteOption(w, "0", f.blank);
                 }
                 if (f.rows != null) {
                     for (int ri = 0; ri < f.rows.Count; ri = ri + 1) {
@@ -423,10 +404,7 @@ public class CrudOps {
                         if (rv.Length == 0) { rv = r.Get("value"); }
                         string rl = r.Get("name");
                         if (rl.Length == 0) { rl = r.Get("label"); }
-                        w.WriteStartObject();
-                        w.WriteProperty("value", rv);
-                        w.WriteProperty("label", rl);
-                        w.WriteEndObject();
+                        AdminUiProtocol.WriteOption(w, rv, rl);
                     }
                 }
                 w.WriteEndArray();

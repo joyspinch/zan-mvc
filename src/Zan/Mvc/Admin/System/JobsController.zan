@@ -170,58 +170,33 @@ public class JobsController : CrudScreenController {
     public void LogsConf() {
         int id = this.InInt("id", 0);
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("PageType", "table");
+        AdminUiProtocol.StartTableConf(w, "id", "运行记录");
 
-        w.WritePropertyName("Conf");
-        w.WriteStartObject();
-        w.WriteProperty("showPages", true);
-        w.WriteProperty("pageSize", 20);
-        w.WriteProperty("pageSizes", "10,20,50,100");
-        w.WriteProperty("Local", false);
-        w.WriteProperty("TreeData", false);
-        w.WriteProperty("import", false);
-        w.WriteProperty("export", true);
-        w.WriteProperty("innerKey", "id");
-        w.WriteProperty("innerName", "运行记录");
-        w.WriteEndObject();
-
-        w.WritePropertyName("Columns");
-        w.WriteStartArray();
+        w.Arr("Columns");
         AdminUiProtocol.WriteTableCol(w, "ID", "id", "number", 75, "");
         AdminUiProtocol.WriteTableCol(w, "任务名称", "jobName", "text", 150, "");
         AdminUiProtocol.WriteTableCol(w, "结果", "ok", "dict", 90, "1=成功,0=失败");
         AdminUiProtocol.WriteTableCol(w, "耗时(ms)", "ms", "number", 100, "");
         AdminUiProtocol.WriteTableCol(w, "说明", "message", "text", 340, "");
         AdminUiProtocol.WriteTableCol(w, "开始时间", "startedAt", "text", 160, "");
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("Filters");
-        w.WriteStartArray();
-        w.WriteEndArray();
+        AdminUiProtocol.WriteEmptyArray(w, "Filters");
+        AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
 
-        w.WritePropertyName("FilterRight");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
-        w.WritePropertyName("Tools");
-        w.WriteStartArray();
+        w.Arr("Tools");
         if (id > 0) {
             AdminUiProtocol.WriteConfirmAction(w, "清空运行历史", "Custom", "danger",
                 this.ActionUrl("clear"), "确认清空该任务的全部运行历史吗？", false, false,
                 Json.Obj("id", id), "");
         }
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("MenuItems");
-        w.WriteStartArray();
+        w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("Tabs");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
+        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
     }

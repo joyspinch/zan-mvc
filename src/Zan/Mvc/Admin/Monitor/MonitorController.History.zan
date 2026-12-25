@@ -241,55 +241,33 @@ public partial class MonitorController : AdminController {
     [Description("错误日志表格配置")]
     public void ErrorsConf() {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("PageType", "table");
-        w.WritePropertyName("Conf");
-        w.WriteStartObject();
-        w.WriteProperty("showPages", true);
-        w.WriteProperty("pageSize", 50);
-        w.WriteProperty("pageSizes", "20,50,100");
-        w.WriteProperty("Local", false);
-        w.WriteProperty("TreeData", false);
-        w.WriteProperty("import", false);
-        w.WriteProperty("export", true);
-        w.WriteProperty("innerKey", "id");
-        w.WriteProperty("innerName", "错误日志");
-        w.WriteEndObject();
+        AdminUiProtocol.StartTableConf(w, "id", "错误日志", true, 50, "20,50,100");
 
-        w.WritePropertyName("Columns");
-        w.WriteStartArray();
+        w.Arr("Columns");
         AdminUiProtocol.WriteTableCol(w, "ID", "id", "number", 80);
         AdminUiProtocol.WriteTableCol(w, "时间", "ts", "text", 170);
         AdminUiProtocol.WriteTableCol(w, "来源", "origin", "text", 220);
         AdminUiProtocol.WriteTableCol(w, "详情", "detail", "text", 520);
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("Filters");
-        w.WriteStartArray();
+        w.Arr("Filters");
         AdminUiProtocol.WriteFilterInput(w, "关键词", "kw", "搜索来源或错误详情");
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("FilterRight");
-        w.WriteStartArray();
-        w.WriteEndArray();
+        AdminUiProtocol.WriteEmptyArray(w, "FilterRight");
+        AdminUiProtocol.WriteEmptyArray(w, "Tools");
 
-        w.WritePropertyName("Tools");
-        w.WriteStartArray();
-        w.WriteEndArray();
-
-        w.WritePropertyName("MenuItems");
-        w.WriteStartArray();
+        w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看错误详情", "");
-        w.WriteEndArray();
+        w.EndArr();
 
-        w.WritePropertyName("Tabs");
-        w.WriteStartArray();
+        w.Arr("Tabs");
         WriteTab(w, "近 24 小时", "h", "24");
         WriteTab(w, "近 1 小时", "h", "1");
         WriteTab(w, "近 6 小时", "h", "6");
         WriteTab(w, "近 3 天", "h", "72");
         WriteTab(w, "近 7 天", "h", "168");
-        w.WriteEndArray();
+        w.EndArr();
 
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
