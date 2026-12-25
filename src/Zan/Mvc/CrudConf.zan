@@ -113,7 +113,6 @@ public class CrudConf {
         this.stampUpdated = "";
         this.editDefs = "";
         this.inlineDefs = "";
-        this.fName = "";
         this.scopeKey = "";
         this.scopeCol = "";
         this.tenantCol = "";
@@ -125,33 +124,12 @@ public class CrudConf {
         this.allowExport = true;
         this.maxExportRows = 5000;
         this.strictExportPerm = false;
-        this.fDict = "";
-        this.fLookupTable = "";
-        this.fLookupKey = "";
-        this.fLookupLabel = "";
-        this.fLookupBlank = "";
-        this.fLookupScope = "";
-        this.fShowField = "";
-        this.fShowValues = "";
-        this.fOnlyNew = false;
-        this.fOnlyEdit = false;
+        this.ResetField();
     }
 
-    /* 每屏一个实例：Of(物理表, 屏标题, URL 基路径) 后逐列声明。 */
-    public static CrudConf Of(string table, string title, string path) {
-        CrudConf c = new CrudConf();
-        c.table = table;
-        c.title = title;
-        c.path = path;
-        return c;
-    }
-
-    /* ---- 字段声明：一列一行，修饰跟在后面 ------------------------ */
-
-    public CrudConf Col(string name, string label) {
-        this.Seal();
-        this.fName = name;
-        this.fLabel = label;
+    private void ResetField() {
+        this.fName = "";
+        this.fLabel = "";
         this.fKind = "text";
         this.fOpts = "";
         this.fDict = "";
@@ -182,6 +160,24 @@ public class CrudConf {
         this.fShowValues = "";
         this.fOnlyNew = false;
         this.fOnlyEdit = false;
+    }
+
+    /* 每屏一个实例：Of(物理表, 屏标题, URL 基路径) 后逐列声明。 */
+    public static CrudConf Of(string table, string title, string path) {
+        CrudConf c = new CrudConf();
+        c.table = table;
+        c.title = title;
+        c.path = path;
+        return c;
+    }
+
+    /* ---- 字段声明：一列一行，修饰跟在后面 ------------------------ */
+
+    public CrudConf Col(string name, string label) {
+        this.Seal();
+        this.ResetField();
+        this.fName = name;
+        this.fLabel = label;
         return this;
     }
 
@@ -310,11 +306,14 @@ public class CrudConf {
         spec.fallback = fallback != null ? fallback : "";
         spec.scopeCol = scopeCol != null ? scopeCol : "";
         this.rels.Add(spec);
-        bool exists = false;
+        this.AddVirtualCol(intoCol);
+    }
+
+    private void AddVirtualCol(string name) {
         for (int i = 0; i < this.vcols.Count; i = i + 1) {
-            if (this.vcols[i] == intoCol) { exists = true; break; }
+            if (this.vcols[i] == name) { return; }
         }
-        if (!exists) { this.vcols.Add(intoCol); }
+        this.vcols.Add(name);
     }
 
     /* 多列联合关键词模糊筛选：colsPipeSeparated 形如 "ruleName|campaignId"，底层走参数化 WhereAnyLike。 */
@@ -572,17 +571,7 @@ public class CrudConf {
     /* 行级状态流转动作插槽（直连 field 端点，自动触发 StatusFrom 守卫与 OnStatusChanging/OnStatusChanged 钩子）。 */
     public CrudConf OpsStatus(string name, string field, string value, string confirm) {
         this.Seal();
-        ListOps o = new ListOps();
-        o.name = name;
-        o.url = this.Act("field");
-        o.field = field != null ? field : "";
-        o.value = value != null ? value : "";
-        o.confirm = confirm;
-        o.args = "id={id}";
-        o.perm = "u";
-        o.newTab = false;
-        this.ops.Add(o);
-        return this;
+        return this.OpsWithField(name, this.Act("field"), field, value, confirm, "id={id}", "u");
     }
 
     /* 行级 0/1 状态翻转插槽（直连 field 端点，value="~"）。 */
@@ -599,11 +588,16 @@ public class CrudConf {
     }
 
     public CrudConf Ops(string name, string url, string confirm, string args, string perm) {
+        return this.OpsWithField(name, url, "", "", confirm, args, perm);
+    }
+
+    private CrudConf OpsWithField(string name, string url, string field, string value,
+                                  string confirm, string args, string perm) {
         ListOps o = new ListOps();
         o.name = name;
         o.url = url;
-        o.field = "";
-        o.value = "";
+        o.field = field != null ? field : "";
+        o.value = value != null ? value : "";
         o.confirm = confirm;
         o.args = args;
         o.perm = perm;
@@ -659,13 +653,7 @@ public class CrudConf {
         this.cols.Add(c);
 
         /* 虚拟列记录在案：行 JSON（/list、/edit 契约）要带上投影键。 */
-        if (this.fVir) {
-            bool hasV = false;
-            for (int vi = 0; vi < this.vcols.Count; vi = vi + 1) {
-                if (this.vcols[vi] == name) { hasV = true; break; }
-            }
-            if (!hasV) { this.vcols.Add(name); }
-        }
+        if (this.fVir) { this.AddVirtualCol(name); }
 
         bool writable = !this.fRo && !this.fVir
             && (this.fKind == "text" || this.fKind == "area"
@@ -674,11 +662,9 @@ public class CrudConf {
         string defType = (this.fKind == "int" || this.fKind == "opts")
             ? "int" : "text";
         if (writable) {
-            if (this.editDefs.Length > 0) { this.editDefs = this.editDefs + ","; }
-            this.editDefs = this.editDefs + name + ":" + defType;
+            this.editDefs = AppendDef(this.editDefs, name, defType);
             if (this.fInline) {
-                if (this.inlineDefs.Length > 0) { this.inlineDefs = this.inlineDefs + ","; }
-                this.inlineDefs = this.inlineDefs + name + ":" + defType;
+                this.inlineDefs = AppendDef(this.inlineDefs, name, defType);
             }
             FormField f = new FormField();
             f.name = name;
@@ -713,8 +699,7 @@ public class CrudConf {
         } else if (!this.fVir) {
             if (this.fInline && (this.fKind == "text" || this.fKind == "int" || this.fKind == "opts")) {
                 /* 只读不进新增/编辑弹窗、但允许通过行/批状态动作修改的列（如 WithdrawsController.status）。 */
-                if (this.inlineDefs.Length > 0) { this.inlineDefs = this.inlineDefs + ","; }
-                this.inlineDefs = this.inlineDefs + name + ":" + defType;
+                this.inlineDefs = AppendDef(this.inlineDefs, name, defType);
             }
             if (this.fDef.Length > 0) {
                 StrMap init = new StrMap();
@@ -833,6 +818,11 @@ public class CrudConf {
             }
         }
         return fp;
+    }
+
+    private static string AppendDef(string defs, string name, string defType) {
+        string entry = name + ":" + defType;
+        return defs.Length > 0 ? (defs + "," + entry) : entry;
     }
 
     /* "1=显示|ok,0=隐藏|off" → "1=显示,0=隐藏"（表单下拉/搜索下拉用）。 */

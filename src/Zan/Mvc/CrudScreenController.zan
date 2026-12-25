@@ -117,45 +117,31 @@ public abstract class CrudScreenController : AdminController {
     protected async Task ResolveDicts(CrudConf conf) {
         if (conf == null || !this.DbReady()) { return; }
         conf.Seal();
-        bool anyDict = false;
-        bool anyLookup = false;
+        StrMap dictCache = null;
+        StrMap lookupCache = null;
         for (int i = 0; i < conf.cols.Count; i = i + 1) {
-            if (conf.cols[i].dictCode != null && conf.cols[i].dictCode.Length > 0) {
-                anyDict = true;
-            }
-        }
-        for (int i = 0; i < conf.forms.Count; i = i + 1) {
-            if (conf.forms[i].dictCode != null && conf.forms[i].dictCode.Length > 0) { anyDict = true; }
-            if (conf.forms[i].lookupTable != null && conf.forms[i].lookupTable.Length > 0) { anyLookup = true; }
-        }
-        for (int i = 0; i < conf.fs.Count; i = i + 1) {
-            if (conf.fs[i].dictCode != null && conf.fs[i].dictCode.Length > 0) { anyDict = true; }
-            if (conf.fs[i].lookupTable != null && conf.fs[i].lookupTable.Length > 0) { anyLookup = true; }
-        }
-        if (!anyDict && !anyLookup) { return; }
-
-        StrMap dictCache = new StrMap();
-        StrMap lookupCache = new StrMap();
-        if (anyDict) {
-            for (int i = 0; i < conf.cols.Count; i = i + 1) {
-                ListCol c = conf.cols[i];
-                if (c.dictCode == null || c.dictCode.Length == 0) { continue; }
-                c.opts = await LoadDictOpts(c.dictCode, dictCache);
-            }
+            ListCol c = conf.cols[i];
+            if (c.dictCode == null || c.dictCode.Length == 0) { continue; }
+            if (dictCache == null) { dictCache = new StrMap(); }
+            c.opts = await LoadDictOpts(c.dictCode, dictCache);
         }
         for (int i = 0; i < conf.fs.Count; i = i + 1) {
             ListFilter sf = conf.fs[i];
             if (sf.dictCode != null && sf.dictCode.Length > 0) {
+                if (dictCache == null) { dictCache = new StrMap(); }
                 sf.options = CrudConf.SelectOpts(await LoadDictOpts(sf.dictCode, dictCache));
             } else if (sf.lookupTable != null && sf.lookupTable.Length > 0) {
+                if (lookupCache == null) { lookupCache = new StrMap(); }
                 sf.options = await LoadLookupOpts(conf, sf.lookupTable, sf.lookupKey, sf.lookupLabel, "", sf.lookupScopeCol, lookupCache);
             }
         }
         for (int i = 0; i < conf.forms.Count; i = i + 1) {
             FormField f = conf.forms[i];
             if (f.dictCode != null && f.dictCode.Length > 0) {
+                if (dictCache == null) { dictCache = new StrMap(); }
                 f.options = CrudConf.SelectOpts(await LoadDictOpts(f.dictCode, dictCache));
             } else if (f.lookupTable != null && f.lookupTable.Length > 0) {
+                if (lookupCache == null) { lookupCache = new StrMap(); }
                 f.options = await LoadLookupOpts(conf, f.lookupTable, f.lookupKey, f.lookupLabel, f.blank, f.lookupScopeCol, lookupCache);
             }
         }
@@ -194,10 +180,7 @@ public abstract class CrudScreenController : AdminController {
         if (cache.TryGet(ckey, out hit)) { return hit; }
 
         DbTableQuery q = await this.ApplyLookupScopeAsync(DbTable.Of(this.Held(), table).Query(), conf, scopeCol);
-        List<string> pick = new List<string>();
-        pick.Add(keyCol);
-        if (labelCol != keyCol) { pick.Add(labelCol); }
-        DbResult r = await q.OrderByDesc(keyCol).Limit(300).ToResultAsync(pick);
+        DbResult r = await q.OrderByDesc(keyCol).Limit(300).ToResultAsync(PickTwoCols(keyCol, labelCol));
 
         StringBuilder sb = new StringBuilder();
         if (blankLabel != null && blankLabel.Length > 0) {
@@ -265,10 +248,7 @@ public abstract class CrudScreenController : AdminController {
                 if (allNumeric) { q = q.WhereIn(rel.targetKeyCol, numKeys); }
                 else { q.qb.WhereIn(rel.targetKeyCol, strKeys); }
 
-                List<string> pick = new List<string>();
-                pick.Add(rel.targetKeyCol);
-                if (rel.labelCol != rel.targetKeyCol) { pick.Add(rel.labelCol); }
-                DbResult rr = await q.ToResultAsync(pick);
+                DbResult rr = await q.ToResultAsync(PickTwoCols(rel.targetKeyCol, rel.labelCol));
                 if (rr != null) {
                     int kc = rr.GetColumnIndex(rel.targetKeyCol);
                     int lc = rr.GetColumnIndex(rel.labelCol);
@@ -637,13 +617,8 @@ public abstract class CrudScreenController : AdminController {
 
         if (value != "~" && !await this.ValidateFieldWriteAsync(conf, batchField, value)) { return; }
 
-        string ruleErr = CheckStatusRules(conf, batchField, value, targetRows);
-        if (ruleErr.Length > 0) { this.Fail(400, "0004", ruleErr); return; }
-        string hookErr = await this.OnStatusChanging(batchField, value, targetRows);
-        if (hookErr.Length > 0) { this.Fail(400, "0004", hookErr); return; }
-
-        int updated = await this.ApplyStatusWrite(conf, def, batchField, value, checkedIds, targetRows);
-        await this.OnStatusChanged(batchField, value, targetRows);
+        int updated = await this.RunStatusWriteAsync(conf, def, batchField, value, checkedIds, targetRows);
+        if (updated < 0) { return; }
         await this.Note(conf.title + "·批量",
             Convert.ToString(checkedIds.Count) + " 条", updated > 0, batchField + "=" + value);
         this.Saved(Lang.T("已更新") + " " + Convert.ToString(updated) + " " + Lang.T("条记录"));
@@ -678,13 +653,8 @@ public abstract class CrudScreenController : AdminController {
             return;
         }
 
-        string ruleErr = CheckStatusRules(conf, field, effectiveVal, targetRows);
-        if (ruleErr.Length > 0) { this.Fail(400, "0004", ruleErr); return; }
-        string hookErr = await this.OnStatusChanging(field, effectiveVal, targetRows);
-        if (hookErr.Length > 0) { this.Fail(400, "0004", hookErr); return; }
-
-        int n = await this.ApplyStatusWrite(conf, def, field, effectiveVal, checkedIds, targetRows);
-        await this.OnStatusChanged(field, effectiveVal, targetRows);
+        int n = await this.RunStatusWriteAsync(conf, def, field, effectiveVal, checkedIds, targetRows);
+        if (n < 0) { return; }
         await this.Note(conf.title + "·编辑字段",
             "#" + Convert.ToString(id) + " " + field, n > 0, effectiveVal);
         this.Saved(value == "~" ? (effectiveVal == "1" ? "已启用" : "已停用") : "已保存");
@@ -712,9 +682,7 @@ public abstract class CrudScreenController : AdminController {
         int cap = conf.maxExportRows > 0 ? conf.maxExportRows : 5000;
         if (cap > 50000) { cap = 50000; }
 
-        DbTable t = DbTable.Of(this.Held(), conf.table);
-        DbTableQuery rq = Apply(t.Query(), conds);
-        rq = await this.Scoped(rq, conf);
+        DbTableQuery rq = await this.FilteredQueryAsync(conf, conds);
         if (conf.orderDesc) { rq = rq.OrderByDesc(conf.orderCol); }
         else { rq = rq.OrderBy(conf.orderCol); }
         DbResult r = await rq.Limit(cap).ToResultAsync();
@@ -989,6 +957,37 @@ public abstract class CrudScreenController : AdminController {
         return false;
     }
 
+    private static List<string> PickTwoCols(string keyCol, string labelCol) {
+        List<string> pick = new List<string>();
+        pick.Add(keyCol);
+        if (labelCol != keyCol) { pick.Add(labelCol); }
+        return pick;
+    }
+
+    private async DbTableQuery FilteredQueryAsync(CrudConf conf, List<OrmCond> conds) {
+        DbTableQuery q = Apply(DbTable.Of(this.Held(), conf.table).Query(), conds);
+        return await this.Scoped(q, conf);
+    }
+
+    private async int RunStatusWriteAsync(CrudConf conf, StrMap def, string field, string value,
+                                          List<int> checkedIds, List<StrMap> targetRows) {
+        string ruleErr = CheckStatusRules(conf, field, value, targetRows);
+        if (ruleErr.Length > 0) { this.Fail(400, "0004", ruleErr); return -1; }
+        string hookErr = await this.OnStatusChanging(field, value, targetRows);
+        if (hookErr.Length > 0) { this.Fail(400, "0004", hookErr); return -1; }
+        int updated = await this.ApplyStatusWrite(conf, def, field, value, checkedIds, targetRows);
+        await this.OnStatusChanged(field, value, targetRows);
+        return updated;
+    }
+
+    private static DbValues BuildStatusValues(CrudConf conf, bool isInt, string field, string val, long now) {
+        DbValues row = new DbValues();
+        if (isInt) { row.Set(field, Filter.ToLong(val, 0)); }
+        else { row.Set(field, val); }
+        if (conf.stampUpdated.Length > 0) { row.Set(conf.stampUpdated, now); }
+        return row;
+    }
+
     private async int ApplyStatusWrite(CrudConf conf, StrMap def, string field, string value,
                                        List<int> ids, List<StrMap> targetRows) {
         bool isInt = def.Get("type") == "int";
@@ -1006,24 +1005,17 @@ public abstract class CrudScreenController : AdminController {
             }
             int totalUpdated = 0;
             if (toOne.Count > 0) {
-                DbValues v1 = new DbValues();
-                if (isInt) { v1.Set(field, 1L); } else { v1.Set(field, "1"); }
-                if (conf.stampUpdated.Length > 0) { v1.Set(conf.stampUpdated, now); }
-                totalUpdated = totalUpdated + await t.Query().WhereIn("id", toOne).ExecuteUpdateAsync(v1);
+                totalUpdated = totalUpdated + await t.Query().WhereIn("id", toOne)
+                    .ExecuteUpdateAsync(BuildStatusValues(conf, isInt, field, "1", now));
             }
             if (toZero.Count > 0) {
-                DbValues v0 = new DbValues();
-                if (isInt) { v0.Set(field, 0L); } else { v0.Set(field, "0"); }
-                if (conf.stampUpdated.Length > 0) { v0.Set(conf.stampUpdated, now); }
-                totalUpdated = totalUpdated + await t.Query().WhereIn("id", toZero).ExecuteUpdateAsync(v0);
+                totalUpdated = totalUpdated + await t.Query().WhereIn("id", toZero)
+                    .ExecuteUpdateAsync(BuildStatusValues(conf, isInt, field, "0", now));
             }
             return totalUpdated;
         }
 
-        DbValues row = new DbValues();
-        if (isInt) { row.Set(field, Filter.ToLong(value, 0)); }
-        else { row.Set(field, value); }
-        if (conf.stampUpdated.Length > 0) { row.Set(conf.stampUpdated, now); }
+        DbValues row = BuildStatusValues(conf, isInt, field, value, now);
         if (ids.Count == 1) {
             return await t.UpdateAsync(row, "id", ids[0]);
         }
@@ -1039,14 +1031,12 @@ public abstract class CrudScreenController : AdminController {
                 AdminUiProtocol.WriteSummaryItem(sw, s.label,
                     s.prefix + Convert.ToString(total) + s.suffix, s.tone);
             } else if (s.kind == "count_eq" && Gen.Safe(s.col)) {
-                DbTableQuery cq = Apply(DbTable.Of(this.Held(), conf.table).Query(), conds);
-                cq = await this.Scoped(cq, conf);
+                DbTableQuery cq = await this.FilteredQueryAsync(conf, conds);
                 long cnt = await cq.WhereEq(s.col, s.eqValue).CountAsync();
                 AdminUiProtocol.WriteSummaryItem(sw, s.label,
                     s.prefix + Convert.ToString(cnt) + s.suffix, s.tone);
             } else if (s.kind == "sum" && Gen.Safe(s.col)) {
-                DbTableQuery sq = Apply(DbTable.Of(this.Held(), conf.table).Query(), conds);
-                sq = await this.Scoped(sq, conf);
+                DbTableQuery sq = await this.FilteredQueryAsync(conf, conds);
                 string expr = "COALESCE(SUM(" + sq.qb.Quote(s.col) + "), 0)";
                 string raw = await this.Held().ExecuteScalarAsync(
                     sq.qb.BuildSelectParams(expr), sq.qb.SelectParams());
@@ -1091,17 +1081,13 @@ public abstract class CrudScreenController : AdminController {
 
     /* 计数：声明条件下的总行数（分页不参与）。 */
     public async long CountRows(CrudConf conf, List<OrmCond> conds) {
-        DbTable t = DbTable.Of(this.Held(), conf.table);
-        DbTableQuery q = Apply(t.Query(), conds);
-        q = await this.Scoped(q, conf);
+        DbTableQuery q = await this.FilteredQueryAsync(conf, conds);
         return await q.CountAsync();
     }
 
     /* 取页：条件 + 排序 + 分页 → 关联表批量回填 → OnRows 钩子；同时记下本页键集。 */
     public async List<StrMap> LoadRows(CrudConf conf, List<OrmCond> conds, ListQuery q) {
-        DbTable t = DbTable.Of(this.Held(), conf.table);
-        DbTableQuery rq = Apply(t.Query(), conds);
-        rq = await this.Scoped(rq, conf);
+        DbTableQuery rq = await this.FilteredQueryAsync(conf, conds);
         if (conf.orderDesc) { rq = rq.OrderByDesc(conf.orderCol); }
         else { rq = rq.OrderBy(conf.orderCol); }
         DbResult r = await rq.Page(q.Limit(), q.Skip()).ToResultAsync();
@@ -1114,17 +1100,14 @@ public abstract class CrudScreenController : AdminController {
     /* 行键集 = 结果集列名 + 声明的虚拟列（去重）。 */
     public void LoadKeys(CrudConf conf, DbResult r) {
         List<string> keys = new List<string>();
+        HashSet<string> seen = new HashSet<string>();
         if (r != null) {
             for (int j = 0; j < r.columnNames.Count; j = j + 1) {
-                keys.Add(r.columnNames[j]);
+                if (seen.Add(r.columnNames[j])) { keys.Add(r.columnNames[j]); }
             }
         }
         for (int i = 0; i < conf.vcols.Count; i = i + 1) {
-            bool has = false;
-            for (int j = 0; j < keys.Count; j = j + 1) {
-                if (keys[j] == conf.vcols[i]) { has = true; break; }
-            }
-            if (!has) { keys.Add(conf.vcols[i]); }
+            if (seen.Add(conf.vcols[i])) { keys.Add(conf.vcols[i]); }
         }
         this.rowKeys = keys;
     }
