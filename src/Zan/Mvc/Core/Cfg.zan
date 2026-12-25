@@ -13,7 +13,7 @@ public class Cfg {
     public static AuthCfg Auth = AuthCfg.Defaults();
     public static MetricsCfg Metrics = MetricsCfg.Defaults();
     public static JobCfg Job = JobCfg.Defaults();
-    public static ClusterCfg Cluster = ClusterCfg.Defaults();
+
     public static CorsCfg Cors = CorsCfg.Defaults();
     public static SecurityCfg Security = SecurityCfg.Defaults();
     public static SaasCfg Saas = SaasCfg.Defaults();
@@ -177,7 +177,7 @@ public class Cfg {
         Storage.pathStyle = EnvBool("ZAN_STORAGE_PATH_STYLE", Storage.pathStyle);
         Storage.allowPrivateEndpoint = EnvBool("ZAN_STORAGE_ALLOW_PRIVATE", Storage.allowPrivateEndpoint);
         Job.enabled = EnvBool("ZAN_JOB_ENABLED", Job.enabled);
-        Cluster.enabled = EnvBool("ZAN_CLUSTER_ENABLED", Cluster.enabled);
+
         Saas.enabled = EnvBool("ZAN_SAAS_ENABLED", Saas.enabled);
         Saas.baseDomain = EnvStr("ZAN_SAAS_BASE_DOMAIN", Saas.baseDomain);
         Saas.platformDomain = EnvStr("ZAN_SAAS_PLATFORM_DOMAIN", Saas.platformDomain);
@@ -308,9 +308,7 @@ public class Cfg {
 
         Job.enabled = doc.PathBool("job.enabled", Job.enabled);
 
-        Cluster.enabled = doc.PathBool("cluster.enabled", Cluster.enabled);
-        Cluster.bus = doc.PathStr("cluster.bus", Cluster.bus);
-        Cluster.channel = doc.PathStr("cluster.channel", Cluster.channel);
+
 
         Cors.enabled = doc.PathBool("cors.enabled", Cors.enabled);
         Cors.allowOrigin = doc.PathStr("cors.allowOrigin", Cors.allowOrigin);

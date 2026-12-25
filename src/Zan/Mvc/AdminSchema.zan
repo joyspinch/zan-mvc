@@ -43,7 +43,6 @@ public class AdminSchema {
             Meta.For<SysMediaFile>(),
             Meta.For<SysMenu>(),
             Meta.For<SysOperationLog>(),
-            Meta.For<SysRateBucket>(),
             Meta.For<SysRole>(),
             Meta.For<SysRoleGrant>(),
             Meta.For<SysSchemaMigration>(),
@@ -51,12 +50,10 @@ public class AdminSchema {
             Meta.For<SysUser>(),
             Meta.For<SysUserRole>(),
             Meta.For<SysUserScope>(),
-            Meta.For<SysVerifyCode>(),
             Meta.For<SysWikiDoc>(),
             Meta.For<SysWikiRevision>(),
             Meta.For<SysWikiSpace>(),
             Meta.For<MetricError>(),
-            Meta.For<MetricLive>(),
             Meta.For<MetricMinute>(),
             Meta.For<MetricSql>()
         };

@@ -1,15 +1,64 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Zan.Json;
+using Zan.Net;
+using Zan.Web;
 
 namespace Zan.Mvc.Services;
 
+/* 跨 Worker 实时指标共享面板：基于匿名 SharedTable（WEB_MVC_METRICS_LIVE）零查库发布与汇总，
+   彻底消除每 2 秒一次的 MetricLive 数据库写放大。 */
 public class MetricsCluster {
-    /* 发布间隔 2 秒，秒级数据失效阈值 30 秒；累加总量不受失效阈值影响。 */
+    public static const string ShareLive = "WEB_MVC_METRICS_LIVE";
     public static const int PublishSeconds = 2;
     public static const int FreshSeconds = 30;
+    private static const int MaxWorkers = 64;
 
-    /* 每个 worker 一个后台协程，定期发布快照。 */
+    private static SharedTable liveTable = null;
+    private static object liveLock = new object();
+
+    public static bool Open() {
+        lock (liveLock) {
+            if (liveTable != null && liveTable.IsOpen()) { return true; }
+            long h = Worker.InheritedHandle(ShareLive);
+            bool attach = h != 0 || ProcessHost.IsWorker();
+            if (attach && h == 0) { return false; }
+            SharedTable t = null;
+            try {
+                if (attach) {
+                    t = SharedTable.Attach(h);
+                    if (!t.IsOpen()) { return false; }
+                } else {
+                    t = new SharedTable("", MaxWorkers);
+                    t.KeySize(16);
+                    t.ColumnInt("pid");
+                    t.ColumnInt("updated");
+                    t.ColumnString("snapshot", 16384);
+                    t.ColumnString("series", 32768);
+                    if (!t.CreateAnonymous()) { return false; }
+                    Worker.ShareHandle(ShareLive, t.OsHandle());
+                }
+                t.Label("web mvc metrics live");
+                liveTable = t;
+                t = null;
+                return true;
+            } finally {
+                if (t != null) { t.Close(); }
+            }
+        }
+    }
+
+    private static bool EnsureOpen() {
+        if (liveTable != null && liveTable.IsOpen()) { return true; }
+        return Open();
+    }
+
+    private static string WorkerKey(int wid) {
+        return "w" + Convert.ToString(wid);
+    }
+
+    /* 每个 worker 一个后台协程，定期发布快照到共享内存表。 */
     public static async void Loop() {
         int gen = MetricsStore.LoopGeneration();
         while (true) {
@@ -25,61 +74,39 @@ public class MetricsCluster {
         }
     }
 
-    /* 覆写本 worker 的实时行（快照 + 时序）。 */
+    /* 覆写本 worker 的共享内存实时行（快照 + 时序），零 DB 写入。 */
     public static async void Publish() {
-        if (!MetricsStore.Ready()) { return; }
         WebApp app = WebHost.Current();
-        if (app == null) { return; }
-        IDbConnection db = await MetricsStore.Lease();
-        if (db == null) { return; }
-        IZanSql fsql = ZanSql.FromConnection(db);
-        try {
-            MetricLive row = new MetricLive();
-            row.worker = ProcessHost.WorkerId();
-            row.pid = ProcessHost.Pid();
-            row.updated = (long)WebApp.NowSeconds();
-            row.snapshot = app.MetricsJson();
-            row.series = app.MetricsSeriesJson(120);
-            /* 按 worker 主键冲突时覆写非计数列。 */
-            int _n = await fsql.Insert<MetricLive>(row)
-                .OnConflict(a => a.worker)
-                .ExecuteAffrowsAsync();
-        } catch (Exception ex) {
-            Console.WriteLine("[metrics] live publish failed: " + ex.Message);
-        } finally {
-            MetricsStore.Give(db);
-        }
+        if (app == null || !EnsureOpen()) { return; }
+        string k = WorkerKey(ProcessHost.WorkerId());
+        bool _p = liveTable.SetInt(k, "pid", (long)ProcessHost.Pid());
+        bool _u = liveTable.SetInt(k, "updated", (long)WebApp.NowSeconds());
+        bool _s1 = liveTable.SetString(k, "snapshot", app.MetricsJson());
+        bool _s2 = liveTable.SetString(k, "series", app.MetricsSeriesJson(120));
     }
 
     /* 读取所有 worker 发布的指定列（snapshot 或 series）及年龄，可选时效过滤。 */
     public static async List<LiveRow> LiveRows(string col, int maxAgeSec) {
         List<LiveRow> outp = new List<LiveRow>();
-        if (!MetricsStore.Ready()) { return outp; }
-        IDbConnection db = await MetricsStore.Lease();
-        if (db == null) { return outp; }
-        IZanSql fsql = ZanSql.FromConnection(db);
-        try {
-            long now = (long)WebApp.NowSeconds();
-            long cut = now - (long)maxAgeSec;
-            bool fresh = maxAgeSec > 0;
-            List<MetricLive> rows = await fsql.Select<MetricLive>()
-                .WhereIf(fresh, a => a.updated >= cut)
-                .OrderBy(a => a.worker)
-                .ToListAsync();
-            for (int i = 0; i < rows.Count; i = i + 1) {
-                MetricLive m = rows[i];
-                LiveRow w = new LiveRow();
-                w.worker = m.worker;
-                w.age = now - m.updated;
-                if (w.age < 0) { w.age = 0; }
-                /* 根据参数选择返回 snapshot 或 series 字段。 */
-                w.json = col == "series" ? m.series : m.snapshot;
-                outp.Add(w);
-            }
-        } catch (Exception ex) {
-            Console.WriteLine("[metrics] live rows query failed: " + ex.Message);
-        } finally {
-            MetricsStore.Give(db);
+        if (!EnsureOpen()) { return outp; }
+        long now = (long)WebApp.NowSeconds();
+        long cut = now - (long)maxAgeSec;
+        bool fresh = maxAgeSec > 0;
+        string colName = col == "series" ? "series" : "snapshot";
+        for (int wid = 0; wid < MaxWorkers; wid = wid + 1) {
+            string k = WorkerKey(wid);
+            if (!liveTable.Exists(k)) { continue; }
+            long upd = liveTable.GetInt(k, "updated");
+            if (upd <= 0L) { continue; }
+            if (fresh && upd < cut) { continue; }
+            string json = liveTable.GetString(k, colName);
+            if (json.Length == 0) { continue; }
+            LiveRow w = new LiveRow();
+            w.worker = wid;
+            w.age = now - upd;
+            if (w.age < 0) { w.age = 0; }
+            w.json = json;
+            outp.Add(w);
         }
         return outp;
     }

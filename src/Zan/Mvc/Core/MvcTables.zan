@@ -53,6 +53,11 @@ public class MvcTables {
         return kv != null && kv.IsOpen();
     }
 
+    public static bool EnsureReady() {
+        if (kv != null && kv.IsOpen()) { return true; }
+        return Open(16384);
+    }
+
     public static SharedTable Kv() {
         return kv;
     }

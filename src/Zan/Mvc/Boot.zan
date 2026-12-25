@@ -503,6 +503,9 @@ public partial class Boot {
             if (!MvcTables.Open()) {
                 Console.WriteLine("[mvc] shared kv table unavailable");
             }
+            if (!MetricsCluster.Open()) {
+                Console.WriteLine("[metrics] shared live table unavailable");
+            }
             if (!PermTable.Open()) {
                 Console.WriteLine("[rbac] shared memory unavailable");
             }

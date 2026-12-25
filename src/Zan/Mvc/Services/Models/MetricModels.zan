@@ -17,17 +17,6 @@ public class MetricError {
     public string detail;
 }
 
-/* 每个工作进程的实时快照行，按 worker id 主键覆盖更新。 */
-[Table(Name = "metrics_live")]
-public class MetricLive {
-    [Column(IsPrimary = true, IsIdentity = false)]
-    public int worker;
-    public int pid;
-    public long updated;
-    public string snapshot;
-    public string series;
-}
-
 /* 单接口单分钟流量指标（调用/错误/耗时/流式帧数/字节），同时作为 metrics_minute 表实体。 */
 [Table(Name = "metrics_minute")]
 public class MetricMinute {

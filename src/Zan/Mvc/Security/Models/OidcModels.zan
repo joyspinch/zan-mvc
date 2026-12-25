@@ -1,13 +1,14 @@
-using System;
 using System.Collections.Generic;
-using Zan.Data;
-using Zan.Data.Orm;
-using Zan.Json;
-using Zan.Net.External;
-using Zan.Net.Http;
-using Zan.Net.Http.Client;
-using Zan.Security.Cryptography;
 using System.Text;
+using System;
+using Zan.Data.Orm;
+using Zan.Data;
+using Zan.Json;
+using Zan.Mvc.Model;
+using Zan.Net.External;
+using Zan.Net.Http.Client;
+using Zan.Net.Http;
+using Zan.Security.Cryptography;
 
 namespace Zan.Mvc.Security;
 
@@ -32,4 +33,25 @@ public class OidcConfig {
         if (this.issuer.Length > 0) { return true; }
         return this.authorizeUrl.Length > 0 && this.tokenUrl.Length > 0 && this.userInfoUrl.Length > 0;
     }
+}
+
+public class OidcDiscoveryDoc {
+    public string authorizeUrl = "";
+    public string tokenUrl = "";
+    public string userInfoUrl = "";
+    public long expiresAt = 0L;
+}
+
+public class OidcIdentity {
+    public string sub = "";
+    public string email = "";
+    public bool emailVerified = false;
+    public string username = "";
+    public string name = "";
+}
+
+public class OidcProvisionResult {
+    public SysUser user = null;
+    public int httpStatus = 200;
+    public string error = "";
 }

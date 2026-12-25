@@ -1,0 +1,110 @@
+using System;
+
+namespace Zan.Mvc;
+
+/* 声明式关联表批量回填描述（禁止 SQL JOIN，统一走单表 WhereIn + 内存键控缝合）。 */
+public class CrudRelSpec {
+    public string fkCol = "";
+    public string targetTable = "";
+    public string targetKeyCol = "id";
+    public string labelCol = "";
+    public string intoCol = "";
+    public string fallback = "";
+    public string scopeCol = "";
+}
+
+/* 行/批状态流转前置守卫规则：限制 field 变更（或变更为 toValue，空串=任意目标值）时，原值必须落在 allowedFromCsv（逗号分隔）内。 */
+public class CrudStatusRule {
+    public string field = "";
+    public string allowedFromCsv = "";
+    public string toValue = "";
+    public string rejectMsg = "";
+}
+
+/* 列表顶部汇总卡片声明：kind 取 total（复用总行数零额外 SQL）、count_eq（条件计数）、sum（64位定标求和）。 */
+public class CrudSummarySpec {
+    public string kind = "";
+    public string label = "";
+    public string col = "";
+    public string eqValue = "";
+    public int scaleDiv = 1;
+    public string prefix = "";
+    public string suffix = "";
+    public string tone = "";
+}
+
+public class FormField {
+    public string kind;
+    public string type;
+    public string label;
+    public string name;
+    public string value;
+    public string ph;
+    public string options;
+    public string dictCode;
+    public string lookupTable = "";
+    public string lookupKey = "";
+    public string lookupLabel = "";
+    public string lookupScopeCol = "";
+    public string blank;
+    public string pattern;
+    public string showWhenField;
+    public string showWhenValues;
+    public List<StrMap> rows;
+    public int max;
+    public int min;
+    public bool hasMax;
+    public bool hasMin;
+    public int areaRows;
+    public bool required;
+    public bool span;
+    public bool onlyNew;
+    public bool onlyEdit;
+}
+
+public class ListButton {
+    public string type;
+    public string name;
+    public string url;
+    public string field = "";
+    public string value;
+    public string confirm;
+}
+
+public class ListCol {
+    public string field;
+    public string title;
+    public string kind;
+    public string width;
+    public string opts;
+    public string dictCode;
+}
+
+/* 行内操作声明（见 ListPage.Ops）。args 为空 = 对话框链接，非空 =
+   POST 的 data-args 模板（{field} 以行值替换）；perm u/d/"" 门控可见性。 */
+
+public class ListFilter {
+    public string type;
+    public string title;
+    public string name;
+    public string col;
+    public string ph;
+    public string options;
+    public string dictCode;
+    public string lookupTable = "";
+    public string lookupKey = "";
+    public string lookupLabel = "";
+    public string lookupScopeCol = "";
+    public string url;
+}
+
+public class ListOps {
+    public string name;
+    public string url;
+    public string field = "";
+    public string value = "";
+    public string confirm;
+    public string args;
+    public string perm;
+    public bool newTab;
+}

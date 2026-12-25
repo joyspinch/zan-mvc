@@ -125,7 +125,7 @@ public class CacheContext {
                 return await DistributedStateStore.IssueCodeAsync(
                     key, cooldownKey, ipKey, code, seconds, cooldownSeconds, windowSeconds, maxSends);
             }
-            if (Cfg.Worker.count != 1 || Cfg.Cluster.enabled) { return -1; }
+            if (Cfg.Worker.count != 1) { return -1; }
             lock (this.localLock) {
                 if (this.LocalGet(cooldownKey).Length > 0) { return 0; }
                 int count = Filter.ToInt(this.LocalGet(ipKey), 0);
@@ -180,7 +180,7 @@ public class CacheContext {
             if (DistributedStateStore.CanUseDb()) {
                 return await DistributedStateStore.UpsertCodeAsync(key, code, seconds);
             }
-            if (Cfg.Worker.count != 1 || Cfg.Cluster.enabled) { return false; }
+            if (Cfg.Worker.count != 1) { return false; }
             lock (this.localLock) {
                 this.LocalSetTtl(key, code, seconds);
                 this.LocalDel(tryKey);
@@ -212,7 +212,7 @@ public class CacheContext {
             if (DistributedStateStore.CanUseDb()) {
                 return await DistributedStateStore.ConsumeCodeAsync(key, code, CodeMaxTries);
             }
-            if (Cfg.Worker.count != 1 || Cfg.Cluster.enabled) { return false; }
+            if (Cfg.Worker.count != 1) { return false; }
             lock (this.localLock) {
                 int tries = Filter.ToInt(this.LocalGet(tryKey), 0);
                 if (tries >= CodeMaxTries) {

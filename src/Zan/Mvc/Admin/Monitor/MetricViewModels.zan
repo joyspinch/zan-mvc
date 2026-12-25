@@ -1,0 +1,33 @@
+using System.Collections.Generic;
+using System;
+
+namespace Zan.Mvc.Admin.Monitor;
+
+public class MetricWindow {
+    public long from;
+    public long to;
+    public int hours;
+    public bool dated;
+    public bool invalid;
+    public string day;
+    public string day2;
+}
+
+public class MetricsExportDoc {
+    public long from;
+    public long to;
+    public long step_seconds;
+    public List<MetricsRowDoc> rows;
+}
+
+public class MetricsRowDoc {
+    public long bucket;
+    public string method;
+    public string path;
+    public long calls;
+    public long errors;
+    public long avg_us;
+    public long max_us;
+    public long frames;
+    public long bytes;
+}

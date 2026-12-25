@@ -1,24 +1,16 @@
 using System;
 using Zan.Data;
-using Zan.Data.Orm;
 using Zan.Security.Cryptography;
-using Zan.Web;
 
 using Zan.Mvc.Core;
-using Zan.Mvc.Model;
 
 namespace Zan.Mvc.Services;
 
-/* 跨 Worker 共享状态存储：
-   优先走原生 MvcTables（SharedTable 零查库零 Redis 原子操作），
-   未开启共享表（如独立单元测试）时自动回退到纯 ORM 数据库表。 */
+/* 跨 Worker 共享状态存储：统一基于原生 MvcTables（SharedTable 原子操作），
+   彻底移除 DB 双轨回退与 16 次乐观锁自旋样板，保持全部外部 API 签名不变。 */
 public class DistributedStateStore {
-    private static long lastGcAt = 0L;
-
     public static bool CanUseDb() {
-        if (MvcTables.Ready()) { return true; }
-        AppServices sv = AppServices.Current();
-        return sv != null && sv.Db() != null;
+        return MvcTables.Ready();
     }
 
     private static string NormKey(string raw) {
@@ -43,171 +35,52 @@ public class DistributedStateStore {
         return Hex.Encode(digest, 32);
     }
 
-    private static async void MaybePruneOnDbAsync(IDbConnection db, long now) {
-        if (db == null) { return; }
-        if (now - lastGcAt < 120L) { return; }
-        lastGcAt = now;
-        long cutoff = now - 60L;
-        try {
-            int _c1 = await db.Delete<SysVerifyCode>().WhereLt("expireAt", cutoff).ExecuteAffrowsAsync();
-            int _c2 = await db.Delete<SysRateBucket>().WhereLt("expireAt", cutoff).ExecuteAffrowsAsync();
-        } catch (Exception _ex) {
-            /* 顺带清理过期行失败不影响主流程 */
-        }
-    }
-
     public static async bool IsBucketAliveOnDbAsync(IDbConnection db, string rawKey) {
-        string key = NormKey(rawKey);
-        if (key.Length == 0) { return false; }
-        if (MvcTables.Ready()) {
-            return MvcTables.GetInt(ShmKey("b:", key)) > 0L;
-        }
-        if (db == null) { return false; }
-        long now = WebApp.NowSeconds();
-        SysRateBucket cur = await db.Select<SysRateBucket>().WhereEq("bucketKey", key).FirstAsync();
-        return cur != null && cur.expireAt > now && cur.countVal > 0L;
+        return await IsBucketAliveAsync(rawKey);
     }
 
     public static async bool IsBucketAliveAsync(string rawKey) {
         string key = NormKey(rawKey);
-        if (key.Length == 0) { return false; }
-        if (MvcTables.Ready()) {
-            return MvcTables.GetInt(ShmKey("b:", key)) > 0L;
-        }
-        AppServices sv = AppServices.Current();
-        if (sv == null || sv.Db() == null) { return false; }
-        IDbConnection db = await sv.Db().Acquire();
-        if (db == null) { return false; }
-        try {
-            return await IsBucketAliveOnDbAsync(db, rawKey);
-        } finally {
-            sv.Db().Release(db);
-        }
+        if (key.Length == 0 || !MvcTables.EnsureReady()) { return false; }
+        return MvcTables.GetInt(ShmKey("b:", key)) > 0L;
     }
 
     public static async long GetWindowCountOnDbAsync(IDbConnection db, string rawKey) {
-        string key = NormKey(rawKey);
-        if (key.Length == 0) { return 0L; }
-        if (MvcTables.Ready()) {
-            long v = MvcTables.GetInt(ShmKey("b:", key));
-            return v > 0L ? v : 0L;
-        }
-        if (db == null) { return 0L; }
-        long now = WebApp.NowSeconds();
-        SysRateBucket cur = await db.Select<SysRateBucket>().WhereEq("bucketKey", key).FirstAsync();
-        if (cur == null || cur.expireAt <= now) { return 0L; }
-        return cur.countVal > 0L ? cur.countVal : 0L;
+        return await GetWindowCountAsync(rawKey);
     }
 
     public static async long GetWindowCountAsync(string rawKey) {
         string key = NormKey(rawKey);
-        if (key.Length == 0) { return 0L; }
-        if (MvcTables.Ready()) {
-            long v = MvcTables.GetInt(ShmKey("b:", key));
-            return v > 0L ? v : 0L;
-        }
-        AppServices sv = AppServices.Current();
-        if (sv == null || sv.Db() == null) { return 0L; }
-        IDbConnection db = await sv.Db().Acquire();
-        if (db == null) { return 0L; }
-        try {
-            return await GetWindowCountOnDbAsync(db, rawKey);
-        } finally {
-            sv.Db().Release(db);
-        }
+        if (key.Length == 0 || !MvcTables.EnsureReady()) { return 0L; }
+        long v = MvcTables.GetInt(ShmKey("b:", key));
+        return v > 0L ? v : 0L;
     }
 
     /* 固定窗/配额预占累加：maxVal > 0 时超限直接返回 false；maxVal <= 0 表示无上限纯计数累加。 */
     public static async bool TryAcquireWindowOnDbAsync(
         IDbConnection db, string rawKey, long delta, long maxVal, int windowSeconds) {
-        string key = NormKey(rawKey);
-        if (key.Length == 0 || windowSeconds <= 0) { return false; }
-        long step = delta > 0L ? delta : 1L;
-        if (maxVal > 0L && step > maxVal) { return false; }
-
-        if (MvcTables.Ready()) {
-            string sk = ShmKey("b:", key);
-            if (maxVal > 0L && step == 1L) {
-                return MvcTables.RateAllow(sk, (long)windowSeconds * 1000L, maxVal);
-            }
-            long next = MvcTables.Inc(sk, step);
-            if (maxVal > 0L && next > maxVal) {
-                long _rb = MvcTables.Inc(sk, -step);
-                return false;
-            }
-            if (next == step) {
-                bool _e = MvcTables.Kv().Expire(sk, (long)windowSeconds * 1000L);
-            }
-            return true;
-        }
-
-        if (db == null) { return false; }
-        long now = WebApp.NowSeconds();
-        await MaybePruneOnDbAsync(db, now);
-
-        for (int attempt = 0; attempt < 16; attempt = attempt + 1) {
-            UpdateQuery<SysRateBucket> fastUpd = db.Update<SysRateBucket>()
-                .SetIncr("countVal", step)
-                .SetIncr("version", 1L)
-                .WhereEq("bucketKey", key)
-                .WhereGt("expireAt", now);
-            if (maxVal > 0L) {
-                fastUpd.WhereLt("countVal", maxVal - step + 1L);
-            }
-            int fastInc = await fastUpd.ExecuteAffrowsAsync();
-            if (fastInc > 0) { return true; }
-
-            SysRateBucket cur = await db.Select<SysRateBucket>().WhereEq("bucketKey", key).FirstAsync();
-            if (cur == null) {
-                SysRateBucket fresh = new SysRateBucket();
-                fresh.bucketKey = key;
-                fresh.countVal = step;
-                fresh.windowStart = now;
-                fresh.expireAt = now + (long)windowSeconds;
-                fresh.version = 1L;
-                try {
-                    int ins = await db.Insert<SysRateBucket>(fresh)
-                        .OnConflict("bucketKey")
-                        .IfExistsDoNothing()
-                        .ExecuteAffrowsAsync();
-                    if (ins > 0) { return true; }
-                } catch (Exception _ex) {
-                }
-                continue;
-            }
-            if (cur.expireAt <= now) {
-                int rst = await db.Update<SysRateBucket>()
-                    .Set("countVal", step)
-                    .Set("windowStart", now)
-                    .Set("expireAt", now + (long)windowSeconds)
-                    .Set("version", cur.version + 1L)
-                    .WhereEq("bucketKey", key)
-                    .WhereEq("version", cur.version)
-                    .ExecuteAffrowsAsync();
-                if (rst > 0) { return true; }
-                continue;
-            }
-            long curVal = cur.countVal > 0L ? cur.countVal : 0L;
-            if (maxVal > 0L && curVal + step > maxVal) {
-                return false;
-            }
-        }
-        return false;
+        return await TryAcquireWindowAsync(rawKey, delta, maxVal, windowSeconds);
     }
 
     public static async bool TryAcquireWindowAsync(string rawKey, long delta, long maxVal, int windowSeconds) {
-        if (MvcTables.Ready()) {
-            return await TryAcquireWindowOnDbAsync(null, rawKey, delta, maxVal, windowSeconds);
+        string key = NormKey(rawKey);
+        if (key.Length == 0 || windowSeconds <= 0 || !MvcTables.EnsureReady()) { return false; }
+        long step = delta > 0L ? delta : 1L;
+        if (maxVal > 0L && step > maxVal) { return false; }
+
+        string sk = ShmKey("b:", key);
+        if (maxVal > 0L && step == 1L) {
+            return MvcTables.RateAllow(sk, (long)windowSeconds * 1000L, maxVal);
         }
-        AppServices sv = AppServices.Current();
-        if (sv == null || sv.Db() == null) { return false; }
-        IDbConnection db = await sv.Db().Acquire();
-        if (db == null) { return false; }
-        try {
-            return await TryAcquireWindowOnDbAsync(db, rawKey, delta, maxVal, windowSeconds);
-        } finally {
-            sv.Db().Release(db);
+        long next = MvcTables.Inc(sk, step);
+        if (maxVal > 0L && next > maxVal) {
+            long _rb = MvcTables.Inc(sk, -step);
+            return false;
         }
+        if (next == step) {
+            bool _e = MvcTables.Kv().Expire(sk, (long)windowSeconds * 1000L);
+        }
+        return true;
     }
 
     public static async void IncrementWindowAsync(string rawKey, long delta, int windowSeconds) {
@@ -216,232 +89,70 @@ public class DistributedStateStore {
 
     public static async void SetBucketTtlOnDbAsync(IDbConnection db, string rawKey, long val, int ttlSeconds) {
         string key = NormKey(rawKey);
-        if (key.Length == 0 || ttlSeconds <= 0) { return; }
-        if (MvcTables.Ready()) {
-            bool _ok = MvcTables.SetInt(ShmKey("b:", key), val, (long)ttlSeconds * 1000L);
-            return;
-        }
-        if (db == null) { return; }
-        long now = WebApp.NowSeconds();
-        int _d = await db.Delete<SysRateBucket>().WhereEq("bucketKey", key).ExecuteAffrowsAsync();
-        SysRateBucket row = new SysRateBucket();
-        row.bucketKey = key;
-        row.countVal = val;
-        row.windowStart = now;
-        row.expireAt = now + (long)ttlSeconds;
-        row.version = 1L;
-        try {
-            int ins = await db.Insert<SysRateBucket>(row)
-                .OnConflict("bucketKey")
-                .IfExistsDoNothing()
-                .ExecuteAffrowsAsync();
-            if (ins == 0) {
-                int _u = await db.Update<SysRateBucket>()
-                    .Set("countVal", val)
-                    .Set("windowStart", now)
-                    .Set("expireAt", now + (long)ttlSeconds)
-                    .WhereEq("bucketKey", key)
-                    .ExecuteAffrowsAsync();
-            }
-        } catch (Exception _ex) {
-            MvcFailure.Report(null, "mvc.state.set_bucket_ttl", _ex);
-        }
+        if (key.Length == 0 || ttlSeconds <= 0 || !MvcTables.EnsureReady()) { return; }
+        bool _ok = MvcTables.SetInt(ShmKey("b:", key), val, (long)ttlSeconds * 1000L);
     }
 
     public static async void ReleaseDeltaOnDbAsync(IDbConnection db, string rawKey, long releaseDelta) {
         string key = NormKey(rawKey);
-        if (key.Length == 0 || releaseDelta <= 0L) { return; }
-        if (MvcTables.Ready()) {
-            string sk = ShmKey("b:", key);
-            long next = MvcTables.Inc(sk, -releaseDelta);
-            if (next <= 0L) { bool _d = MvcTables.Del(sk); }
-            return;
-        }
-        if (db == null) { return; }
-        long now = WebApp.NowSeconds();
-        for (int attempt = 0; attempt < 6; attempt = attempt + 1) {
-            SysRateBucket cur = await db.Select<SysRateBucket>().WhereEq("bucketKey", key).FirstAsync();
-            if (cur == null || cur.expireAt <= now) { return; }
-            long next = cur.countVal - releaseDelta;
-            if (next <= 0L) {
-                int del = await db.Delete<SysRateBucket>()
-                    .WhereEq("bucketKey", key)
-                    .WhereEq("version", cur.version)
-                    .ExecuteAffrowsAsync();
-                if (del > 0) { return; }
-            } else {
-                int upd = await db.Update<SysRateBucket>()
-                    .Set("countVal", next)
-                    .Set("version", cur.version + 1L)
-                    .WhereEq("bucketKey", key)
-                    .WhereEq("version", cur.version)
-                    .ExecuteAffrowsAsync();
-                if (upd > 0) { return; }
-            }
-        }
+        if (key.Length == 0 || releaseDelta <= 0L || !MvcTables.EnsureReady()) { return; }
+        string sk = ShmKey("b:", key);
+        long next = MvcTables.Inc(sk, -releaseDelta);
+        if (next <= 0L) { bool _d = MvcTables.Del(sk); }
     }
 
     public static async void DeleteBucketAsync(string rawKey) {
         string key = NormKey(rawKey);
-        if (key.Length == 0) { return; }
-        if (MvcTables.Ready()) {
-            bool _d = MvcTables.Del(ShmKey("b:", key));
-            return;
-        }
-        AppServices sv = AppServices.Current();
-        if (sv == null || sv.Db() == null) { return; }
-        IDbConnection db = await sv.Db().Acquire();
-        if (db == null) { return; }
-        try {
-            int _d = await db.Delete<SysRateBucket>().WhereEq("bucketKey", key).ExecuteAffrowsAsync();
-        } finally {
-            sv.Db().Release(db);
-        }
+        if (key.Length == 0 || !MvcTables.EnsureReady()) { return; }
+        bool _d = MvcTables.Del(ShmKey("b:", key));
     }
 
     public static async bool UpsertCodeOnDbAsync(IDbConnection db, string rawKey, string code, int ttlSeconds) {
-        string key = NormKey(rawKey);
-        if (key.Length == 0 || code == null || code.Length == 0 || ttlSeconds <= 0) {
-            return false;
-        }
-        string hash = HashCodeVal(key, code);
-        if (MvcTables.Ready()) {
-            string ck = ShmKey("c:", key);
-            long ttlMs = (long)ttlSeconds * 1000L;
-            return MvcTables.Set(ck, hash, ttlMs) && MvcTables.SetInt(ck, 0L, ttlMs);
-        }
-        if (db == null) { return false; }
-        long now = WebApp.NowSeconds();
-        await MaybePruneOnDbAsync(db, now);
-        int _d = await db.Delete<SysVerifyCode>().WhereEq("codeKey", key).ExecuteAffrowsAsync();
-        SysVerifyCode row = new SysVerifyCode();
-        row.codeKey = key;
-        row.codeHash = hash;
-        row.tries = 0;
-        row.expireAt = now + (long)ttlSeconds;
-        row.updatedAt = now;
-        try {
-            int ins = await db.Insert<SysVerifyCode>(row)
-                .OnConflict("codeKey")
-                .IfExistsDoNothing()
-                .ExecuteAffrowsAsync();
-            if (ins > 0) { return true; }
-        } catch (Exception _ex) {
-        }
-        int upd = await db.Update<SysVerifyCode>()
-            .Set("codeHash", hash)
-            .Set("tries", 0)
-            .Set("expireAt", now + (long)ttlSeconds)
-            .Set("updatedAt", now)
-            .WhereEq("codeKey", key)
-            .ExecuteAffrowsAsync();
-        return upd > 0;
+        return await UpsertCodeAsync(rawKey, code, ttlSeconds);
     }
 
     public static async bool UpsertCodeAsync(string rawKey, string code, int ttlSeconds) {
-        if (MvcTables.Ready()) {
-            return await UpsertCodeOnDbAsync(null, rawKey, code, ttlSeconds);
+        string key = NormKey(rawKey);
+        if (key.Length == 0 || code == null || code.Length == 0 || ttlSeconds <= 0 || !MvcTables.EnsureReady()) {
+            return false;
         }
-        AppServices sv = AppServices.Current();
-        if (sv == null || sv.Db() == null) { return false; }
-        IDbConnection db = await sv.Db().Acquire();
-        if (db == null) { return false; }
-        try {
-            return await UpsertCodeOnDbAsync(db, rawKey, code, ttlSeconds);
-        } finally {
-            sv.Db().Release(db);
-        }
+        string ck = ShmKey("c:", key);
+        long ttlMs = (long)ttlSeconds * 1000L;
+        string hash = HashCodeVal(key, code);
+        return MvcTables.Set(ck, hash, ttlMs) && MvcTables.SetInt(ck, 0L, ttlMs);
     }
 
     public static async int IssueCodeAsync(
         string key, string cooldownKey, string ipKey, string code,
         int seconds, int cooldownSeconds, int windowSeconds, int maxSends) {
-        if (MvcTables.Ready()) {
-            if (await IsBucketAliveOnDbAsync(null, cooldownKey)) { return 0; }
-            if (!await TryAcquireWindowOnDbAsync(null, ipKey, 1L, (long)maxSends, windowSeconds)) {
-                return 0;
-            }
-            await SetBucketTtlOnDbAsync(null, cooldownKey, 1L, cooldownSeconds);
-            bool saved = await UpsertCodeOnDbAsync(null, key, code, seconds);
-            return saved ? 1 : -1;
+        if (!MvcTables.EnsureReady()) { return -1; }
+        if (await IsBucketAliveAsync(cooldownKey)) { return 0; }
+        if (!await TryAcquireWindowAsync(ipKey, 1L, (long)maxSends, windowSeconds)) {
+            return 0;
         }
-        AppServices sv = AppServices.Current();
-        if (sv == null || sv.Db() == null) { return -1; }
-        IDbConnection db = await sv.Db().Acquire();
-        if (db == null) { return -1; }
-        try {
-            if (await IsBucketAliveOnDbAsync(db, cooldownKey)) { return 0; }
-            if (!await TryAcquireWindowOnDbAsync(db, ipKey, 1L, (long)maxSends, windowSeconds)) {
-                return 0;
-            }
-            await SetBucketTtlOnDbAsync(db, cooldownKey, 1L, cooldownSeconds);
-            bool saved = await UpsertCodeOnDbAsync(db, key, code, seconds);
-            return saved ? 1 : -1;
-        } catch (Exception _ex) {
-            return -1;
-        } finally {
-            sv.Db().Release(db);
-        }
+        await SetBucketTtlOnDbAsync(null, cooldownKey, 1L, cooldownSeconds);
+        bool saved = await UpsertCodeAsync(key, code, seconds);
+        return saved ? 1 : -1;
     }
 
     public static async bool ConsumeCodeAsync(string rawKey, string code, int maxTries) {
         string key = NormKey(rawKey);
-        if (key.Length == 0 || code == null || code.Length == 0) { return false; }
-        if (MvcTables.Ready()) {
-            string ck = ShmKey("c:", key);
-            string stored = MvcTables.Get(ck);
-            if (stored.Length == 0) { return false; }
-            long tries = MvcTables.GetInt(ck);
-            if (tries >= (long)maxTries) {
-                bool _d0 = MvcTables.Del(ck);
-                return false;
-            }
-            string want = HashCodeVal(key, code);
-            if (!ConstTimeEqual(stored, want)) {
-                long next = MvcTables.Inc(ck, 1L);
-                if (next >= (long)maxTries) { bool _d1 = MvcTables.Del(ck); }
-                return false;
-            }
-            return MvcTables.Del(ck);
-        }
-        AppServices sv = AppServices.Current();
-        if (sv == null || sv.Db() == null) { return false; }
-        IDbConnection db = await sv.Db().Acquire();
-        if (db == null) { return false; }
-        try {
-            long now = WebApp.NowSeconds();
-            SysVerifyCode cur = await db.Select<SysVerifyCode>().WhereEq("codeKey", key).FirstAsync();
-            if (cur == null) { return false; }
-            if (cur.expireAt <= now || cur.tries >= maxTries) {
-                int _d0 = await db.Delete<SysVerifyCode>().WhereEq("codeKey", key).ExecuteAffrowsAsync();
-                return false;
-            }
-            string want = HashCodeVal(key, code);
-            if (!ConstTimeEqual(cur.codeHash, want)) {
-                if (cur.tries + 1 >= maxTries) {
-                    int _d1 = await db.Delete<SysVerifyCode>().WhereEq("codeKey", key).ExecuteAffrowsAsync();
-                } else {
-                    int _u1 = await db.Update<SysVerifyCode>()
-                        .Set("tries", cur.tries + 1)
-                        .Set("updatedAt", now)
-                        .WhereEq("codeKey", key)
-                        .WhereEq("tries", cur.tries)
-                        .ExecuteAffrowsAsync();
-                }
-                return false;
-            }
-            int consumed = await db.Delete<SysVerifyCode>()
-                .WhereEq("codeKey", key)
-                .WhereEq("codeHash", want)
-                .WhereLt("tries", maxTries)
-                .WhereGt("expireAt", now)
-                .ExecuteAffrowsAsync();
-            return consumed > 0;
-        } catch (Exception _ex) {
+        if (key.Length == 0 || code == null || code.Length == 0 || !MvcTables.EnsureReady()) { return false; }
+        string ck = ShmKey("c:", key);
+        string stored = MvcTables.Get(ck);
+        if (stored.Length == 0) { return false; }
+        long tries = MvcTables.GetInt(ck);
+        if (tries >= (long)maxTries) {
+            bool _d0 = MvcTables.Del(ck);
             return false;
-        } finally {
-            sv.Db().Release(db);
         }
+        string want = HashCodeVal(key, code);
+        if (!ConstTimeEqual(stored, want)) {
+            long next = MvcTables.Inc(ck, 1L);
+            if (next >= (long)maxTries) { bool _d1 = MvcTables.Del(ck); }
+            return false;
+        }
+        return MvcTables.Del(ck);
     }
 
     private static bool ConstTimeEqual(string a, string b) {
