@@ -1,0 +1,56 @@
+using System;
+
+namespace Zan.Mvc.Core;
+
+// MVC 启动分层预设：将「全能管理后台（Admin）」与「轻量 API 服务（Api）」的
+// 能力装配清晰分层，同时支持流式逐项开关覆盖，避免 API 服务被动拉起
+// 后台视图、菜单同步、GEO、后台 29 张系统表与定时任务。
+public class MvcPreset {
+    public string name;
+    public bool includeAdminSchema;
+    public bool enableAdminGate;
+    public bool enableMenuSync;
+    public bool enableGeo;
+    public bool enableJobs;
+    public bool enableMetricsHistory;
+    public bool enableViewsAndStatic;
+
+    public MvcPreset(string name) {
+        this.name = name;
+        this.includeAdminSchema = true;
+        this.enableAdminGate = true;
+        this.enableMenuSync = true;
+        this.enableGeo = true;
+        this.enableJobs = true;
+        this.enableMetricsHistory = true;
+        this.enableViewsAndStatic = true;
+    }
+
+    // 完整管理后台预设（默认，100% 兼容现有应用）：启用 RBAC、菜单、审计、
+    // 限流、任务调度、监控历史、GEO、静态/视图与全部系统管理表。
+    public static MvcPreset Admin() {
+        return new MvcPreset("admin");
+    }
+
+    // 轻量纯 API 预设：仅保留核心 DB/缓存/鉴权/限流/安全头/CORS/日志/API 文档，
+    // 关闭后台系统表与种子、视图静态资源、菜单同步、GEO 与定时任务。
+    public static MvcPreset Api() {
+        MvcPreset p = new MvcPreset("api");
+        p.includeAdminSchema = false;
+        p.enableAdminGate = false;
+        p.enableMenuSync = false;
+        p.enableGeo = false;
+        p.enableJobs = false;
+        p.enableMetricsHistory = true;
+        p.enableViewsAndStatic = false;
+        return p;
+    }
+
+    public MvcPreset WithAdminSchema(bool on) { this.includeAdminSchema = on; return this; }
+    public MvcPreset WithAdminGate(bool on) { this.enableAdminGate = on; return this; }
+    public MvcPreset WithMenuSync(bool on) { this.enableMenuSync = on; return this; }
+    public MvcPreset WithGeo(bool on) { this.enableGeo = on; return this; }
+    public MvcPreset WithJobs(bool on) { this.enableJobs = on; return this; }
+    public MvcPreset WithMetricsHistory(bool on) { this.enableMetricsHistory = on; return this; }
+    public MvcPreset WithViewsAndStatic(bool on) { this.enableViewsAndStatic = on; return this; }
+}

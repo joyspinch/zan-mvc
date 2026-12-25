@@ -21,11 +21,29 @@ namespace Zan.Mvc.Core;
 public partial class Boot {
     /* 应用侧经 Boot.OnRoutes 注册的路由表执行入口。 */
     static RouteFn routes;
+    /* 启动分层预设（默认 Admin 全量能力，可通过 Boot.UseApi() 切换为轻量 API 模式）。 */
+    static MvcPreset preset = MvcPreset.Admin();
 
     /* 慢请求阈值(ms)，启动时从 [log].slowMs 读取 */
     static int slowMs = 1000;
     /* 慢 SQL 阈值(微秒)，启动时从 [log].slowSqlMs 换算 */
     static long slowSqlUs = 200000;
+
+    public static MvcPreset UseAdmin() {
+        preset = MvcPreset.Admin();
+        Schema.SetIncludeAdminSchema(true);
+        return preset;
+    }
+
+    public static MvcPreset UseApi() {
+        preset = MvcPreset.Api();
+        Schema.SetIncludeAdminSchema(false);
+        return preset;
+    }
+
+    public static MvcPreset Preset() {
+        return preset;
+    }
 
     /* 注册路由表挂点。应用侧传调用 MvcRoutes.Register 的回调：
        Boot.OnRoutes(Program.RegisterRoutes); */
@@ -290,6 +308,7 @@ public partial class Boot {
            就绪（容器编排的常见次序），给三次短重试再定论；仍失败则
            记账后继续启动——进程活着、日志可查、数据面如实 503，运维
            按日志处置，而不是无诊断的黑屏崩溃。 */
+        Schema.SetIncludeAdminSchema(preset.includeAdminSchema);
         bool ready = false;
         for (int attempt = 1; attempt <= 3 && !ready; attempt = attempt + 1) {
             ready = await Schema.Ensure(db, appModels);
@@ -350,8 +369,8 @@ public partial class Boot {
         if (csrfEnabled) {
             app.Before(CsrfGuard);
         }
-        /* 运行模式判断：mode=api 时跳过 HTML 视图载入与静态目录挂载（纯 API 轻量模式） */
-        if (Cfg.Server.mode != "api") {
+        /* 运行模式判断：Api 预设或 mode=api 时跳过 HTML 视图载入与静态目录挂载（纯 API 轻量模式） */
+        if (preset.enableViewsAndStatic && Cfg.Server.mode != "api") {
             /* 视图从磁盘读取一次，之后从内存渲染；支持 baseViewsDir → extraViewDirs → viewsDir 分层覆盖 */
             MountLayeredViews(app);
 
@@ -387,8 +406,11 @@ public partial class Boot {
             .ErrorLog(Cfg.Log.errorLog, Cfg.Log.debug)
             .OnError(MetricsStore.Failed);
 
+        /* 按需启用环境变量驱动的请求剖析（ZAN_REQUEST_PROFILE_CAPACITY） */
+        app.UseEnvRequestProfiler();
+
         /* 指标历史写入独立数据库，由后台协程定期刷新 */
-        bool hist = await MetricsStore.Start();
+        bool hist = preset.enableMetricsHistory ? await MetricsStore.Start() : false;
         if (hist) {
             app.UseRequestDiagnostics(MetricsStore.RouteDiagnosticEvery(), MetricsStore.RecordRouteDiagnostics);
             Console.WriteLine("[metrics] history " + Cfg.Metrics.path
@@ -398,11 +420,11 @@ public partial class Boot {
         }
 
         /* 定时任务调度：每 worker 一条循环，到点经数据库乐观锁抢单，
-           多 worker 不重复执行；数据库未就绪时空转重试。受 [job].enabled 开关控制。 */
-        if (Cfg.Job.enabled) {
+           多 worker 不重复执行；数据库未就绪时空转重试。受预设与 [job].enabled 开关控制。 */
+        if (preset.enableJobs && Cfg.Job.enabled) {
             JobHost.Arm();
         } else {
-            Console.WriteLine("[job] disabled by config");
+            Console.WriteLine("[job] disabled by config or preset");
         }
 
         /* 路由：编译期从控制器属性生成，优先应用侧 Boot.OnRoutes，否则使用 [ModuleInitializer] 自注册表 */
@@ -421,17 +443,21 @@ public partial class Boot {
         /* GEO 站点级内容源：内容由应用层（框架的 Geo 服务 + 各模块贡献）
            产出，协议层只挂路由与渲染。放在路由注册之后——应用自己显式
            声明的同名路径因此优先于框架挂载点。 */
-        Geo.Register(app);
+        if (preset.enableGeo) {
+            Geo.Register(app);
+        }
 
         /* 区级守门：管理区（/admin 与 /api/admin 前缀）除登录三件套外一律
            强制登录。编译期的 fail-closed 默认覆盖"忘了声明"，这道闸防的是
            "声明错了"——显式 None 在管理区同样被抬回，匿名面只剩登录页。
            公开的账号流（/login /register /forgot 及验证码）在 Account 区，
            不经此闸。 */
-        int raised = AdminGate(app);
-        if (raised > 0) {
-            Console.WriteLine("[auth] admin gate: " + Convert.ToString(raised)
-                + " 个管理区端点显式声明匿名，已被抬回需登录");
+        if (preset.enableAdminGate) {
+            int raised = AdminGate(app);
+            if (raised > 0) {
+                Console.WriteLine("[auth] admin gate: " + Convert.ToString(raised)
+                    + " 个管理区端点显式声明匿名，已被抬回需登录");
+            }
         }
 
         await InitPermissions(app, ready);
@@ -454,11 +480,11 @@ public partial class Boot {
         /* 权限索引和共享表必须在 master/worker 各自装配，句柄由 Worker 负责继承。 */
         Perm.Index(app);
         if (ready) {
-            if (!ProcessHost.IsWorker() && !await Schema.SyncRoleGrants(app)) {
+            if (preset.includeAdminSchema && !ProcessHost.IsWorker() && !await Schema.SyncRoleGrants(app)) {
                 Console.WriteLine("[rbac] role grants not synchronized"
                     + " -- check database connectivity and schema");
             }
-            if (!ProcessHost.IsWorker()) {
+            if (preset.enableMenuSync && !ProcessHost.IsWorker()) {
                 bool _menuSynced = await MenuService.SyncRoutes(app);
             }
             if (!ProcessHost.IsWorker() && MvcHooks.HasPermissionsReadyHooks()) {

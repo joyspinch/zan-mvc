@@ -126,6 +126,12 @@ public async delegate bool SchemaHookFn(IDbConnection db);
 /* 表结构与种子数据扩展挂点：启动时由 Boot 一次性应用。 */
 public async delegate bool SeedFn(IZanSql fsql);
 
+/* 模块化 Schema 模型组提供者委托（用于 AdminSchema 等模块向 Core/Schema 注册模型）。 */
+public delegate Meta[] SchemaModelsFn();
+
+/* 路由派生角色授权同步委托（用于 AdminSchema 向 Core/Schema 注册同步逻辑）。 */
+public async delegate bool SchemaRoleGrantSyncFn(WebApp app);
+
 /* Prometheus OpenMetrics 业务预警指标扩展挂点：在 /api/monitor/prometheus 输出尾部追加应用级业务指标。 */
 public async delegate void PrometheusHookFn(IDbConnection db, StringBuilder sb);
 
