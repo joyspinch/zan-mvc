@@ -429,42 +429,34 @@ public class MetricsCluster {
             }
         }
         if (merged <= 1) { return app.MetricsSeriesJson(seconds); }
-        StringBuilder sb = new StringBuilder();
-        sb.Append("{\"step_ms\":1000,\"count\":");
-        sb.Append(Convert.ToString(want));
-        sb.Append(",\"workers\":");
-        sb.Append(Convert.ToString(merged));
-        sb.Append(",\"points\":[");
+        JsonWriter w = new JsonWriter();
+        w.WriteStartObject();
+        w.WriteProperty("step_ms", 1000L);
+        w.WriteProperty("count", (long)want);
+        w.WriteProperty("workers", (long)merged);
+        w.WritePropertyName("points");
+        w.WriteStartArray();
         for (int idx = 0; idx < want; idx = idx + 1) {
-            if (idx > 0) { sb.Append(","); }
             long avg = 0;
             if (req[idx] > 0) { avg = avgW[idx] / req[idx]; }
             long qavg = 0;
             if (q[idx] > 0) { qavg = qavgW[idx] / q[idx]; }
-            sb.Append("{\"t\":");
-            sb.Append(Convert.ToString((long)idx - (long)want + 1));
-            sb.Append(",\"req\":");
-            sb.Append(Convert.ToString(req[idx]));
-            sb.Append(",\"err\":");
-            sb.Append(Convert.ToString(err[idx]));
-            sb.Append(",\"avg_us\":");
-            sb.Append(Convert.ToString(avg));
-            sb.Append(",\"p95_us\":");
-            sb.Append(Convert.ToString(p95[idx]));
-            sb.Append(",\"max_us\":");
-            sb.Append(Convert.ToString(max[idx]));
-            sb.Append(",\"queries\":");
-            sb.Append(Convert.ToString(q[idx]));
-            sb.Append(",\"query_avg_us\":");
-            sb.Append(Convert.ToString(qavg));
-            sb.Append(",\"cpu_percent\":");
-            sb.Append(Convert.ToString(cpuSamples[idx] == merged ? cpu[idx] : -1));
-            sb.Append(",\"mem_rss_bytes\":");
-            sb.Append(Convert.ToString(rssSamples[idx] == merged ? rssArr[idx] : -1));
-            sb.Append("}");
+            w.WriteStartObject();
+            w.WriteProperty("t", (long)idx - (long)want + 1);
+            w.WriteProperty("req", req[idx]);
+            w.WriteProperty("err", err[idx]);
+            w.WriteProperty("avg_us", avg);
+            w.WriteProperty("p95_us", p95[idx]);
+            w.WriteProperty("max_us", max[idx]);
+            w.WriteProperty("queries", q[idx]);
+            w.WriteProperty("query_avg_us", qavg);
+            w.WriteProperty("cpu_percent", cpuSamples[idx] == merged ? cpu[idx] : -1L);
+            w.WriteProperty("mem_rss_bytes", rssSamples[idx] == merged ? rssArr[idx] : -1L);
+            w.WriteEndObject();
         }
-        sb.Append("]}");
-        return sb.ToString();
+        w.WriteEndArray();
+        w.WriteEndObject();
+        return w.ToString();
     }
 
     public static JsonValue Num(double v) {
