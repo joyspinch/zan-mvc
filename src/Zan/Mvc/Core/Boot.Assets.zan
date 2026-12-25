@@ -7,7 +7,6 @@ using System.IO;
 using System.Text;
 using Zan.Web;
 using Zan.Web.Docs;
-using Zan.Mvc.Admin;
 using Zan.Mvc.Security;
 using Zan.Mvc.Services;
 using Zan.Mvc;

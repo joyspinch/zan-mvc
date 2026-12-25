@@ -21,4 +21,8 @@ public class Routes {
     public static string PathOf(TypeInfo controller, string action = "Index", string fallback = "") {
         return __AttrRoutes.PathOf(WebHost.Current(), controller, action, fallback);
     }
+
+    public static string PathOfName(string controllerFullName, string action = "Index", string fallback = "") {
+        return __AttrRoutes.PathOfName(WebHost.Current(), controllerFullName, action, fallback);
+    }
 }

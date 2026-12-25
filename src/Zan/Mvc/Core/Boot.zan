@@ -7,7 +7,6 @@ using System.IO;
 using System.Text;
 using Zan.Web;
 using Zan.Web.Docs;
-using Zan.Mvc.Admin;
 using Zan.Mvc.Security;
 using Zan.Mvc.Services;
 using Zan.Mvc;
@@ -416,7 +415,7 @@ public partial class Boot {
             __AttrRoutes.ApplyAutoRoutes(app);
         }
         if (Cfg.Security.loginPath.Length == 0) {
-            app.LoginPath(Routes.PathOf(typeof(Zan.Mvc.Admin.LoginController), "Index", Routes.Login));
+            app.LoginPath(Routes.PathOfName("Zan.Mvc.Admin.LoginController", "Index", Routes.Login));
         }
 
         /* GEO 站点级内容源：内容由应用层（框架的 Geo 服务 + 各模块贡献）

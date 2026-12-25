@@ -387,8 +387,17 @@ public class __AttrRoutes {
     }
 
     public static string PathOf(WebApp app, TypeInfo controller, string action = "Index", string fallback = "") {
-        string key = __AttrRoutes.ActionKey(controller, action);
-        if (app != null && key.Length > 0) {
+        return __AttrRoutes.PathOfAction(app, __AttrRoutes.ActionKey(controller, action), fallback);
+    }
+
+    public static string PathOfName(WebApp app, string controllerFullName, string action = "Index", string fallback = "") {
+        if (controllerFullName == null || controllerFullName.Length == 0) { return fallback; }
+        string act = (action == null || action.Length == 0) ? "Index" : action;
+        return __AttrRoutes.PathOfAction(app, controllerFullName + "." + act, fallback);
+    }
+
+    public static string PathOfAction(WebApp app, string key, string fallback = "") {
+        if (app != null && key != null && key.Length > 0) {
             List<Route> all = app.Router().All();
             string matched = "";
             for (int i = 0; i < all.Count; i = i + 1) {
