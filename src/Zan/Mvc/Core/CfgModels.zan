@@ -183,6 +183,29 @@ public class MetricsCfg {
     }
 }
 
+/* [redis] 跨机分布式缓存/锁/限流直连配置（留空 host 即纯单机模式，不启用 Redis）。 */
+public class RedisCfg {
+    public string host;
+    public int port;
+    public string password;
+    public int database;
+    public int poolSize;
+    public int connectTimeoutMs;
+    public bool ssl;
+
+    public static RedisCfg Defaults() {
+        RedisCfg c = new RedisCfg();
+        c.host = "";
+        c.port = 6379;
+        c.password = "";
+        c.database = 0;
+        c.poolSize = 8;
+        c.connectTimeoutMs = 3000;
+        c.ssl = false;
+        return c;
+    }
+}
+
 /* [saas] 多租户与域名解析配置。 */
 public class SaasCfg {
     public bool enabled;

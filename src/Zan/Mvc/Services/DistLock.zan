@@ -1,14 +1,16 @@
 using System;
 using Zan.Data;
 using Zan.Data.Orm;
+using Zan.Data.Redis;
 using Zan.Security.Cryptography;
 
 using Zan.Mvc.Core;
 
 namespace Zan.Mvc.Services;
 
-/* 跨 Worker 互斥租约锁：直接基于原生 MvcTables（SharedTable.TryAcquireLease / ReleaseLease），
-   零数据库写入、纳秒级争用，持约者过期自动释放，保持原有全部公开 API 签名不变。 */
+/* 集群/跨 Worker 互斥租约锁：
+   - 配置了 [redis] 时直走 Redis SET NX EX（跨机集群互斥）；
+   - 未配 Redis（纯单机）时走原生 MvcTables（SharedTable.TryAcquireLease / ReleaseLease）。 */
 public class DistLock {
     private static object holderLock = new object();
     private static string instanceHolder = "";
@@ -54,8 +56,13 @@ public class DistLock {
 
     public static async bool TryAcquireAsync(IZanSql fsql, string lockName, int ttlSec) {
         string key = LockKey(lockName);
-        if (key.Length == 0 || !MvcTables.EnsureReady()) { return false; }
+        if (key.Length == 0) { return false; }
         int sec = ttlSec < 5 ? 5 : ttlSec;
+        RedisPool r = Cache.Redis();
+        if (r != null) {
+            return await r.SetNxAsync(key, HolderId(), sec);
+        }
+        if (!MvcTables.EnsureReady()) { return false; }
         return MvcTables.TryLock(key, OwnerToken(), (long)sec * 1000L);
     }
 
@@ -64,12 +71,30 @@ public class DistLock {
     }
 
     public static async bool RenewAsync(IZanSql fsql, string lockName, int ttlSec) {
-        return await TryAcquireAsync(fsql, lockName, ttlSec);
+        string key = LockKey(lockName);
+        if (key.Length == 0) { return false; }
+        int sec = ttlSec < 5 ? 5 : ttlSec;
+        RedisPool r = Cache.Redis();
+        if (r != null) {
+            string cur = await r.GetAsync(key);
+            if (cur != HolderId()) { return false; }
+            return (await r.ExpireAsync(key, sec)) > 0;
+        }
+        if (!MvcTables.EnsureReady()) { return false; }
+        return MvcTables.TryLock(key, OwnerToken(), (long)sec * 1000L);
     }
 
     public static async void ReleaseAsync(IZanSql fsql, string lockName) {
         string key = LockKey(lockName);
-        if (key.Length == 0 || !MvcTables.Ready()) { return; }
+        if (key.Length == 0) { return; }
+        RedisPool r = Cache.Redis();
+        if (r != null) {
+            string cur = await r.GetAsync(key);
+            if (cur == HolderId()) { int _d = await r.DelAsync(key); }
+            lastReleaseError = "";
+            return;
+        }
+        if (!MvcTables.Ready()) { return; }
         bool _ok = MvcTables.Unlock(key, OwnerToken());
         lastReleaseError = "";
     }

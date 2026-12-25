@@ -14,6 +14,7 @@ public class Cfg {
     public static MetricsCfg Metrics = MetricsCfg.Defaults();
     public static JobCfg Job = JobCfg.Defaults();
 
+    public static RedisCfg Redis = RedisCfg.Defaults();
     public static CorsCfg Cors = CorsCfg.Defaults();
     public static SecurityCfg Security = SecurityCfg.Defaults();
     public static SaasCfg Saas = SaasCfg.Defaults();
@@ -177,6 +178,13 @@ public class Cfg {
         Storage.allowPrivateEndpoint = EnvBool("ZAN_STORAGE_ALLOW_PRIVATE", Storage.allowPrivateEndpoint);
         Job.enabled = EnvBool("ZAN_JOB_ENABLED", Job.enabled);
 
+        Redis.host = EnvStr("ZAN_REDIS_HOST", Redis.host);
+        Redis.port = EnvInt("ZAN_REDIS_PORT", Redis.port);
+        Redis.password = EnvStr("ZAN_REDIS_PASSWORD", Redis.password);
+        Redis.database = EnvIntNonNeg("ZAN_REDIS_DB", Redis.database);
+        Redis.poolSize = EnvInt("ZAN_REDIS_POOL_SIZE", Redis.poolSize);
+        Redis.ssl = EnvBool("ZAN_REDIS_SSL", Redis.ssl);
+
         Saas.enabled = EnvBool("ZAN_SAAS_ENABLED", Saas.enabled);
         Saas.baseDomain = EnvStr("ZAN_SAAS_BASE_DOMAIN", Saas.baseDomain);
         Saas.platformDomain = EnvStr("ZAN_SAAS_PLATFORM_DOMAIN", Saas.platformDomain);
@@ -320,6 +328,15 @@ public class Cfg {
         Security.csrfCookie = doc.PathStr("security.csrfCookie", Security.csrfCookie);
         Security.csrfHeader = doc.PathStr("security.csrfHeader", Security.csrfHeader);
         Security.csrfForm = doc.PathStr("security.csrfForm", Security.csrfForm);
+
+        Redis.host = doc.PathStr("redis.host", Redis.host);
+        Redis.port = doc.PathInt("redis.port", Redis.port);
+        Redis.password = doc.PathStr("redis.password", Redis.password);
+        Redis.database = doc.PathInt("redis.database", Redis.database);
+        if (Redis.database < 0) { Redis.database = 0; }
+        Redis.poolSize = doc.PathInt("redis.poolSize", Redis.poolSize);
+        Redis.connectTimeoutMs = doc.PathInt("redis.connectTimeoutMs", Redis.connectTimeoutMs);
+        Redis.ssl = doc.PathBool("redis.ssl", Redis.ssl);
 
         Saas.enabled = doc.PathBool("saas.enabled", Saas.enabled);
         Saas.baseDomain = doc.PathStr("saas.baseDomain", Saas.baseDomain);

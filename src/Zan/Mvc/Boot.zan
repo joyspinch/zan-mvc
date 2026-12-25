@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Zan.Data;
 using Zan.Data.Orm;
+using Zan.Data.Redis;
 using Zan.Diagnostics;
 using System.IO;
 using System.Text;
@@ -279,12 +280,13 @@ public partial class Boot {
             Log.EchoToConsole(Cfg.Log.debug);
         }
 
-        /* 依赖注入：每个 worker 进程独立构建连接池，共享运行态统一由 MvcTables（SharedTable）承接 */
+        /* 依赖注入：本机跨 Worker 热数据固定走 MvcTables（SharedTable），跨机分布式缓存/锁直连 RedisPool */
         bool _kv = MvcTables.Open();
         DbPool pool = Db.OpenPool();
         DbPool readPool = Db.OpenReadOnlyPool();
         DbContext db = (readPool != null) ? DbContext.Of(pool, readPool) : DbContext.Of(pool);
-        CacheContext cache = CacheContext.Of();
+        RedisPool redis = Db.OpenRedis();
+        CacheContext cache = CacheContext.Of(redis);
         AppServices services = new AppServices(db, cache);
         AppServices.Use(services);
 
@@ -292,7 +294,13 @@ public partial class Boot {
         int idle = await db.Warmup(2);
         Console.WriteLine("[db] " + Cfg.Db.driver + " pool size="
             + Convert.ToString(Cfg.Db.poolSize) + " idle=" + Convert.ToString(idle));
-        Console.WriteLine("[cache] SharedTable (cross-worker native)");
+        if (redis != null) {
+            bool okRedis = await cache.Warmup();
+            Console.WriteLine("[cache] SharedTable (in-host) + Redis " + Cfg.Redis.host + ":"
+                + Convert.ToString(Cfg.Redis.port) + (okRedis ? " (ready)" : " (unreachable)"));
+        } else {
+            Console.WriteLine("[cache] SharedTable (in-host)");
+        }
 
         /* 启动时执行一次 Schema 迁移和数据初始化。数据库常常晚于应用
            就绪（容器编排的常见次序），给三次短重试再定论；仍失败则

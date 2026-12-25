@@ -1,16 +1,48 @@
 using System;
+using Zan.Data.Redis;
 using Zan.Mvc.Core;
 
 namespace Zan.Mvc.Services;
 
-/* 跨 Worker 共享缓存静态入口：直接读写 MvcTables（SharedTable），零中间转发层。 */
+/* 缓存静态入口：
+   - Local* 固定直走本机 MvcTables（SharedTable），跨 Worker 零网络开销；
+   - Redis() 直接返回当前 RedisPool 供业务直调原生命令；
+   - GetAsync/SetTtlAsync/DelAsync 有 Redis 直走 Redis，纯单机落回 MvcTables。 */
 public class Cache {
-    public static async string GetAsync(string key) { return MvcTables.Get(key); }
-    public static async void SetAsync(string key, string text) { bool _ok = MvcTables.Set(key, text, 0L); }
-    public static async void SetTtlAsync(string key, string text, int seconds) {
-        bool _ok = MvcTables.Set(key, text, seconds > 0 ? (long)seconds * 1000L : 0L);
+    public static RedisPool Redis() {
+        AppServices s = AppServices.Current();
+        if (s == null || s.Cache() == null) { return null; }
+        return s.Cache().Redis();
     }
-    public static async void DelAsync(string key) { bool _ok = MvcTables.Del(key); }
+
+    public static async string GetAsync(string key) {
+        RedisPool r = Redis();
+        if (r != null) { return await r.GetAsync(key); }
+        return MvcTables.Get(key);
+    }
+
+    public static async void SetAsync(string key, string text) {
+        RedisPool r = Redis();
+        if (r != null) { bool _ok = await r.SetAsync(key, text == null ? "" : text); return; }
+        bool _m = MvcTables.Set(key, text, 0L);
+    }
+
+    public static async void SetTtlAsync(string key, string text, int seconds) {
+        RedisPool r = Redis();
+        if (r != null) {
+            bool _ok = seconds > 0
+                ? await r.SetExAsync(key, seconds, text == null ? "" : text)
+                : await r.SetAsync(key, text == null ? "" : text);
+            return;
+        }
+        bool _m = MvcTables.Set(key, text, seconds > 0 ? (long)seconds * 1000L : 0L);
+    }
+
+    public static async void DelAsync(string key) {
+        RedisPool r = Redis();
+        if (r != null) { int _n = await r.DelAsync(key); return; }
+        bool _m = MvcTables.Del(key);
+    }
 
     public static bool LocalHas(string key) { return MvcTables.Exists(key); }
     public static string LocalGet(string key) { return MvcTables.Get(key); }

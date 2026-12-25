@@ -4,6 +4,7 @@ using System.IO;
 using Zan.Data;
 using Zan.Data.MySql;
 using Zan.Data.Postgres;
+using Zan.Data.Redis;
 using Zan.Data.Sqlite;
 using Zan.Data.SqlServer;
 
@@ -82,4 +83,18 @@ public class Db {
         Directory.CreateDirectoryRecursive(dir);
     }
 
+    /* 配置了 [redis].host 时直连创建 RedisPool，未配置返回 null（纯单机模式）。*/
+    public static RedisPool OpenRedis() {
+        string host = Cfg.Redis.host != null ? Cfg.Redis.host.Trim() : "";
+        if (host.Length == 0) { return null; }
+        RedisOptions opts = new RedisOptions();
+        opts.host = host;
+        opts.port = Cfg.Redis.port > 0 ? Cfg.Redis.port : 6379;
+        opts.password = Cfg.Redis.password != null ? Cfg.Redis.password : "";
+        opts.database = Cfg.Redis.database > 0 ? Cfg.Redis.database : 0;
+        opts.poolSize = Cfg.Redis.poolSize > 0 ? Cfg.Redis.poolSize : 8;
+        opts.connectTimeoutMs = Cfg.Redis.connectTimeoutMs > 0 ? Cfg.Redis.connectTimeoutMs : 3000;
+        opts.ssl = Cfg.Redis.ssl;
+        return new RedisPool(opts);
+    }
 }

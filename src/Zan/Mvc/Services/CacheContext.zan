@@ -1,25 +1,48 @@
 using System;
+using Zan.Data.Redis;
 using Zan.Mvc.Core;
 
 namespace Zan.Mvc.Services;
 
-/* 跨 Worker 共享缓存上下文：直接由原生 MvcTables（SharedTable）承接，
-   彻底移除 Redis 连接池、Lua 脚本与 worker 本地 MemoryCache 双轨封装。 */
+/* 缓存上下文（职责硬分工，无 driver 开关与双轨壳）：
+   - 本机跨 Worker 热交换（Local* / 权限 / 指标 / 在线 / 配置）：固定直走原生 MvcTables（SharedTable），零网络零序列化；
+   - 跨机共享缓存（GetAsync / SetTtlAsync / DelAsync 及 Redis() 原生池）：配置 [redis] 后直连 RedisPool，未配时单机落回 MvcTables。 */
 public class CacheContext {
     private const int CodeMaxTries = 5;
+    private RedisPool redis;
 
     public CacheContext() {
+        this.redis = null;
+        bool _ok = MvcTables.EnsureReady();
+    }
+
+    public CacheContext(RedisPool redis) {
+        this.redis = redis;
         bool _ok = MvcTables.EnsureReady();
     }
 
     public static CacheContext Of() {
-        return new CacheContext();
+        return new CacheContext(null);
+    }
+
+    public static CacheContext Of(RedisPool redis) {
+        return new CacheContext(redis);
+    }
+
+    /* 直接暴露底层 RedisPool（配置 [redis] 时非 null），供业务直调 Hash/List/ZSet/SetJson 等原生命令。 */
+    public RedisPool Redis() {
+        return this.redis;
+    }
+
+    public bool HasRedis() {
+        return this.redis != null;
     }
 
     public bool Shared() {
-        return MvcTables.EnsureReady();
+        return this.redis != null || MvcTables.EnsureReady();
     }
 
+    /* 固定走本机 SharedTable（跨 Worker 纳秒级共享，不经网络）。 */
     public bool Alive(string key) { return MvcTables.Exists(key); }
     public bool LocalHas(string key) { return MvcTables.Exists(key); }
     public string LocalGet(string key) { return MvcTables.Get(key); }
@@ -33,12 +56,31 @@ public class CacheContext {
     }
     public void LocalDel(string key) { bool _ok = MvcTables.Del(key); }
 
-    public async string GetAsync(string key) { return MvcTables.Get(key); }
-    public async void SetAsync(string key, string text) { bool _ok = MvcTables.Set(key, text, 0L); }
-    public async void SetTtlAsync(string key, string text, int seconds) {
-        bool _ok = MvcTables.Set(key, text, seconds > 0 ? (long)seconds * 1000L : 0L);
+    /* 跨机分布式 KV：有 Redis 直走 RedisPool，纯单机落回 MvcTables。 */
+    public async string GetAsync(string key) {
+        if (this.redis != null) { return await this.redis.GetAsync(key); }
+        return MvcTables.Get(key);
     }
-    public async void DelAsync(string key) { bool _ok = MvcTables.Del(key); }
+
+    public async void SetAsync(string key, string text) {
+        if (this.redis != null) { bool _ok = await this.redis.SetAsync(key, text == null ? "" : text); return; }
+        bool _m = MvcTables.Set(key, text, 0L);
+    }
+
+    public async void SetTtlAsync(string key, string text, int seconds) {
+        if (this.redis != null) {
+            bool _ok = seconds > 0
+                ? await this.redis.SetExAsync(key, seconds, text == null ? "" : text)
+                : await this.redis.SetAsync(key, text == null ? "" : text);
+            return;
+        }
+        bool _m = MvcTables.Set(key, text, seconds > 0 ? (long)seconds * 1000L : 0L);
+    }
+
+    public async void DelAsync(string key) {
+        if (this.redis != null) { int _n = await this.redis.DelAsync(key); return; }
+        bool _m = MvcTables.Del(key);
+    }
 
     public async int IssueCodeAsync(string key, string cooldownKey, string ipKey, string code,
                             int seconds, int cooldownSeconds, int windowSeconds, int maxSends) {
@@ -56,6 +98,12 @@ public class CacheContext {
         return await DistributedStateStore.ConsumeCodeAsync(key, code, CodeMaxTries);
     }
 
-    public async bool Warmup() { return MvcTables.EnsureReady(); }
-    public void Close() { }
+    public async bool Warmup() {
+        if (this.redis != null) { return await this.redis.PingAsync(); }
+        return MvcTables.EnsureReady();
+    }
+
+    public void Close() {
+        if (this.redis != null) { this.redis.Close(); }
+    }
 }

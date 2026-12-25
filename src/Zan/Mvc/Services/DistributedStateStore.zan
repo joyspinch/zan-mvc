@@ -1,16 +1,18 @@
 using System;
 using Zan.Data;
+using Zan.Data.Redis;
 using Zan.Security.Cryptography;
 
 using Zan.Mvc.Core;
 
 namespace Zan.Mvc.Services;
 
-/* 跨 Worker 共享状态存储：统一基于原生 MvcTables（SharedTable 原子操作），
-   彻底移除 DB 双轨回退与 16 次乐观锁自旋样板，保持全部外部 API 签名不变。 */
+/* 跨机/跨 Worker 共享状态存储（限流桶、一次性票据、验证码）：
+   - 配置了 [redis] 时直走 RedisPool（跨机原子一致）；
+   - 未配 Redis（纯单机）时直走原生 MvcTables（SharedTable 跨 Worker 原子一致）。 */
 public class DistributedStateStore {
     public static bool CanUseDb() {
-        return MvcTables.Ready();
+        return Cache.Redis() != null || MvcTables.Ready();
     }
 
     private static string NormKey(string raw) {
@@ -41,7 +43,10 @@ public class DistributedStateStore {
 
     public static async bool IsBucketAliveAsync(string rawKey) {
         string key = NormKey(rawKey);
-        if (key.Length == 0 || !MvcTables.EnsureReady()) { return false; }
+        if (key.Length == 0) { return false; }
+        RedisPool r = Cache.Redis();
+        if (r != null) { return (await r.ExistsAsync("b:" + key)) > 0; }
+        if (!MvcTables.EnsureReady()) { return false; }
         return MvcTables.GetInt(ShmKey("b:", key)) > 0L;
     }
 
@@ -51,7 +56,14 @@ public class DistributedStateStore {
 
     public static async long GetWindowCountAsync(string rawKey) {
         string key = NormKey(rawKey);
-        if (key.Length == 0 || !MvcTables.EnsureReady()) { return 0L; }
+        if (key.Length == 0) { return 0L; }
+        RedisPool r = Cache.Redis();
+        if (r != null) {
+            string s = await r.GetAsync("b:" + key);
+            long n = 0L;
+            return (s.Length > 0 && long.TryParse(s, out n) && n > 0L) ? n : 0L;
+        }
+        if (!MvcTables.EnsureReady()) { return 0L; }
         long v = MvcTables.GetInt(ShmKey("b:", key));
         return v > 0L ? v : 0L;
     }
@@ -64,10 +76,23 @@ public class DistributedStateStore {
 
     public static async bool TryAcquireWindowAsync(string rawKey, long delta, long maxVal, int windowSeconds) {
         string key = NormKey(rawKey);
-        if (key.Length == 0 || windowSeconds <= 0 || !MvcTables.EnsureReady()) { return false; }
+        if (key.Length == 0 || windowSeconds <= 0) { return false; }
         long step = delta > 0L ? delta : 1L;
         if (maxVal > 0L && step > maxVal) { return false; }
 
+        RedisPool r = Cache.Redis();
+        if (r != null) {
+            string rk = "b:" + key;
+            long nextR = await r.IncrByAsync(rk, step);
+            if (nextR == step) { int _e = await r.ExpireAsync(rk, windowSeconds); }
+            if (maxVal > 0L && nextR > maxVal) {
+                long _rb = await r.IncrByAsync(rk, -step);
+                return false;
+            }
+            return true;
+        }
+
+        if (!MvcTables.EnsureReady()) { return false; }
         string sk = ShmKey("b:", key);
         if (maxVal > 0L && step == 1L) {
             return MvcTables.RateAllow(sk, (long)windowSeconds * 1000L, maxVal);
@@ -89,13 +114,24 @@ public class DistributedStateStore {
 
     public static async void SetBucketTtlOnDbAsync(IDbConnection db, string rawKey, long val, int ttlSeconds) {
         string key = NormKey(rawKey);
-        if (key.Length == 0 || ttlSeconds <= 0 || !MvcTables.EnsureReady()) { return; }
-        bool _ok = MvcTables.SetInt(ShmKey("b:", key), val, (long)ttlSeconds * 1000L);
+        if (key.Length == 0 || ttlSeconds <= 0) { return; }
+        RedisPool r = Cache.Redis();
+        if (r != null) { bool _ok = await r.SetExAsync("b:" + key, ttlSeconds, Convert.ToString(val)); return; }
+        if (!MvcTables.EnsureReady()) { return; }
+        bool _m = MvcTables.SetInt(ShmKey("b:", key), val, (long)ttlSeconds * 1000L);
     }
 
     public static async void ReleaseDeltaOnDbAsync(IDbConnection db, string rawKey, long releaseDelta) {
         string key = NormKey(rawKey);
-        if (key.Length == 0 || releaseDelta <= 0L || !MvcTables.EnsureReady()) { return; }
+        if (key.Length == 0 || releaseDelta <= 0L) { return; }
+        RedisPool r = Cache.Redis();
+        if (r != null) {
+            string rk = "b:" + key;
+            long nextR = await r.IncrByAsync(rk, -releaseDelta);
+            if (nextR <= 0L) { int _d = await r.DelAsync(rk); }
+            return;
+        }
+        if (!MvcTables.EnsureReady()) { return; }
         string sk = ShmKey("b:", key);
         long next = MvcTables.Inc(sk, -releaseDelta);
         if (next <= 0L) { bool _d = MvcTables.Del(sk); }
@@ -103,8 +139,11 @@ public class DistributedStateStore {
 
     public static async void DeleteBucketAsync(string rawKey) {
         string key = NormKey(rawKey);
-        if (key.Length == 0 || !MvcTables.EnsureReady()) { return; }
-        bool _d = MvcTables.Del(ShmKey("b:", key));
+        if (key.Length == 0) { return; }
+        RedisPool r = Cache.Redis();
+        if (r != null) { int _d = await r.DelAsync("b:" + key); return; }
+        if (!MvcTables.EnsureReady()) { return; }
+        bool _m = MvcTables.Del(ShmKey("b:", key));
     }
 
     public static async bool UpsertCodeOnDbAsync(IDbConnection db, string rawKey, string code, int ttlSeconds) {
@@ -113,12 +152,17 @@ public class DistributedStateStore {
 
     public static async bool UpsertCodeAsync(string rawKey, string code, int ttlSeconds) {
         string key = NormKey(rawKey);
-        if (key.Length == 0 || code == null || code.Length == 0 || ttlSeconds <= 0 || !MvcTables.EnsureReady()) {
-            return false;
+        if (key.Length == 0 || code == null || code.Length == 0 || ttlSeconds <= 0) { return false; }
+        string hash = HashCodeVal(key, code);
+        RedisPool r = Cache.Redis();
+        if (r != null) {
+            string rk = "c:" + key;
+            int _d = await r.DelAsync(rk + ":t");
+            return await r.SetExAsync(rk, ttlSeconds, hash);
         }
+        if (!MvcTables.EnsureReady()) { return false; }
         string ck = ShmKey("c:", key);
         long ttlMs = (long)ttlSeconds * 1000L;
-        string hash = HashCodeVal(key, code);
         return MvcTables.Set(ck, hash, ttlMs) && MvcTables.SetInt(ck, 0L, ttlMs);
     }
 
@@ -127,6 +171,19 @@ public class DistributedStateStore {
         int seconds, int cooldownSeconds, int windowSeconds, int maxSends) {
         if (seconds <= 0 || cooldownSeconds <= 0 || windowSeconds <= 0 || maxSends <= 0
             || key == null || key.Length == 0 || code == null || code.Length == 0) { return -1; }
+
+        RedisPool r = Cache.Redis();
+        if (r != null) {
+            string cdk = "b:" + NormKey(cooldownKey);
+            if (!await r.SetNxAsync(cdk, "1", cooldownSeconds)) { return 0; }
+            if (!await TryAcquireWindowAsync(ipKey, 1L, (long)maxSends, windowSeconds)) {
+                int _d = await r.DelAsync(cdk);
+                return 0;
+            }
+            bool okR = await UpsertCodeAsync(key, code, seconds);
+            return okR ? 1 : -1;
+        }
+
         if (!MvcTables.EnsureReady()) { return -1; }
         if (!await TryAcquireWindowAsync(cooldownKey, 1L, 1L, cooldownSeconds)) { return 0; }
         if (!await TryAcquireWindowAsync(ipKey, 1L, (long)maxSends, windowSeconds)) {
@@ -140,7 +197,28 @@ public class DistributedStateStore {
 
     public static async bool ConsumeCodeAsync(string rawKey, string code, int maxTries) {
         string key = NormKey(rawKey);
-        if (key.Length == 0 || code == null || code.Length == 0 || !MvcTables.EnsureReady()) { return false; }
+        if (key.Length == 0 || code == null || code.Length == 0) { return false; }
+        string want = HashCodeVal(key, code);
+
+        RedisPool r = Cache.Redis();
+        if (r != null) {
+            string rk = "c:" + key;
+            string storedR = await r.GetAsync(rk);
+            if (storedR.Length == 0) { return false; }
+            if (!ConstTimeEqual(storedR, want)) {
+                long nextR = await r.IncrByAsync(rk + ":t", 1L);
+                if (nextR == 1L) { int _e = await r.ExpireAsync(rk + ":t", 600); }
+                if (nextR >= (long)maxTries) {
+                    int _d0 = await r.DelAsync(rk);
+                    int _d1 = await r.DelAsync(rk + ":t");
+                }
+                return false;
+            }
+            int _dt = await r.DelAsync(rk + ":t");
+            return (await r.DelAsync(rk)) > 0;
+        }
+
+        if (!MvcTables.EnsureReady()) { return false; }
         string ck = ShmKey("c:", key);
         string stored = MvcTables.Get(ck);
         if (stored.Length == 0) { return false; }
@@ -149,7 +227,6 @@ public class DistributedStateStore {
             bool _d0 = MvcTables.Del(ck);
             return false;
         }
-        string want = HashCodeVal(key, code);
         if (!ConstTimeEqual(stored, want)) {
             long next = MvcTables.Inc(ck, 1L);
             if (next >= (long)maxTries) { bool _d1 = MvcTables.Del(ck); }
