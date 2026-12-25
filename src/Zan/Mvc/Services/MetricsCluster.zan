@@ -485,12 +485,4 @@ public class MetricsCluster {
         w.WriteEndObject();
         return w.ToString();
     }
-
-    public static JsonValue Num(double v) {
-        return JsonValue.NewNum(Convert.ToString(v));
-    }
-
-    public static JsonValue Num(long v) {
-        return JsonValue.NewNum(Convert.ToString(v));
-    }
 }

@@ -28,16 +28,20 @@ namespace Zan.Mvc;
 public class CrudOps {
     /* 单行单字段：POST id/field/value。field 必须在白名单内，值按声明
        类型绑定（int 走整型参数，其余文本），id 必须在 allowed 内。 */
+    private static DbValues BuildSingleValue(StrMap def, string field, string value) {
+        DbValues row = new DbValues();
+        if (def.Get("type") == "int") { row.Set(field, Filter.ToLong(value, 0)); }
+        else { row.Set(field, value); }
+        return row;
+    }
+
     public static async void Field(AdminController c, ListPage lp, string title,
                             string field, string value, List<int> allowed) {
         StrMap def = Find(lp, field);
         if (def == null) { c.Fail(400, "0004", "该字段不可编辑"); return; }
         if (allowed.Count == 0) { c.Fail(404, "0404", "记录不存在"); return; }
-        DbValues row = new DbValues();
-        if (def.Get("type") == "int") { row.Set(field, Filter.ToLong(value, 0)); }
-        else { row.Set(field, value); }
         int n = await DbTable.Of(c.Held(), lp.TableName())
-            .UpdateAsync(row, "id", allowed[0]);
+            .UpdateAsync(BuildSingleValue(def, field, value), "id", allowed[0]);
         await c.Note(title + "·编辑字段",
             "#" + Convert.ToString(allowed[0]) + " " + field, n > 0, value);
         c.Saved("已保存");
@@ -51,12 +55,9 @@ public class CrudOps {
         StrMap def = Find(lp, field);
         if (def == null) { c.Fail(400, "0004", "该字段不可编辑"); return; }
         if (allowed.Count == 0) { c.Fail(400, "0004", "未选择记录"); return; }
-        DbValues row = new DbValues();
-        if (def.Get("type") == "int") { row.Set(field, Filter.ToLong(value, 0)); }
-        else { row.Set(field, value); }
         int n = await DbTable.Of(c.Held(), lp.TableName()).Query()
             .WhereIn("id", allowed)
-            .ExecuteUpdateAsync(row);
+            .ExecuteUpdateAsync(BuildSingleValue(def, field, value));
         await c.Note(title,
             Convert.ToString(allowed.Count) + " 条", n > 0, field + "=" + value);
         c.Saved(Lang.T("已更新") + " " + Convert.ToString(n) + " " + Lang.T("条记录"));
@@ -168,7 +169,7 @@ public class CrudOps {
 
         w.WritePropertyName("Tools");
         w.WriteStartArray();
-        string pageBase = PageBasePath(c);
+        string pageBase = c != null ? c.BasePath() : "";
         string defaultSaveUrl = HasRoute("POST", pageBase + "/save") ? "save" : "";
         string defaultEditLoadUrl = HasRoute("POST", pageBase + "/edit") ? "edit" : "";
         bool hasAdd = false;
@@ -208,13 +209,7 @@ public class CrudOps {
                 AdminUiProtocol.WriteConfirmAction(w, b.name.Length > 0 ? b.name : "删除", "Delete", "danger",
                     delUrl, b.confirm, true, true, Json.Obj("op", "delete"), "");
             } else if (b.type == "batch" && b.value.Length > 0) {
-                string bUrl = btnUrl.Length > 0 ? btnUrl : "batch";
-                string bType = b.value == "0" ? "warning" : (b.value == "~" ? "info" : "success");
-                string bPayload = (b.field != null && b.field.Length > 0)
-                    ? Json.Obj("field", b.field, "value", b.value)
-                    : Json.Obj("value", b.value);
-                AdminUiProtocol.WriteConfirmAction(w, b.name, "BatchConfirm", bType,
-                    bUrl, b.confirm, true, false, bPayload, "");
+                WriteBatchButton(w, b, btnUrl);
             } else if (b.type == "download") {
                 string dlUrl = btnUrl;
                 if ((b.url == "export" || b.url.EndsWith("/export")) && !HasRoute("GET", SplitPath(dlUrl))) {
@@ -232,18 +227,11 @@ public class CrudOps {
                     string cPath = SplitPath(btnUrl);
                     string cQuery = SplitQuery(btnUrl);
                     if (cPath.EndsWith("/form")) {
-                        string cPrefix = cPath.Substring(0, cPath.Length - 5);
-                        string cEdit = HasRoute("POST", cPrefix + "/edit") ? (cPrefix + "/edit") : "";
-                        string cSave = HasRoute("POST", cPrefix + "/save") ? (cPrefix + "/save") : "";
-                        AdminUiProtocol.WriteFormActionWithArgs(w, b.name, "CustomForm", "info",
-                            cPrefix + "/formconf", cEdit, cSave, cQuery, false);
+                        WriteFormTargetAction(w, b.name, cPath.Substring(0, cPath.Length - 5), cQuery, false, true);
                     } else if (HasRoute("PUT", cPath + "/conf")) {
                         AdminUiProtocol.WriteNavigateAction(w, b.name, "default", cPath, cQuery, false);
                     } else if (HasRoute("PUT", cPath + "/formconf")) {
-                        string cEdit = HasRoute("POST", cPath + "/edit") ? (cPath + "/edit") : "";
-                        string cSave = HasRoute("POST", cPath + "/save") ? (cPath + "/save") : "";
-                        AdminUiProtocol.WriteFormActionWithArgs(w, b.name, "CustomForm", "info",
-                            cPath + "/formconf", cEdit, cSave, cQuery, false);
+                        WriteFormTargetAction(w, b.name, cPath, cQuery, false, true);
                     } else {
                         AdminUiProtocol.WriteNavigateAction(w, b.name, "default", btnUrl, "", false);
                     }
@@ -306,14 +294,7 @@ public class CrudOps {
         for (int i = 0; i < lp.Buttons().Count; i = i + 1) {
             ListButton b = lp.Buttons()[i];
             if (b.type == "batch" && b.value.Length > 0) {
-                string btnUrl = ResolvePageUrl(pageBase, b.url);
-                string bUrl = btnUrl.Length > 0 ? btnUrl : "batch";
-                string bType = b.value == "0" ? "warning" : (b.value == "~" ? "info" : "success");
-                string bPayload = (b.field != null && b.field.Length > 0)
-                    ? Json.Obj("field", b.field, "value", b.value)
-                    : Json.Obj("value", b.value);
-                AdminUiProtocol.WriteConfirmAction(w, b.name, "BatchConfirm", bType,
-                    bUrl, b.confirm, true, false, bPayload, "");
+                WriteBatchButton(w, b, ResolvePageUrl(pageBase, b.url));
             }
         }
         if (hasDelete || (!hasAdd && !hasEdit && !hasDelete && lp.Edits().Count > 0)) {
@@ -347,9 +328,9 @@ public class CrudOps {
        onlyNew / onlyEdit / visibleWhen / 校验规则）。 */
     public static void FormConf(AdminController c, FormPage fp, string title) {
         bool isEdit = c.InInt("id", 0) > 0;
-        string saveUrl = ResolvePageUrl(PageBasePath(c), fp.Action());
+        string pageBase = c != null ? c.BasePath() : "";
+        string saveUrl = ResolvePageUrl(pageBase, fp.Action());
         if (saveUrl.Length == 0) {
-            string pageBase = PageBasePath(c);
             saveUrl = pageBase.Length > 0 ? (pageBase + "/save") : "save";
         }
         JsonWriter w = new JsonWriter();
@@ -442,18 +423,11 @@ public class CrudOps {
         }
         if (opPath.EndsWith("/form")) {
             if (op.name == "编辑" || op.name.Length == 0) { return; }
-            string fPrefix = opPath.Substring(0, opPath.Length - 5);
-            string fEditUrl = (op.perm == "c" || !HasRoute("POST", fPrefix + "/edit")) ? "" : (fPrefix + "/edit");
-            string fSaveUrl = HasRoute("POST", fPrefix + "/save") ? (fPrefix + "/save") : "";
-            AdminUiProtocol.WriteFormActionWithArgs(w, op.name, "CustomForm", "info",
-                fPrefix + "/formconf", fEditUrl, fSaveUrl, op.args, true);
+            WriteFormTargetAction(w, op.name, opPath.Substring(0, opPath.Length - 5), op.args, true, op.perm != "c");
         } else if (HasRoute("PUT", opPath + "/conf")) {
             AdminUiProtocol.WriteNavigateAction(w, op.name, "default", opUrl, op.args, true);
         } else if (HasRoute("PUT", opPath + "/formconf")) {
-            string fEditUrl = (op.perm == "c" || !HasRoute("POST", opPath + "/edit")) ? "" : (opPath + "/edit");
-            string fSaveUrl = HasRoute("POST", opPath + "/save") ? (opPath + "/save") : "";
-            AdminUiProtocol.WriteFormActionWithArgs(w, op.name, "CustomForm", "info",
-                opPath + "/formconf", fEditUrl, fSaveUrl, op.args, true);
+            WriteFormTargetAction(w, op.name, opPath, op.args, true, op.perm != "c");
         } else if (opPath.EndsWith("/download")) {
             AdminUiProtocol.WriteRowDownloadAction(w, op.name, "info", opUrl, op.args);
         } else if (op.confirm.Length > 0) {
@@ -463,16 +437,29 @@ public class CrudOps {
         }
     }
 
+    private static void WriteBatchButton(JsonWriter w, ListButton b, string btnUrl) {
+        string bUrl = btnUrl.Length > 0 ? btnUrl : "batch";
+        string bType = b.value == "0" ? "warning" : (b.value == "~" ? "info" : "success");
+        string bPayload = (b.field != null && b.field.Length > 0)
+            ? Json.Obj("field", b.field, "value", b.value)
+            : Json.Obj("value", b.value);
+        AdminUiProtocol.WriteConfirmAction(w, b.name, "BatchConfirm", bType,
+            bUrl, b.confirm, true, false, bPayload, "");
+    }
+
+    private static void WriteFormTargetAction(JsonWriter w, string name, string prefix, string query,
+                                              bool needRow, bool allowEdit) {
+        string editUrl = (allowEdit && HasRoute("POST", prefix + "/edit")) ? (prefix + "/edit") : "";
+        string saveUrl = HasRoute("POST", prefix + "/save") ? (prefix + "/save") : "";
+        AdminUiProtocol.WriteFormActionWithArgs(w, name, "CustomForm", "info",
+            prefix + "/formconf", editUrl, saveUrl, query, needRow);
+    }
+
     private static string ResolvePageUrl(string pageBase, string url) {
         if (url == null || url.Length == 0) { return ""; }
         if (url.StartsWith("/") || url.StartsWith("http://") || url.StartsWith("https://")) { return url; }
         if (pageBase == null || pageBase.Length == 0 || pageBase == "/") { return "/" + url; }
         return pageBase + "/" + url;
-    }
-
-    private static string PageBasePath(AdminController c) {
-        if (c == null) { return ""; }
-        return c.BasePath();
     }
 
     private static string SplitPath(string raw) {

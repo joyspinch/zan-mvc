@@ -146,7 +146,6 @@ public class MediaController : AdminController {
         SysUser me = await this.Admin();
         long size = this.ctx.UploadSize();
         string rawName = this.In("name");
-        if (rawName.Length == 0) { rawName = this.In("name"); }
         string safe = Validator.SafeFileName(rawName);
         string spool = this.ctx.TakeUpload();
         if (spool.Length == 0) { this.Fail(400, "0004", "没有上传内容"); return; }

@@ -327,14 +327,14 @@ public class RolesController : AdminController {
         r.updatedAt = (long)WebApp.NowSeconds();
         if (id > 0) {
             int n = await new SysRoleDao(this.Held()).Update(r).ExecuteAffrowsAsync();
-            await this.RefreshRoles();
+            await AuthUser.RolesChanged(this.Held());
             await this.Note("编辑角色", code, n > 0, "");
             this.Saved("角色已保存");
             return;
         }
         r.createdAt = r.updatedAt;
         int newId = await new SysRoleDao(this.Held()).Insert(r).ExecuteIdentityAsync();
-        await this.RefreshRoles();
+        await AuthUser.RolesChanged(this.Held());
         await this.Note("新增角色", code, newId > 0, "");
         this.Saved("角色已创建");
     }
@@ -351,10 +351,7 @@ public class RolesController : AdminController {
         int tenantId = this.TenantId();
         SysRole r = await this.Find(id);
         SysUser me = await this.Admin();
-        if (me.isSuper != 1) {
-            DataScope callerScope = await this.Scope();
-            await this.EnsureManageable(me, callerScope, r);
-        }
+        await this.EnsureCallerCanManageAsync(me, r);
         int held = await new SysUserRoleDao(this.Held()).Where(a => a.roleId == id).CountAsync();
         if (held > 0) {
             this.Fail(400, Codes.Conflict, "还有 " + Convert.ToString(held)
@@ -368,7 +365,7 @@ public class RolesController : AdminController {
         int _d = await new SysDepartmentRoleDao(this.Held()).Delete().Where(a => a.roleId == id)
             .ExecuteAffrowsAsync();
         await this.Commit();
-        await this.RefreshRoles();
+        await AuthUser.RolesChanged(this.Held());
         await this.Note("删除角色", r.code, n > 0, "");
         this.Saved("角色已删除");
     }
@@ -380,10 +377,7 @@ public class RolesController : AdminController {
         int id = this.InInt("id", 0);
         SysRole r = await this.Find(id);
         SysUser me = await this.Admin();
-        if (me.isSuper != 1) {
-            DataScope callerScope = await this.Scope();
-            await this.EnsureManageable(me, callerScope, r);
-        }
+        await this.EnsureCallerCanManageAsync(me, r);
         string picked = this.In("permIds");
         /* 仅存在的位可授权，且非超管不能授出自身未持有的权限位（防越权提权）。 */
         long now = WebApp.NowSeconds();
@@ -425,7 +419,7 @@ public class RolesController : AdminController {
             if (inserted != 1) { throw new Exception("role grant was not saved"); }
         }
         await this.Commit();
-        await this.RefreshRoles();
+        await AuthUser.RolesChanged(this.Held());
         await this.Note("角色授权", r.code, true,
             Convert.ToString(pending.Count) + " 项权限");
         this.Saved("授权已保存");
@@ -441,10 +435,6 @@ public class RolesController : AdminController {
             || s == "Admin.System.DocsController"
             || s == "Admin.System.JobsController"
             || s == "Admin.System.MenusController";
-    }
-
-    private async void RefreshRoles() {
-        await AuthUser.RolesChanged(this.Held());
     }
 
     private async SysRole Find(int id) {
@@ -468,6 +458,13 @@ public class RolesController : AdminController {
         }
         if (kept == 0) { return ""; }
         return outp.ToString();
+    }
+
+    private async void EnsureCallerCanManageAsync(SysUser me, SysRole r) {
+        if (me.isSuper != 1) {
+            DataScope callerScope = await this.Scope();
+            await this.EnsureManageable(me, callerScope, r);
+        }
     }
 
     private async void EnsureManageable(SysUser me, DataScope callerScope, SysRole r) {

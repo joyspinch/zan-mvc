@@ -187,14 +187,9 @@ public class WikiController : AdminController {
         int incView = this.InInt("view", 0);
         int tid = this.TenantId();
         SysUser me = await this.Admin();
-        SysWikiDoc g = await new SysWikiDocDao(this.Held())
-            .Where(a => a.id == id && a.tenantId == tid).FirstAsync();
-        if (g == null) { this.Fail(404, "0404", "文档不存在"); return; }
-        SysWikiSpace s = await new SysWikiSpaceDao(this.Held())
-            .Where(a => a.id == g.spaceId && a.tenantId == tid).FirstAsync();
-        if (!WikiController.CanAccessSpace(me, s)) {
-            this.Fail(403, "0403", "无权阅读该部门知识库文档"); return;
-        }
+        SysWikiSpace s = null;
+        SysWikiDoc g = await this.LoadAccessibleDocAsync(id, tid, me, "无权阅读该部门知识库文档", out s);
+        if (g == null) { return; }
         int views = g.views;
         if (incView == 1) {
             views = views + 1;
@@ -351,14 +346,9 @@ public class WikiController : AdminController {
         string editor = me != null ? me.username : "";
 
         if (id > 0) {
-            SysWikiDoc cur = await new SysWikiDocDao(this.Held())
-                .Where(a => a.id == id && a.tenantId == tid).FirstAsync();
-            if (cur == null) { this.Fail(404, "0404", "文档不存在"); return; }
-            SysWikiSpace curSpace = await new SysWikiSpaceDao(this.Held())
-                .Where(a => a.id == cur.spaceId && a.tenantId == tid).FirstAsync();
-            if (!WikiController.CanAccessSpace(me, curSpace)) {
-                this.Fail(403, "0403", "无权修改该部门知识库文档"); return;
-            }
+            SysWikiSpace curSpace = null;
+            SysWikiDoc cur = await this.LoadAccessibleDocAsync(id, tid, me, "无权修改该部门知识库文档", out curSpace);
+            if (cur == null) { return; }
             int rev = cur.rev + 1;
             int n = await new SysWikiDocDao(this.Held()).Update()
                 .Set(a => a.title, title)
@@ -406,14 +396,9 @@ public class WikiController : AdminController {
         int id = this.InInt("id", 0);
         int tid = this.TenantId();
         SysUser me = await this.Admin();
-        SysWikiDoc g = await new SysWikiDocDao(this.Held())
-            .Where(a => a.id == id && a.tenantId == tid).FirstAsync();
-        if (g == null) { this.Fail(404, "0404", "文档不存在"); return; }
-        SysWikiSpace sp = await new SysWikiSpaceDao(this.Held())
-            .Where(a => a.id == g.spaceId && a.tenantId == tid).FirstAsync();
-        if (!WikiController.CanAccessSpace(me, sp)) {
-            this.Fail(403, "0403", "无权查看该部门知识库历史"); return;
-        }
+        SysWikiSpace sp = null;
+        SysWikiDoc g = await this.LoadAccessibleDocAsync(id, tid, me, "无权查看该部门知识库历史", out sp);
+        if (g == null) { return; }
         bool canUp = await this.Can((int)PermBit.Update);
         List<SysWikiRevision> rows = await new SysWikiRevisionDao(this.Held())
             .Where(a => a.tenantId == tid && a.docId == id)
@@ -451,14 +436,9 @@ public class WikiController : AdminController {
         int rev = this.InInt("rev", 0);
         int tid = this.TenantId();
         SysUser me = await this.Admin();
-        SysWikiDoc g = await new SysWikiDocDao(this.Held())
-            .Where(a => a.id == id && a.tenantId == tid).FirstAsync();
-        if (g == null) { this.Fail(404, "0404", "文档不存在"); return; }
-        SysWikiSpace sp = await new SysWikiSpaceDao(this.Held())
-            .Where(a => a.id == g.spaceId && a.tenantId == tid).FirstAsync();
-        if (!WikiController.CanAccessSpace(me, sp)) {
-            this.Fail(403, "0403", "无权查看该部门知识库版本"); return;
-        }
+        SysWikiSpace sp = null;
+        SysWikiDoc g = await this.LoadAccessibleDocAsync(id, tid, me, "无权查看该部门知识库版本", out sp);
+        if (g == null) { return; }
         SysWikiRevision r = await new SysWikiRevisionDao(this.Held())
             .Where(a => a.tenantId == tid && a.docId == id)
             .Where(a => a.rev == rev).FirstAsync();
@@ -487,14 +467,9 @@ public class WikiController : AdminController {
         int rev = this.InInt("rev", 0);
         int tid = this.TenantId();
         SysUser me = await this.Admin();
-        SysWikiDoc g = await new SysWikiDocDao(this.Held())
-            .Where(a => a.id == id && a.tenantId == tid).FirstAsync();
-        if (g == null) { this.Fail(404, "0404", "文档不存在"); return; }
-        SysWikiSpace sp = await new SysWikiSpaceDao(this.Held())
-            .Where(a => a.id == g.spaceId && a.tenantId == tid).FirstAsync();
-        if (!WikiController.CanAccessSpace(me, sp)) {
-            this.Fail(403, "0403", "无权回滚该部门知识库文档"); return;
-        }
+        SysWikiSpace sp = null;
+        SysWikiDoc g = await this.LoadAccessibleDocAsync(id, tid, me, "无权回滚该部门知识库文档", out sp);
+        if (g == null) { return; }
         SysWikiRevision r = await new SysWikiRevisionDao(this.Held())
             .Where(a => a.tenantId == tid && a.docId == id)
             .Where(a => a.rev == rev).FirstAsync();
@@ -530,14 +505,9 @@ public class WikiController : AdminController {
             return;
         }
         int id = this.InInt("id", 0);
-        SysWikiDoc g = await new SysWikiDocDao(this.Held())
-            .Where(a => a.id == id && a.tenantId == tid).FirstAsync();
-        if (g == null) { this.Fail(404, "0404", "文档不存在"); return; }
-        SysWikiSpace sp = await new SysWikiSpaceDao(this.Held())
-            .Where(a => a.id == g.spaceId && a.tenantId == tid).FirstAsync();
-        if (!WikiController.CanAccessSpace(me, sp)) {
-            this.Fail(403, "0403", "无权整理该部门知识库文档"); return;
-        }
+        SysWikiSpace sp = null;
+        SysWikiDoc g = await this.LoadAccessibleDocAsync(id, tid, me, "无权整理该部门知识库文档", out sp);
+        if (g == null) { return; }
         AiReply r = await Ai.CompleteRawFor(tid, OrganizePrompt,
             g.title + "\n\n" + g.body);
         if (!r.ok) { this.Fail(502, "0502", r.text); return; }
@@ -567,14 +537,9 @@ public class WikiController : AdminController {
         int id = this.InInt("id", 0);
         int tid = this.TenantId();
         SysUser me = await this.Admin();
-        SysWikiDoc g = await new SysWikiDocDao(this.Held())
-            .Where(a => a.id == id && a.tenantId == tid).FirstAsync();
-        if (g == null) { this.Fail(404, "0404", "文档不存在"); return; }
-        SysWikiSpace sp = await new SysWikiSpaceDao(this.Held())
-            .Where(a => a.id == g.spaceId && a.tenantId == tid).FirstAsync();
-        if (!WikiController.CanAccessSpace(me, sp)) {
-            this.Fail(403, "0403", "无权删除该部门知识库文档"); return;
-        }
+        SysWikiSpace sp = null;
+        SysWikiDoc g = await this.LoadAccessibleDocAsync(id, tid, me, "无权删除该部门知识库文档", out sp);
+        if (g == null) { return; }
         string title = g.title;
         int n = await new SysWikiDocDao(this.Held()).Delete().Where(a => a.id == id && a.tenantId == tid)
             .ExecuteAffrowsAsync();
@@ -585,6 +550,20 @@ public class WikiController : AdminController {
     }
 
     /* ---- 内部助手 ---- */
+
+    private async SysWikiDoc LoadAccessibleDocAsync(int id, int tid, SysUser me, string denyMsg, out SysWikiSpace space) {
+        space = null;
+        SysWikiDoc g = await new SysWikiDocDao(this.Held())
+            .Where(a => a.id == id && a.tenantId == tid).FirstAsync();
+        if (g == null) { this.Fail(404, "0404", "文档不存在"); return null; }
+        space = await new SysWikiSpaceDao(this.Held())
+            .Where(a => a.id == g.spaceId && a.tenantId == tid).FirstAsync();
+        if (!WikiController.CanAccessSpace(me, space)) {
+            this.Fail(403, "0403", denyMsg);
+            return null;
+        }
+        return g;
+    }
 
     /* 写一条版本快照（动作内已持请求连接）。 */
     private async void Snapshot(int tid, int docId, int rev, string title, string body,

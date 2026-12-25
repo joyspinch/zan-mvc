@@ -45,13 +45,23 @@ public class SettingsController : AdminController {
         return true;
     }
 
-    private static bool IsAllowedStorageDriver(string d, bool allowLocal) {
-        if (d == "" || d == "inherit" || d == "s3" || d == "s3_compatible" || d == "minio"
+    private static bool IsCloudStorageDriver(string d) {
+        return d == "s3" || d == "s3_compatible" || d == "minio"
             || d == "aliyun_oss" || d == "aliyun" || d == "oss"
-            || d == "tencent_cos" || d == "cos") {
-            return true;
-        }
+            || d == "tencent_cos" || d == "cos";
+    }
+
+    private static bool IsAllowedStorageDriver(string d, bool allowLocal) {
+        if (d == "" || d == "inherit" || IsCloudStorageDriver(d)) { return true; }
         return allowLocal && d == "local";
+    }
+
+    private static bool IsHiddenSetting(int tenantId, SysSiteSetting s, bool hideAdminUiOnPlatform) {
+        if (tenantId <= 0) {
+            return (hideAdminUiOnPlatform && s.groupName == "adminui") || Boot.ShouldHidePlatformSetting(s.name);
+        }
+        return s.groupName == "adminui" || s.name == SettingKeys.GenRoot
+            || s.name == SettingKeys.SiteAnalytics || Boot.ShouldHideTenantSetting(s.name);
     }
 
     private static void WriteStoragePreset(JsonWriter w, string label, string driver,
@@ -118,9 +128,7 @@ public class SettingsController : AdminController {
         }
         for (int i = 0; i < baseRows.Count; i = i + 1) {
             SysSiteSetting s = baseRows[i];
-            if (s.groupName == "adminui") { continue; }
-            if (tenantId > 0 && (s.name == SettingKeys.GenRoot || s.name == SettingKeys.SiteAnalytics || Boot.ShouldHideTenantSetting(s.name))) { continue; }
-            if (tenantId <= 0 && Boot.ShouldHidePlatformSetting(s.name)) { continue; }
+            if (IsHiddenSetting(tenantId, s, true)) { continue; }
             SysSiteSetting item = new SysSiteSetting();
             item.id = s.id;
             item.tenantId = tenantId;
@@ -152,9 +160,7 @@ public class SettingsController : AdminController {
         bool aiReady = await Ai.ReadyFor(tenantId);
         string mailHost = await Mailer.HostFor(tenantId);
         string storageDrv = Cfg.Storage.driver != null ? Cfg.Storage.driver.Trim().ToLower() : "local";
-        bool s3Mode = storageDrv == "s3" || storageDrv == "minio" || storageDrv == "s3_compatible"
-            || storageDrv == "aliyun_oss" || storageDrv == "aliyun" || storageDrv == "oss"
-            || storageDrv == "tencent_cos" || storageDrv == "cos";
+        bool s3Mode = IsCloudStorageDriver(storageDrv);
         string storageLabel = "";
         if (MvcHooks.HasStorageProbeHooks()) {
             storageLabel = await MvcHooks.RunStorageProbeHooks(this.Held(), tenantId, false);
@@ -414,10 +420,7 @@ public class SettingsController : AdminController {
         long now = WebApp.NowSeconds();
         for (int i = 0; i < baseRows.Count; i = i + 1) {
             SysSiteSetting s = baseRows[i];
-            bool hidden = tenantId <= 0
-                ? Boot.ShouldHidePlatformSetting(s.name)
-                : (s.groupName == "adminui" || s.name == SettingKeys.GenRoot || s.name == SettingKeys.SiteAnalytics || Boot.ShouldHideTenantSetting(s.name));
-            if (hidden || !this.HasIn(s.name)) { continue; }
+            if (IsHiddenSetting(tenantId, s, false) || !this.HasIn(s.name)) { continue; }
             string value = this.ReadSettingValue(s);
             /* 空密钥字段表示保留原值；单字符 "-" 表示清除；非空密钥统一 AES-256-GCM 加密落库。 */
             if (s.kind == "password" && value.Length == 0) { continue; }
@@ -516,9 +519,7 @@ public class SettingsController : AdminController {
             storageSummary = "继承平台默认存储";
         } else {
             drv = Cfg.Storage.driver != null ? Cfg.Storage.driver.Trim().ToLower() : "local";
-            if (drv == "s3" || drv == "minio" || drv == "s3_compatible"
-                || drv == "aliyun_oss" || drv == "aliyun" || drv == "oss"
-                || drv == "tencent_cos" || drv == "cos") {
+            if (IsCloudStorageDriver(drv)) {
                 string ep = Cfg.Storage.endpoint != null ? Cfg.Storage.endpoint.Trim() : "";
                 string bucket = Cfg.Storage.bucket != null ? Cfg.Storage.bucket.Trim() : "";
                 string ak = Cfg.Storage.accessKey != null ? Cfg.Storage.accessKey.Trim() : "";

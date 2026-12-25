@@ -113,21 +113,7 @@ public class AdminUiConfController : AdminController {
     [Route("/api/shell/menu")]
     [Custom(Authorization = CustomAuthorization.Login)]
     [Description("动态菜单路由")]
-    public async void ShellMenu() { await HandleMenu(); }
-
-    [HttpGet]
-    [Route("/api/shell/dict")]
-    [Custom(Authorization = CustomAuthorization.Login)]
-    [Description("全局字典")]
-    public async void ShellDict() { await HandleDict(); }
-
-    [HttpGet]
-    [Route("/api/shell/route-exists")]
-    [Custom(Authorization = CustomAuthorization.Login)]
-    [Description("路由存在性校验")]
-    public async void ShellRouteExist() { await HandleIsRouteExist(); }
-
-    private async Task HandleMenu() {
+    public async void ShellMenu() {
         WebApp app = WebHost.Current();
         IDbConnection db = this.DbReady() ? this.Held() : null;
         TenantScope scope = this.Tenant();
@@ -175,19 +161,8 @@ public class AdminUiConfController : AdminController {
             string sp = sn.Path();
             string sc = sn.Component();
             string fullComp = sc.Contains("$") ? sc : ("layout.base$" + sc);
-            string sName = SingleRouteNameFor(sp, si);
-            w.WriteStartObject();
-            w.WriteProperty("name", sName);
-            w.WriteProperty("path", sp);
-            w.WriteProperty("component", fullComp);
-            w.WritePropertyName("meta");
-            w.WriteStartObject();
-            w.WriteProperty("title", sn.Title());
-            w.WriteProperty("icon", sn.Icon().Length > 0 ? sn.Icon() : "mdi:monitor-dashboard");
-            w.WriteProperty("order", topOrder);
-            w.WriteProperty("keepAlive", true);
-            w.WriteEndObject();
-            w.WriteEndObject();
+            WriteRouteItem(w, SlugifyPath(sp, si), sp, fullComp, sn.Title(),
+                sn.Icon().Length > 0 ? sn.Icon() : "mdi:monitor-dashboard", topOrder, false);
             topOrder = topOrder + 1;
         }
         for (int gi = 0; gi < groupNames.Count; gi = gi + 1) {
@@ -198,7 +173,6 @@ public class AdminUiConfController : AdminController {
             w.WriteProperty("name", gSlug);
             w.WriteProperty("path", "/" + gSlug);
             w.WriteProperty("component", "layout.base");
-
             w.WritePropertyName("meta");
             w.WriteStartObject();
             w.WriteProperty("title", groupNames[gi]);
@@ -206,27 +180,15 @@ public class AdminUiConfController : AdminController {
             w.WriteProperty("order", topOrder);
             w.WriteEndObject();
             topOrder = topOrder + 1;
-
             w.WritePropertyName("children");
             w.WriteStartArray();
             for (int ci = 0; ci < items.Count; ci = ci + 1) {
                 MenuNode item = items[ci];
                 string itemPath = item.Path();
-                string routeName = RouteNameFor(gSlug, itemPath, ci);
                 string comp = item.Component();
                 if (comp == null || comp.Length == 0) { comp = "view.vlist"; }
-                w.WriteStartObject();
-                w.WriteProperty("name", routeName);
-                w.WriteProperty("path", itemPath);
-                w.WriteProperty("component", comp);
-                w.WritePropertyName("meta");
-                w.WriteStartObject();
-                w.WriteProperty("title", item.Title());
-                w.WriteProperty("icon", item.Icon().Length > 0 ? item.Icon() : "mdi:table");
-                w.WriteProperty("order", ci + 1);
-                w.WriteProperty("keepAlive", true);
-                w.WriteEndObject();
-                w.WriteEndObject();
+                WriteRouteItem(w, RouteNameFor(gSlug, itemPath, ci), itemPath, comp, item.Title(),
+                    item.Icon().Length > 0 ? item.Icon() : "mdi:table", ci + 1, false);
             }
             w.WriteEndArray();
             w.WriteEndObject();
@@ -248,18 +210,8 @@ public class AdminUiConfController : AdminController {
             for (int hi = 0; hi < hiddenNodes.Count; hi = hi + 1) {
                 MenuNode hn = hiddenNodes[hi];
                 string hPath = hn.Path();
-                w.WriteStartObject();
-                w.WriteProperty("name", RouteNameFor("shell-hidden", hPath, hi));
-                w.WriteProperty("path", hPath);
-                w.WriteProperty("component", "view.vlist");
-                w.WritePropertyName("meta");
-                w.WriteStartObject();
-                w.WriteProperty("title", hn.Title());
-                w.WriteProperty("icon", hn.Icon().Length > 0 ? hn.Icon() : "mdi:file-outline");
-                w.WriteProperty("hideInMenu", true);
-                w.WriteProperty("keepAlive", true);
-                w.WriteEndObject();
-                w.WriteEndObject();
+                WriteRouteItem(w, RouteNameFor("shell-hidden", hPath, hi), hPath, "view.vlist", hn.Title(),
+                    hn.Icon().Length > 0 ? hn.Icon() : "mdi:file-outline", 0, true);
             }
             w.WriteEndArray();
             w.WriteEndObject();
@@ -267,6 +219,20 @@ public class AdminUiConfController : AdminController {
 
         w.WriteEndArray();
         AdminUiProtocol.Ok(this, w.ToString());
+    }
+
+    private async bool CanSeeRoute(IDbConnection db, Route r) {
+        if ((r.NeedsLogin() || r.NeedsAuth()) && this.uid.Length == 0) { return false; }
+        if (r.NeedsAuth() && !await AuthUser.Allow(db, this.uid, r.Action())) { return false; }
+        return true;
+    }
+
+    private static MenuNode MakeHiddenNode(string title, string path, string icon) {
+        MenuNode n = new MenuNode();
+        n.SetTitle(title);
+        n.SetPath(path);
+        n.SetIcon(icon.Length > 0 ? icon : "mdi:file-outline");
+        return n;
     }
 
     /* 基于路由元数据 [Custom(IsMenu = true, Hidden = true)] 与 PUT /admin/.../conf 自动发现所有隐藏/下钻路由，
@@ -279,21 +245,14 @@ public class AdminUiConfController : AdminController {
         for (int i = 0; i < routes.Count; i = i + 1) {
             Route r = routes[i];
             if (!r.InMenu() || r.MetaGet("Hidden") != "true" || r.Method() != "GET") { continue; }
-            if ((r.NeedsLogin() || r.NeedsAuth()) && this.uid.Length == 0) { continue; }
-            if (r.NeedsAuth() && !await AuthUser.Allow(db, this.uid, r.Action())) { continue; }
+            if (!await CanSeeRoute(db, r)) { continue; }
             string pt = r.Pattern();
             if (pt == null || pt.Length == 0) { continue; }
             string ptKey = pt.ToLower();
             if (seen.Has(ptKey) || (visiblePaths != null && visiblePaths.Has(ptKey))) { continue; }
             seen.Set(ptKey, "1");
-            MenuNode n = new MenuNode();
             string title = r.GetTitle();
-            if (title.Length == 0) { title = r.Action(); }
-            n.SetTitle(title);
-            n.SetPath(pt);
-            string icon = r.MetaGet("Icon");
-            n.SetIcon(icon.Length > 0 ? icon : "mdi:file-outline");
-            outp.Add(n);
+            outp.Add(MakeHiddenNode(title.Length > 0 ? title : r.Action(), pt, r.MetaGet("Icon")));
         }
         /* 自动补全所有未出现在可见菜单中的 AdminUI 页面配置路由（PUT /admin/.../conf），确保 navigate 下钻不 404。 */
         for (int i = 0; i < routes.Count; i = i + 1) {
@@ -306,16 +265,10 @@ public class AdminUiConfController : AdminController {
             string basePath = pt.Substring(0, pt.Length - 5);
             string baseKey = basePath.ToLower();
             if (basePath.Length <= 7 || seen.Has(baseKey) || (visiblePaths != null && visiblePaths.Has(baseKey))) { continue; }
-            if ((r.NeedsLogin() || r.NeedsAuth()) && this.uid.Length == 0) { continue; }
-            if (r.NeedsAuth() && !await AuthUser.Allow(db, this.uid, r.Action())) { continue; }
+            if (!await CanSeeRoute(db, r)) { continue; }
             seen.Set(baseKey, "1");
-            MenuNode n = new MenuNode();
             string title = r.GetTitle();
-            if (title.Length == 0) { title = basePath; }
-            n.SetTitle(title);
-            n.SetPath(basePath);
-            n.SetIcon("mdi:file-outline");
-            outp.Add(n);
+            outp.Add(MakeHiddenNode(title.Length > 0 ? title : basePath, basePath, ""));
         }
         if (outp.Count > 0 && MvcHooks.HasMenuHooks()) {
             await MvcHooks.RunMenuHooks(db, this.uid, "", outp);
@@ -326,7 +279,11 @@ public class AdminUiConfController : AdminController {
         return outp;
     }
 
-    private async Task HandleDict() {
+    [HttpGet]
+    [Route("/api/shell/dict")]
+    [Custom(Authorization = CustomAuthorization.Login)]
+    [Description("全局字典")]
+    public async void ShellDict() {
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
         bool hasStatus = false;
@@ -371,7 +328,11 @@ public class AdminUiConfController : AdminController {
         AdminUiProtocol.Ok(this, w.ToString());
     }
 
-    private async Task HandleIsRouteExist() {
+    [HttpGet]
+    [Route("/api/shell/route-exists")]
+    [Custom(Authorization = CustomAuthorization.Login)]
+    [Description("路由存在性校验")]
+    public async void ShellRouteExist() {
         string target = this.In("routeName").Trim();
         bool found = target == "home" || target == "login" || target == "403" || target == "404" || target == "500"
             || target == "shell-hidden";
@@ -392,7 +353,7 @@ public class AdminUiConfController : AdminController {
                 string g = n.Group();
                 string comp = n.Component();
                 if ((g == null || g.Length == 0) && comp != null && comp.Length > 0) {
-                    if (target == SingleRouteNameFor(np, singleIdx)) {
+                    if (target == SlugifyPath(np, singleIdx)) {
                         found = true;
                         break;
                     }
@@ -461,8 +422,21 @@ public class AdminUiConfController : AdminController {
         return clean;
     }
 
-    private static string SingleRouteNameFor(string path, int index) {
-        return SlugifyPath(path, index);
+    private static void WriteRouteItem(JsonWriter w, string name, string path, string comp,
+                                       string title, string icon, int order, bool hideInMenu) {
+        w.WriteStartObject();
+        w.WriteProperty("name", name);
+        w.WriteProperty("path", path);
+        w.WriteProperty("component", comp);
+        w.WritePropertyName("meta");
+        w.WriteStartObject();
+        w.WriteProperty("title", title);
+        w.WriteProperty("icon", icon);
+        if (order > 0) { w.WriteProperty("order", order); }
+        if (hideInMenu) { w.WriteProperty("hideInMenu", true); }
+        w.WriteProperty("keepAlive", true);
+        w.WriteEndObject();
+        w.WriteEndObject();
     }
 
     private static string RouteNameFor(string gSlug, string path, int index) {
