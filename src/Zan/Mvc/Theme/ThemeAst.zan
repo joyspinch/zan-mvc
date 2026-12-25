@@ -1,0 +1,420 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace Zan.Mvc.Theme;
+
+public class ThemeNodeKind {
+    public static const int Text = 0;
+    public static const int Var = 1;
+    public static const int RawVar = 2;
+    public static const int Extends = 3;
+    public static const int Block = 4;
+    public static const int Include = 5;
+    public static const int If = 6;
+    public static const int For = 7;
+    public static const int Query = 8;
+    public static const int Set = 9;
+}
+
+public class ThemeFilterCall {
+    public string name;
+    public string arg;
+
+    public ThemeFilterCall(string name, string arg) {
+        this.name = name != null ? name : "";
+        this.arg = arg != null ? arg : "";
+    }
+}
+
+public class ThemeNode {
+    public int kind;
+    public string text;
+    public string expr;
+    public string varName;
+    public string iterName;
+    public List<ThemeFilterCall> filters;
+    public Dictionary<string, string> args;
+    public List<ThemeNode> body;
+    public List<string> elifConds;
+    public List<List<ThemeNode>> elifBodies;
+    public List<ThemeNode> elseBody;
+
+    public ThemeNode(int kind) {
+        this.kind = kind;
+        this.text = "";
+        this.expr = "";
+        this.varName = "";
+        this.iterName = "";
+        this.filters = null;
+        this.args = null;
+        this.body = null;
+        this.elifConds = null;
+        this.elifBodies = null;
+        this.elseBody = null;
+    }
+}
+
+// 模板词法与递归下降语法解析器：
+// 支持 {{ expr | filter("arg") }}、{{{ raw }}}、{# comment #}、
+// {% extends %}、{% block %}、{% include %}、{% if/elif/else/endif %}、
+// {% for/empty/endfor %}、{% query target = "name" k="v" %}、{% set k = expr %}。
+public class ThemeParser {
+    private string src;
+    private int pos;
+    private int len;
+
+    public ThemeParser(string src) {
+        this.src = src != null ? src : "";
+        this.pos = 0;
+        this.len = this.src.Length;
+    }
+
+    public static List<ThemeNode> Parse(string src) {
+        ThemeParser p = new ThemeParser(src);
+        string stopTag = "";
+        return p.ParseNodes(null, out stopTag);
+    }
+
+    private List<ThemeNode> ParseNodes(string[] stopTags, out string hitTag) {
+        hitTag = "";
+        List<ThemeNode> nodes = new List<ThemeNode>();
+        while (this.pos < this.len) {
+            int nextBrace = this.src.IndexOf("{", this.pos);
+            if (nextBrace < 0) {
+                ThemeParser.AppendText(nodes, this.src.Substring(this.pos));
+                this.pos = this.len;
+                break;
+            }
+            if (nextBrace > this.pos) {
+                ThemeParser.AppendText(nodes, this.src.Substring(this.pos, nextBrace - this.pos));
+                this.pos = nextBrace;
+            }
+            if (this.pos + 1 >= this.len) {
+                ThemeParser.AppendText(nodes, "{");
+                this.pos = this.len;
+                break;
+            }
+            char c1 = this.src[this.pos + 1];
+            // {# 注释 #}
+            if (c1 == '#') {
+                int endC = this.src.IndexOf("#}", this.pos + 2);
+                if (endC < 0) { this.pos = this.len; break; }
+                this.pos = endC + 2;
+                continue;
+            }
+            // {{{ 原始 HTML 输出 }}}
+            if (c1 == '{' && this.pos + 2 < this.len && this.src[this.pos + 2] == '{') {
+                int endR = this.src.IndexOf("}}}", this.pos + 3);
+                if (endR < 0) {
+                    ThemeParser.AppendText(nodes, this.src.Substring(this.pos));
+                    this.pos = this.len;
+                    break;
+                }
+                string inner = this.src.Substring(this.pos + 3, endR - (this.pos + 3)).Trim();
+                this.pos = endR + 3;
+                nodes.Add(ThemeParser.BuildVarNode(ThemeNodeKind.RawVar, inner));
+                continue;
+            }
+            // {{ 转义变量与过滤器 }}
+            if (c1 == '{') {
+                int endV = this.src.IndexOf("}}", this.pos + 2);
+                if (endV < 0) {
+                    ThemeParser.AppendText(nodes, this.src.Substring(this.pos));
+                    this.pos = this.len;
+                    break;
+                }
+                string inner = this.src.Substring(this.pos + 2, endV - (this.pos + 2)).Trim();
+                this.pos = endV + 2;
+                nodes.Add(ThemeParser.BuildVarNode(ThemeNodeKind.Var, inner));
+                continue;
+            }
+            // {% 控制标签 %}
+            if (c1 == '%') {
+                int endT = this.src.IndexOf("%}", this.pos + 2);
+                if (endT < 0) {
+                    ThemeParser.AppendText(nodes, this.src.Substring(this.pos));
+                    this.pos = this.len;
+                    break;
+                }
+                string tagBody = this.src.Substring(this.pos + 2, endT - (this.pos + 2)).Trim();
+                this.pos = endT + 2;
+                if (tagBody.Length == 0) { continue; }
+
+                string kw = ThemeParser.FirstWord(tagBody);
+                string rest = tagBody.Length > kw.Length ? tagBody.Substring(kw.Length).Trim() : "";
+
+                if (stopTags != null && ThemeParser.MatchesAny(kw, stopTags)) {
+                    hitTag = kw + (rest.Length > 0 ? (" " + rest) : "");
+                    return nodes;
+                }
+
+                if (kw == "extends") {
+                    ThemeNode nd = new ThemeNode(ThemeNodeKind.Extends);
+                    nd.text = ThemeParser.Unquote(rest);
+                    nodes.Add(nd);
+                } else if (kw == "include") {
+                    nodes.Add(ThemeParser.ParseInclude(rest));
+                } else if (kw == "set") {
+                    nodes.Add(ThemeParser.ParseSet(rest));
+                } else if (kw == "query") {
+                    nodes.Add(ThemeParser.ParseQuery(rest));
+                } else if (kw == "block") {
+                    ThemeNode nd = new ThemeNode(ThemeNodeKind.Block);
+                    nd.varName = ThemeParser.FirstWord(rest);
+                    string stopHit = "";
+                    nd.body = this.ParseNodes(new string[] { "endblock" }, out stopHit);
+                    nodes.Add(nd);
+                } else if (kw == "if") {
+                    nodes.Add(this.ParseIf(rest));
+                } else if (kw == "for") {
+                    nodes.Add(this.ParseFor(rest));
+                }
+                continue;
+            }
+            // 普通单花括号（CSS/JS 字面量）
+            ThemeParser.AppendText(nodes, "{");
+            this.pos = this.pos + 1;
+        }
+        return nodes;
+    }
+
+    private ThemeNode ParseIf(string firstCond) {
+        ThemeNode nd = new ThemeNode(ThemeNodeKind.If);
+        nd.expr = firstCond;
+        nd.elifConds = new List<string>();
+        nd.elifBodies = new List<List<ThemeNode>>();
+
+        string[] stops = new string[] { "elif", "elseif", "else", "endif" };
+        string hit = "";
+        nd.body = this.ParseNodes(stops, out hit);
+        while (hit.Length > 0) {
+            string kw = ThemeParser.FirstWord(hit);
+            string rest = hit.Length > kw.Length ? hit.Substring(kw.Length).Trim() : "";
+            if (kw == "elif" || kw == "elseif") {
+                nd.elifConds.Add(rest);
+                string nextHit = "";
+                nd.elifBodies.Add(this.ParseNodes(stops, out nextHit));
+                hit = nextHit;
+            } else if (kw == "else") {
+                string nextHit = "";
+                nd.elseBody = this.ParseNodes(new string[] { "endif" }, out nextHit);
+                break;
+            } else {
+                break;
+            }
+        }
+        return nd;
+    }
+
+    private ThemeNode ParseFor(string header) {
+        ThemeNode nd = new ThemeNode(ThemeNodeKind.For);
+        int inIdx = header.IndexOf(" in ");
+        if (inIdx > 0) {
+            nd.varName = header.Substring(0, inIdx).Trim();
+            nd.iterName = header.Substring(inIdx + 4).Trim();
+        } else {
+            nd.varName = "item";
+            nd.iterName = header.Trim();
+        }
+        string hit = "";
+        nd.body = this.ParseNodes(new string[] { "empty", "endfor" }, out hit);
+        if (ThemeParser.FirstWord(hit) == "empty") {
+            string nextHit = "";
+            nd.elseBody = this.ParseNodes(new string[] { "endfor" }, out nextHit);
+        }
+        return nd;
+    }
+
+    private static ThemeNode ParseInclude(string rest) {
+        ThemeNode nd = new ThemeNode(ThemeNodeKind.Include);
+        nd.args = new Dictionary<string, string>();
+        string trimmed = rest.Trim();
+        if (trimmed.Length == 0) { return nd; }
+        int afterPath = 0;
+        if (trimmed[0] == '"' || trimmed[0] == '\'') {
+            char q = trimmed[0];
+            int close = trimmed.IndexOf(q == '"' ? "\"" : "'", 1);
+            if (close > 0) {
+                nd.text = trimmed.Substring(1, close - 1);
+                afterPath = close + 1;
+            } else {
+                nd.text = trimmed.Substring(1);
+                afterPath = trimmed.Length;
+            }
+        } else {
+            int sp = trimmed.IndexOf(" ");
+            if (sp > 0) {
+                nd.text = trimmed.Substring(0, sp);
+                afterPath = sp + 1;
+            } else {
+                nd.text = trimmed;
+                afterPath = trimmed.Length;
+            }
+        }
+        if (afterPath < trimmed.Length) {
+            string argStr = trimmed.Substring(afterPath).Trim();
+            if (argStr.StartsWith("with ")) { argStr = argStr.Substring(5).Trim(); }
+            ThemeParser.ParseKeyValues(argStr, nd.args);
+        }
+        return nd;
+    }
+
+    private static ThemeNode ParseSet(string rest) {
+        ThemeNode nd = new ThemeNode(ThemeNodeKind.Set);
+        int eq = rest.IndexOf("=");
+        if (eq > 0) {
+            nd.varName = rest.Substring(0, eq).Trim();
+            nd.expr = rest.Substring(eq + 1).Trim();
+        }
+        return nd;
+    }
+
+    // {% query posts = "cms.posts" category="news" limit=6 %}
+    private static ThemeNode ParseQuery(string rest) {
+        ThemeNode nd = new ThemeNode(ThemeNodeKind.Query);
+        nd.args = new Dictionary<string, string>();
+        int eq = rest.IndexOf("=");
+        if (eq <= 0) { return nd; }
+        nd.varName = rest.Substring(0, eq).Trim();
+        string rhs = rest.Substring(eq + 1).Trim();
+        if (rhs.Length == 0) { return nd; }
+
+        int afterName = 0;
+        if (rhs[0] == '"' || rhs[0] == '\'') {
+            char q = rhs[0];
+            int close = rhs.IndexOf(q == '"' ? "\"" : "'", 1);
+            if (close > 0) {
+                nd.text = rhs.Substring(1, close - 1);
+                afterName = close + 1;
+            } else {
+                nd.text = rhs.Substring(1);
+                afterName = rhs.Length;
+            }
+        } else {
+            int sp = rhs.IndexOf(" ");
+            if (sp > 0) {
+                nd.text = rhs.Substring(0, sp);
+                afterName = sp + 1;
+            } else {
+                nd.text = rhs;
+                afterName = rhs.Length;
+            }
+        }
+        if (afterName < rhs.Length) {
+            ThemeParser.ParseKeyValues(rhs.Substring(afterName).Trim(), nd.args);
+        }
+        return nd;
+    }
+
+    private static ThemeNode BuildVarNode(int kind, string inner) {
+        ThemeNode nd = new ThemeNode(kind);
+        List<string> parts = ThemeParser.SplitTopLevel(inner, '|');
+        if (parts.Count == 0) { return nd; }
+        nd.expr = parts[0].Trim();
+        if (parts.Count > 1) {
+            nd.filters = new List<ThemeFilterCall>();
+            for (int i = 1; i < parts.Count; i = i + 1) {
+                string seg = parts[i].Trim();
+                if (seg.Length == 0) { continue; }
+                int lp = seg.IndexOf("(");
+                if (lp > 0 && seg.EndsWith(")")) {
+                    string fname = seg.Substring(0, lp).Trim();
+                    string farg = ThemeParser.Unquote(seg.Substring(lp + 1, seg.Length - lp - 2).Trim());
+                    nd.filters.Add(new ThemeFilterCall(fname, farg));
+                } else {
+                    nd.filters.Add(new ThemeFilterCall(seg, ""));
+                }
+            }
+        }
+        return nd;
+    }
+
+    private static void ParseKeyValues(string s, Dictionary<string, string> dst) {
+        int i = 0;
+        int n = s.Length;
+        while (i < n) {
+            while (i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == ',')) { i = i + 1; }
+            if (i >= n) { break; }
+            int eq = s.IndexOf("=", i);
+            if (eq <= i) { break; }
+            string k = s.Substring(i, eq - i).Trim();
+            i = eq + 1;
+            while (i < n && (s[i] == ' ' || s[i] == '\t')) { i = i + 1; }
+            if (i >= n) { break; }
+            string v = "";
+            if (s[i] == '"' || s[i] == '\'') {
+                char q = s[i];
+                i = i + 1;
+                int start = i;
+                while (i < n && s[i] != q) { i = i + 1; }
+                v = s.Substring(start, i - start);
+                if (i < n) { i = i + 1; }
+            } else {
+                int start = i;
+                while (i < n && s[i] != ' ' && s[i] != '\t' && s[i] != ',') { i = i + 1; }
+                v = s.Substring(start, i - start);
+            }
+            if (k.Length > 0) { dst[k] = v; }
+        }
+    }
+
+    private static List<string> SplitTopLevel(string s, char sep) {
+        List<string> outList = new List<string>();
+        bool inSq = false;
+        bool inDq = false;
+        int paren = 0;
+        int start = 0;
+        for (int i = 0; i < s.Length; i = i + 1) {
+            char c = s[i];
+            if (c == '\'' && !inDq) { inSq = !inSq; }
+            else if (c == '"' && !inSq) { inDq = !inDq; }
+            else if (!inSq && !inDq) {
+                if (c == '(') { paren = paren + 1; }
+                else if (c == ')' && paren > 0) { paren = paren - 1; }
+                else if (c == sep && paren == 0) {
+                    outList.Add(s.Substring(start, i - start));
+                    start = i + 1;
+                }
+            }
+        }
+        outList.Add(s.Substring(start));
+        return outList;
+    }
+
+    private static void AppendText(List<ThemeNode> nodes, string text) {
+        if (text == null || text.Length == 0) { return; }
+        ThemeNode nd = new ThemeNode(ThemeNodeKind.Text);
+        nd.text = text;
+        nodes.Add(nd);
+    }
+
+    private static string FirstWord(string s) {
+        if (s == null || s.Length == 0) { return ""; }
+        int i = 0;
+        while (i < s.Length && s[i] != ' ' && s[i] != '\t' && s[i] != '\r' && s[i] != '\n') {
+            i = i + 1;
+        }
+        return s.Substring(0, i);
+    }
+
+    private static bool MatchesAny(string kw, string[] list) {
+        for (int i = 0; i < list.Length; i = i + 1) {
+            if (kw == list[i]) { return true; }
+        }
+        return false;
+    }
+
+    public static string Unquote(string s) {
+        if (s == null) { return ""; }
+        string t = s.Trim();
+        if (t.Length >= 2) {
+            char a = t[0];
+            char b = t[t.Length - 1];
+            if ((a == '"' && b == '"') || (a == '\'' && b == '\'')) {
+                return t.Substring(1, t.Length - 2);
+            }
+        }
+        return t;
+    }
+}

@@ -1,0 +1,528 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using Zan.Json;
+using Zan.Web;
+
+namespace Zan.Mvc.Theme;
+
+// 企业 CMS / Blog 可换肤主题引擎：
+// - WordPress 风格模板层级与子主题覆盖（无需重编译二进制即可换肤）
+// - 布局继承（extends/block）、局部片段（include）、声明式数据查询（query）与管道过滤器
+// - 原生 GEO 双模输出（自动注入 GeoMeta.RenderHead()，AI 爬虫/WantsMarkdown 自动切 Markdown 模板或降级正文）
+public class ThemeEngine {
+    private ThemeRegistry registry;
+    private ThemeFilters filters;
+    private ThemeCache cache;
+    private Dictionary<string, ThemeQueryFn> queries;
+    private Dictionary<string, ThemeGlobalFn> globalProviders;
+    private JsonValue staticGlobals;
+    private string assetsUrlPrefix;
+    private object gate;
+
+    public ThemeEngine(string themesDir, string defaultTheme = "default") {
+        this.registry = new ThemeRegistry(themesDir, defaultTheme);
+        this.filters = new ThemeFilters();
+        this.cache = new ThemeCache();
+        this.queries = new Dictionary<string, ThemeQueryFn>();
+        this.globalProviders = new Dictionary<string, ThemeGlobalFn>();
+        this.staticGlobals = JsonValue.NewObject();
+        this.assetsUrlPrefix = "/themes";
+        this.gate = new object();
+    }
+
+    public ThemeRegistry Registry() { return this.registry; }
+    public ThemeFilters Filters() { return this.filters; }
+    public ThemeCache Cache() { return this.cache; }
+
+    public ThemeEngine HotReload(bool enabled) {
+        this.cache.SetHotReload(enabled);
+        return this;
+    }
+
+    // 运行期热换肤：切换激活主题并清空整页缓存，瞬时生效、零重启。
+    public bool SetActiveTheme(string themeId) {
+        bool ok = this.registry.SetActive(themeId);
+        if (ok) { this.cache.ClearPages(); }
+        return ok;
+    }
+
+    public string ActiveTheme() { return this.registry.ActiveTheme(); }
+    public List<ThemeManifest> ListThemes() { return this.registry.ListAll(); }
+    public void ReloadThemes() { this.registry.Reload(); this.cache.ClearAll(); }
+
+    public ThemeEngine RegisterFilter(string name, ThemeFilterFn fn) {
+        this.filters.Register(name, fn);
+        return this;
+    }
+
+    public ThemeEngine RegisterQuery(string name, ThemeQueryFn fn) {
+        if (name != null && name.Length > 0 && fn != null) {
+            lock (this.gate) { this.queries[name] = fn; }
+        }
+        return this;
+    }
+
+    public ThemeEngine RegisterGlobal(string key, ThemeGlobalFn fn) {
+        if (key != null && key.Length > 0 && fn != null) {
+            lock (this.gate) { this.globalProviders[key] = fn; }
+        }
+        return this;
+    }
+
+    public ThemeEngine SetGlobal(string key, JsonValue val) {
+        if (key != null && key.Length > 0) {
+            lock (this.gate) {
+                this.staticGlobals.Set(key, val != null ? val : JsonValue.NullVal);
+            }
+        }
+        return this;
+    }
+
+    public int InvalidateTag(string tag) { return this.cache.InvalidateTag(tag); }
+    public void ClearPageCache() { this.cache.ClearPages(); }
+
+    // 挂载所有主题的静态资源目录（/themes/<themeId>/assets/...），切换主题后自动匹配对应静态资源。
+    public ThemeEngine MountAssets(WebApp app, string urlPrefix = "/themes", int maxAge = 86400) {
+        if (app == null) { return this; }
+        string prefix = (urlPrefix != null && urlPrefix.Length > 0) ? urlPrefix : "/themes";
+        while (prefix.Length > 1 && prefix.EndsWith("/")) {
+            prefix = prefix.Substring(0, prefix.Length - 1);
+        }
+        this.assetsUrlPrefix = prefix;
+        List<ThemeManifest> all = this.registry.ListAll();
+        for (int i = 0; i < all.Count; i = i + 1) {
+            ThemeManifest m = all[i];
+            string dir = m.rootDir + "/" + m.assetsDir;
+            if (Directory.Exists(dir)) {
+                app.Mount(prefix + "/" + m.id + "/assets", dir, maxAge);
+            }
+        }
+        return this;
+    }
+
+    // 渲染内联模板字符串（适合单元测试或短片段）。
+    public async string RenderString(string tpl, ThemeData data) {
+        ThemeData ctx = data != null ? data : new ThemeData();
+        await this.InjectGlobals(ctx);
+        List<ThemeNode> nodes = ThemeParser.Parse(tpl);
+        StringBuilder sb = new StringBuilder(256);
+        await this.EvalNodes(nodes, ctx, null, sb, 0, true);
+        return sb.ToString();
+    }
+
+    // 按模板候选层级渲染为 HTML 字符串（支持 extends/block 布局继承、include、query 与子主题回退）。
+    public async string RenderTemplate(string[] candidates, ThemeData data) {
+        string path = this.registry.ResolveTemplate(candidates);
+        if (path.Length == 0) { return ""; }
+        ThemeData ctx = data != null ? data : new ThemeData();
+        await this.InjectGlobals(ctx);
+        return await this.RenderFile(path, ctx, 0, true);
+    }
+
+    // 带整页 TTL 缓存与标签失效的模板渲染。
+    public async string RenderCached(string cacheKey, int ttlSeconds, string[] tags,
+                                     string[] candidates, ThemeData data) {
+        string fullKey = this.registry.ActiveTheme() + ":" + cacheKey;
+        string hit = this.cache.GetPage(fullKey);
+        if (hit != null) { return hit; }
+        string html = await this.RenderTemplate(candidates, data);
+        if (html.Length > 0 && ttlSeconds > 0) {
+            this.cache.PutPage(fullKey, html, ttlSeconds, tags);
+        }
+        return html;
+    }
+
+    // 控制器快捷渲染：自动注入 GeoMeta.RenderHead()，并在 WantsMarkdown() 命中 AI 爬虫时自动切换 Markdown 双模输出。
+    public async void Render(Controller ctrl, string template, ThemeData data,
+                             string markdownFallback = "") {
+        await this.RenderHierarchy(ctrl, new string[] { template }, data, markdownFallback);
+    }
+
+    public async void RenderHierarchy(Controller ctrl, string[] candidates, ThemeData data,
+                                      string markdownFallback = "") {
+        if (ctrl == null) { return; }
+        ThemeData ctx = data != null ? data : new ThemeData();
+        if (ctrl.WantsMarkdown()) {
+            string mdPath = this.registry.ResolveMarkdown(candidates);
+            if (mdPath.Length > 0) {
+                await this.InjectGlobals(ctx);
+                string md = await this.RenderFile(mdPath, ctx, 0, false);
+                ctrl.Markdown(md);
+                return;
+            }
+            if (markdownFallback != null && markdownFallback.Length > 0) {
+                ctrl.Markdown(markdownFallback);
+                return;
+            }
+        }
+        ctx.Set("geo_head", ctrl.Geo().RenderHead());
+        string html = await this.RenderTemplate(candidates, ctx);
+        ctrl.Html(html);
+    }
+
+    private async void InjectGlobals(ThemeData ctx) {
+        ThemeManifest active = this.registry.ActiveManifest();
+        JsonValue themeObj = JsonValue.NewObject();
+        string tid = active != null ? active.id : this.registry.ActiveTheme();
+        themeObj.PutStr("id", tid);
+        themeObj.PutStr("name", active != null ? active.name : tid);
+        themeObj.PutStr("version", active != null ? active.version : "1.0.0");
+        themeObj.PutStr("assets", this.assetsUrlPrefix + "/" + tid + "/assets");
+        if (active != null && active.options != null) {
+            themeObj.Put("options", active.options.Clone());
+        }
+        ctx.Set("theme", themeObj);
+
+        List<string> staticKeys = new List<string>();
+        List<JsonValue> staticVals = new List<JsonValue>();
+        List<string> dynKeys = new List<string>();
+        List<ThemeGlobalFn> dynFns = new List<ThemeGlobalFn>();
+        lock (this.gate) {
+            int sc = this.staticGlobals.Count();
+            for (int i = 0; i < sc; i = i + 1) {
+                staticKeys.Add(this.staticGlobals.KeyAt(i));
+                staticVals.Add(this.staticGlobals.ValAt(i));
+            }
+            foreach (string k in this.globalProviders) {
+                ThemeGlobalFn fn = null;
+                if (this.globalProviders.TryGetValue(k, out fn) && fn != null) {
+                    dynKeys.Add(k);
+                    dynFns.Add(fn);
+                }
+            }
+        }
+        for (int i = 0; i < staticKeys.Count; i = i + 1) {
+            if (!ctx.Root().Has(staticKeys[i])) {
+                ctx.Set(staticKeys[i], staticVals[i]);
+            }
+        }
+        for (int i = 0; i < dynKeys.Count; i = i + 1) {
+            if (!ctx.Root().Has(dynKeys[i])) {
+                JsonValue v = await dynFns[i]();
+                ctx.Set(dynKeys[i], v);
+            }
+        }
+    }
+
+    private async string RenderFile(string fullPath, ThemeData ctx, int depth, bool autoEscape) {
+        if (depth > 16) { return ""; }
+        List<ThemeNode> nodes = this.cache.GetOrCompile(fullPath);
+        if (nodes == null) { return ""; }
+
+        string parentRel = ThemeEngine.FindExtends(nodes);
+        if (parentRel.Length == 0) {
+            StringBuilder sb = new StringBuilder(1024);
+            await this.EvalNodes(nodes, ctx, null, sb, depth, autoEscape);
+            return sb.ToString();
+        }
+
+        // 布局继承链：收集子模板覆盖的 block，交给父布局渲染。
+        Dictionary<string, List<ThemeNode>> childBlocks = new Dictionary<string, List<ThemeNode>>();
+        ThemeEngine.CollectBlocks(nodes, childBlocks);
+
+        // 先执行子模板顶层的 {% query %} / {% set %}（如有），让子模板声明的数据在父布局和 block 内均可见。
+        StringBuilder discard = new StringBuilder();
+        for (int i = 0; i < nodes.Count; i = i + 1) {
+            ThemeNode nd = nodes[i];
+            if (nd.kind == ThemeNodeKind.Query || nd.kind == ThemeNodeKind.Set) {
+                await this.EvalNode(nd, ctx, null, discard, depth, autoEscape);
+            }
+        }
+
+        return await this.RenderWithLayout(parentRel, ctx, childBlocks, depth + 1, autoEscape);
+    }
+
+    private async string RenderWithLayout(string layoutRel, ThemeData ctx,
+                                          Dictionary<string, List<ThemeNode>> overrides, int depth, bool autoEscape) {
+        if (depth > 16) { return ""; }
+        string layoutPath = this.registry.ResolveFile(layoutRel);
+        if (layoutPath.Length == 0) { return ""; }
+        List<ThemeNode> layoutNodes = this.cache.GetOrCompile(layoutPath);
+        if (layoutNodes == null) { return ""; }
+
+        string grandParent = ThemeEngine.FindExtends(layoutNodes);
+        if (grandParent.Length > 0) {
+            Dictionary<string, List<ThemeNode>> merged = new Dictionary<string, List<ThemeNode>>();
+            ThemeEngine.CollectBlocks(layoutNodes, merged);
+            if (overrides != null) {
+                foreach (string k in overrides) {
+                    List<ThemeNode> ov = null;
+                    if (overrides.TryGetValue(k, out ov)) { merged[k] = ov; }
+                }
+            }
+            return await this.RenderWithLayout(grandParent, ctx, merged, depth + 1, autoEscape);
+        }
+
+        StringBuilder sb = new StringBuilder(2048);
+        await this.EvalNodes(layoutNodes, ctx, overrides, sb, depth, autoEscape);
+        return sb.ToString();
+    }
+
+    private static string FindExtends(List<ThemeNode> nodes) {
+        for (int i = 0; i < nodes.Count; i = i + 1) {
+            if (nodes[i].kind == ThemeNodeKind.Extends && nodes[i].text.Length > 0) {
+                return nodes[i].text;
+            }
+        }
+        return "";
+    }
+
+    private static void CollectBlocks(List<ThemeNode> nodes, Dictionary<string, List<ThemeNode>> dst) {
+        for (int i = 0; i < nodes.Count; i = i + 1) {
+            ThemeNode nd = nodes[i];
+            if (nd.kind == ThemeNodeKind.Block && nd.varName.Length > 0) {
+                dst[nd.varName] = nd.body != null ? nd.body : new List<ThemeNode>();
+            }
+        }
+    }
+
+    private async void EvalNodes(List<ThemeNode> nodes, ThemeData ctx,
+                                 Dictionary<string, List<ThemeNode>> blocks,
+                                 StringBuilder sb, int depth, bool autoEscape) {
+        if (nodes == null || depth > 24) { return; }
+        for (int i = 0; i < nodes.Count; i = i + 1) {
+            await this.EvalNode(nodes[i], ctx, blocks, sb, depth, autoEscape);
+        }
+    }
+
+    private async void EvalNode(ThemeNode nd, ThemeData ctx,
+                                Dictionary<string, List<ThemeNode>> blocks,
+                                StringBuilder sb, int depth, bool autoEscape) {
+        int k = nd.kind;
+        if (k == ThemeNodeKind.Text) {
+            sb.Append(nd.text);
+            return;
+        }
+        if (k == ThemeNodeKind.Extends) {
+            return;
+        }
+        if (k == ThemeNodeKind.Var || k == ThemeNodeKind.RawVar) {
+            JsonValue rawVal = this.EvalExpr(nd.expr, ctx);
+            string s = ThemeData.ValueToString(rawVal);
+            bool hasRawFilter = (k == ThemeNodeKind.RawVar) || !autoEscape;
+            if (nd.filters != null) {
+                for (int i = 0; i < nd.filters.Count; i = i + 1) {
+                    ThemeFilterCall fc = nd.filters[i];
+                    if (fc.name.ToLower() == "raw" || fc.name.ToLower() == "safe") {
+                        hasRawFilter = true;
+                        continue;
+                    }
+                    s = this.filters.Apply(fc.name, s, fc.arg, rawVal);
+                }
+            }
+            sb.Append(hasRawFilter ? s : ThemeFilters.HtmlEscape(s));
+            return;
+        }
+        if (k == ThemeNodeKind.Block) {
+            List<ThemeNode> target = nd.body;
+            if (blocks != null) {
+                List<ThemeNode> ov = null;
+                if (blocks.TryGetValue(nd.varName, out ov) && ov != null) {
+                    target = ov;
+                }
+            }
+            await this.EvalNodes(target, ctx, blocks, sb, depth + 1, autoEscape);
+            return;
+        }
+        if (k == ThemeNodeKind.Include) {
+            string incPath = this.registry.ResolveFile(nd.text);
+            if (incPath.Length == 0) { return; }
+            List<ThemeNode> incNodes = this.cache.GetOrCompile(incPath);
+            if (incNodes == null) { return; }
+            bool pushed = false;
+            if (nd.args != null && nd.args.Count > 0) {
+                JsonValue scope = JsonValue.NewObject();
+                foreach (string ak in nd.args) {
+                    string av = "";
+                    nd.args.TryGetValue(ak, out av);
+                    scope.Set(ak, this.EvalExprOrLiteral(av, ctx));
+                }
+                ctx.PushScope(scope);
+                pushed = true;
+            }
+            await this.EvalNodes(incNodes, ctx, blocks, sb, depth + 1, autoEscape);
+            if (pushed) { ctx.PopScope(); }
+            return;
+        }
+        if (k == ThemeNodeKind.Set) {
+            if (nd.varName.Length > 0) {
+                ctx.SetLocal(nd.varName, this.EvalExprOrLiteral(nd.expr, ctx));
+            }
+            return;
+        }
+        if (k == ThemeNodeKind.Query) {
+            if (nd.varName.Length == 0 || nd.text.Length == 0) { return; }
+            ThemeQueryFn qfn = null;
+            lock (this.gate) {
+                this.queries.TryGetValue(nd.text, out qfn);
+            }
+            if (qfn == null) {
+                ctx.SetLocal(nd.varName, JsonValue.NewArray());
+                return;
+            }
+            Dictionary<string, string> resolvedArgs = new Dictionary<string, string>();
+            if (nd.args != null) {
+                foreach (string ak in nd.args) {
+                    string av = "";
+                    nd.args.TryGetValue(ak, out av);
+                    resolvedArgs[ak] = av;
+                }
+            }
+            JsonValue res = await qfn(resolvedArgs);
+            ctx.SetLocal(nd.varName, res != null ? res : JsonValue.NewArray());
+            return;
+        }
+        if (k == ThemeNodeKind.If) {
+            if (this.EvalCondition(nd.expr, ctx)) {
+                await this.EvalNodes(nd.body, ctx, blocks, sb, depth + 1, autoEscape);
+                return;
+            }
+            if (nd.elifConds != null && nd.elifBodies != null) {
+                for (int i = 0; i < nd.elifConds.Count; i = i + 1) {
+                    if (this.EvalCondition(nd.elifConds[i], ctx)) {
+                        await this.EvalNodes(nd.elifBodies[i], ctx, blocks, sb, depth + 1, autoEscape);
+                        return;
+                    }
+                }
+            }
+            if (nd.elseBody != null) {
+                await this.EvalNodes(nd.elseBody, ctx, blocks, sb, depth + 1, autoEscape);
+            }
+            return;
+        }
+        if (k == ThemeNodeKind.For) {
+            JsonValue arr = this.EvalExpr(nd.iterName, ctx);
+            if (arr == null || !arr.IsArray() || arr.Count() == 0) {
+                if (nd.elseBody != null) {
+                    await this.EvalNodes(nd.elseBody, ctx, blocks, sb, depth + 1, autoEscape);
+                }
+                return;
+            }
+            int cnt = arr.Count();
+            for (int i = 0; i < cnt; i = i + 1) {
+                JsonValue scope = JsonValue.NewObject();
+                scope.Set(nd.varName, arr.At(i));
+                JsonValue loop = JsonValue.NewObject();
+                loop.PutInt("index", (long)(i + 1));
+                loop.PutInt("index0", (long)i);
+                loop.PutInt("count", (long)cnt);
+                loop.PutBool("first", i == 0);
+                loop.PutBool("last", i == cnt - 1);
+                scope.Set("loop", loop);
+                ctx.PushScope(scope);
+                await this.EvalNodes(nd.body, ctx, blocks, sb, depth + 1, autoEscape);
+                ctx.PopScope();
+            }
+        }
+    }
+
+    private JsonValue EvalExpr(string expr, ThemeData ctx) {
+        if (expr == null) { return null; }
+        string e = expr.Trim();
+        if (e.Length == 0) { return null; }
+        if ((e.StartsWith("\"") && e.EndsWith("\"")) || (e.StartsWith("'") && e.EndsWith("'"))) {
+            return JsonValue.NewStr(ThemeParser.Unquote(e));
+        }
+        if (e == "true") { return JsonValue.NewBool(true); }
+        if (e == "false") { return JsonValue.NewBool(false); }
+        if (e == "null") { return JsonValue.NullVal; }
+        int num = ThemeData.ParseNonNegInt(e);
+        if (num >= 0) { return JsonValue.NewInt((long)num); }
+        return ctx.Resolve(e);
+    }
+
+    private JsonValue EvalExprOrLiteral(string raw, ThemeData ctx) {
+        if (raw == null) { return JsonValue.NewStr(""); }
+        string e = raw.Trim();
+        if (e.Length == 0) { return JsonValue.NewStr(""); }
+        if ((e.StartsWith("\"") && e.EndsWith("\"")) || (e.StartsWith("'") && e.EndsWith("'"))) {
+            return JsonValue.NewStr(ThemeParser.Unquote(e));
+        }
+        JsonValue v = this.EvalExpr(e, ctx);
+        if (v != null) { return v; }
+        return JsonValue.NewStr(e);
+    }
+
+    private bool EvalCondition(string cond, ThemeData ctx) {
+        if (cond == null) { return false; }
+        string c = cond.Trim();
+        if (c.Length == 0) { return false; }
+
+        int orIdx = ThemeEngine.FindLogicalOp(c, "||");
+        if (orIdx > 0) {
+            return this.EvalCondition(c.Substring(0, orIdx), ctx)
+                || this.EvalCondition(c.Substring(orIdx + 2), ctx);
+        }
+        int andIdx = ThemeEngine.FindLogicalOp(c, "&&");
+        if (andIdx > 0) {
+            return this.EvalCondition(c.Substring(0, andIdx), ctx)
+                && this.EvalCondition(c.Substring(andIdx + 2), ctx);
+        }
+        if (c.StartsWith("!")) {
+            return !this.EvalCondition(c.Substring(1), ctx);
+        }
+        if (c.StartsWith("not ")) {
+            return !this.EvalCondition(c.Substring(4), ctx);
+        }
+
+        string[] ops = new string[] { "==", "!=", ">=", "<=", ">", "<" };
+        for (int i = 0; i < ops.Length; i = i + 1) {
+            int opIdx = ThemeEngine.FindLogicalOp(c, ops[i]);
+            if (opIdx > 0) {
+                JsonValue lv = this.EvalExpr(c.Substring(0, opIdx), ctx);
+                JsonValue rv = this.EvalExpr(c.Substring(opIdx + ops[i].Length), ctx);
+                return ThemeEngine.CompareValues(lv, rv, ops[i]);
+            }
+        }
+        return ThemeData.IsTruthy(this.EvalExpr(c, ctx));
+    }
+
+    private static int FindLogicalOp(string s, string op) {
+        bool inSq = false;
+        bool inDq = false;
+        int opLen = op.Length;
+        for (int i = 0; i <= s.Length - opLen; i = i + 1) {
+            char ch = s[i];
+            if (ch == '\'' && !inDq) { inSq = !inSq; continue; }
+            if (ch == '"' && !inSq) { inDq = !inDq; continue; }
+            if (!inSq && !inDq && s.Substring(i, opLen) == op) {
+                if (op == ">" || op == "<") {
+                    if (i + 1 < s.Length && s[i + 1] == '=') { continue; }
+                }
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static bool CompareValues(JsonValue lv, JsonValue rv, string op) {
+        bool bothNum = (lv != null && lv.IsNumber()) && (rv != null && rv.IsNumber());
+        if (bothNum) {
+            double a = lv.AsDouble(0.0);
+            double b = rv.AsDouble(0.0);
+            if (op == "==") { return a == b; }
+            if (op == "!=") { return a != b; }
+            if (op == ">") { return a > b; }
+            if (op == ">=") { return a >= b; }
+            if (op == "<") { return a < b; }
+            if (op == "<=") { return a <= b; }
+        }
+        string sa = ThemeData.ValueToString(lv);
+        string sb = ThemeData.ValueToString(rv);
+        if (op == "==") { return sa == sb; }
+        if (op == "!=") { return sa != sb; }
+        double da = 0.0;
+        double db = 0.0;
+        try {
+            da = Convert.ToDouble(sa);
+            db = Convert.ToDouble(sb);
+            if (op == ">") { return da > db; }
+            if (op == ">=") { return da >= db; }
+            if (op == "<") { return da < db; }
+            if (op == "<=") { return da <= db; }
+        } catch (Exception) { }
+        return false;
+    }
+}

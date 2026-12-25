@@ -1,0 +1,133 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace Zan.Mvc.Theme;
+
+internal class CompiledTemplateEntry {
+    public long mtime;
+    public List<ThemeNode> nodes;
+
+    public CompiledTemplateEntry(long mtime, List<ThemeNode> nodes) {
+        this.mtime = mtime;
+        this.nodes = nodes;
+    }
+}
+
+internal class PageCacheEntry {
+    public string html;
+    public long expireMs;
+    public List<string> tags;
+
+    public PageCacheEntry(string html, long expireMs, List<string> tags) {
+        this.html = html;
+        this.expireMs = expireMs;
+        this.tags = tags;
+    }
+}
+
+// 模板预编译 AST 缓存（支持开发态热重载）+ 整页/片段 TTL 缓存（支持按标签精准失效）。
+public class ThemeCache {
+    private Dictionary<string, CompiledTemplateEntry> astCache;
+    private Dictionary<string, PageCacheEntry> pageCache;
+    private bool hotReload;
+    private object gate;
+
+    public ThemeCache() {
+        this.astCache = new Dictionary<string, CompiledTemplateEntry>();
+        this.pageCache = new Dictionary<string, PageCacheEntry>();
+        this.hotReload = false;
+        this.gate = new object();
+    }
+
+    public void SetHotReload(bool on) {
+        lock (this.gate) { this.hotReload = on; }
+    }
+
+    public bool IsHotReload() {
+        lock (this.gate) { return this.hotReload; }
+    }
+
+    public List<ThemeNode> GetOrCompile(string fullPath) {
+        if (fullPath == null || fullPath.Length == 0) { return null; }
+        bool checkMtime = false;
+        CompiledTemplateEntry hit = null;
+        lock (this.gate) {
+            checkMtime = this.hotReload;
+            this.astCache.TryGetValue(fullPath, out hit);
+        }
+        if (hit != null && !checkMtime) {
+            return hit.nodes;
+        }
+        long diskMtime = File.GetLastWriteTime(fullPath);
+        if (hit != null && hit.mtime == diskMtime) {
+            return hit.nodes;
+        }
+        if (!File.Exists(fullPath)) { return null; }
+        string src = File.ReadAllText(fullPath);
+        List<ThemeNode> parsed = ThemeParser.Parse(src);
+        lock (this.gate) {
+            this.astCache[fullPath] = new CompiledTemplateEntry(diskMtime, parsed);
+        }
+        return parsed;
+    }
+
+    public string GetPage(string key) {
+        if (key == null || key.Length == 0) { return null; }
+        long now = DateTime.GetCurrentUnixMilliseconds();
+        lock (this.gate) {
+            PageCacheEntry e = null;
+            if (!this.pageCache.TryGetValue(key, out e) || e == null) { return null; }
+            if (e.expireMs > 0L && now >= e.expireMs) {
+                this.pageCache.Remove(key);
+                return null;
+            }
+            return e.html;
+        }
+    }
+
+    public void PutPage(string key, string html, int ttlSeconds, string[] tags) {
+        if (key == null || key.Length == 0 || ttlSeconds <= 0) { return; }
+        long expire = DateTime.GetCurrentUnixMilliseconds() + (long)ttlSeconds * 1000L;
+        List<string> tagList = new List<string>();
+        if (tags != null) {
+            for (int i = 0; i < tags.Length; i = i + 1) {
+                if (tags[i] != null && tags[i].Length > 0) { tagList.Add(tags[i]); }
+            }
+        }
+        lock (this.gate) {
+            this.pageCache[key] = new PageCacheEntry(html != null ? html : "", expire, tagList);
+        }
+    }
+
+    // 按标签失效（例如发布/编辑文章后调用 InvalidateTag("cms:posts") 或 InvalidateTag("post:42")）。
+    public int InvalidateTag(string tag) {
+        if (tag == null || tag.Length == 0) { return 0; }
+        int removed = 0;
+        lock (this.gate) {
+            List<string> drop = new List<string>();
+            foreach (string k in this.pageCache) {
+                PageCacheEntry e = null;
+                if (this.pageCache.TryGetValue(k, out e) && e != null && e.tags != null) {
+                    if (e.tags.Contains(tag)) { drop.Add(k); }
+                }
+            }
+            for (int i = 0; i < drop.Count; i = i + 1) {
+                this.pageCache.Remove(drop[i]);
+                removed = removed + 1;
+            }
+        }
+        return removed;
+    }
+
+    public void ClearPages() {
+        lock (this.gate) { this.pageCache.Clear(); }
+    }
+
+    public void ClearAll() {
+        lock (this.gate) {
+            this.astCache.Clear();
+            this.pageCache.Clear();
+        }
+    }
+}

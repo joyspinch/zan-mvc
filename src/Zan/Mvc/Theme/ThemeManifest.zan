@@ -1,0 +1,334 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Zan.Json;
+
+namespace Zan.Mvc.Theme;
+
+// 主题清单（对应 themes/<id>/theme.json）。
+public class ThemeManifest {
+    public string id;
+    public string name;
+    public string version;
+    public string author;
+    public string description;
+    public string parent;
+    public string preview;
+    public string assetsDir;
+    public string rootDir;
+    public JsonValue options;
+
+    public ThemeManifest() {
+        this.id = "";
+        this.name = "";
+        this.version = "1.0.0";
+        this.author = "";
+        this.description = "";
+        this.parent = "";
+        this.preview = "";
+        this.assetsDir = "assets";
+        this.rootDir = "";
+        this.options = JsonValue.NewObject();
+    }
+
+    public JsonValue ToJsonValue() {
+        JsonValue o = JsonValue.NewObject();
+        o.PutStr("id", this.id);
+        o.PutStr("name", this.name);
+        o.PutStr("version", this.version);
+        o.PutStr("author", this.author);
+        o.PutStr("description", this.description);
+        o.PutStr("parent", this.parent);
+        o.PutStr("preview", this.preview);
+        o.PutStr("assetsDir", this.assetsDir);
+        o.Put("options", this.options != null ? this.options.Clone() : JsonValue.NewObject());
+        return o;
+    }
+
+    public static ThemeManifest Load(string themeId, string dir) {
+        ThemeManifest m = new ThemeManifest();
+        m.id = themeId;
+        m.name = themeId;
+        m.rootDir = dir;
+        string jsonPath = dir + "/theme.json";
+        if (File.Exists(jsonPath)) {
+            string raw = File.ReadAllText(jsonPath);
+            if (raw != null && raw.Length > 0) {
+                JsonValue doc = null;
+                try { doc = JsonValue.ParseLenient(raw); } catch (Exception) { doc = null; }
+                if (doc != null && doc.IsObject()) {
+                    string n = doc.Get("name") != null ? doc.Get("name").AsString("") : "";
+                    if (n.Length > 0) { m.name = n; }
+                    string ver = doc.Get("version") != null ? doc.Get("version").AsString("") : "";
+                    if (ver.Length > 0) { m.version = ver; }
+                    m.author = doc.Get("author") != null ? doc.Get("author").AsString("") : "";
+                    m.description = doc.Get("description") != null ? doc.Get("description").AsString("") : "";
+                    m.parent = doc.Get("parent") != null ? doc.Get("parent").AsString("") : "";
+                    m.preview = doc.Get("preview") != null ? doc.Get("preview").AsString("") : "";
+                    string ad = doc.Get("assetsDir") != null ? doc.Get("assetsDir").AsString("") : "";
+                    if (ad.Length > 0 && ThemeRegistry.IsSafeRelPath(ad)) { m.assetsDir = ad; }
+                    JsonValue opts = doc.Get("options");
+                    if (opts != null && opts.IsObject()) { m.options = opts; }
+                }
+            }
+        }
+        return m;
+    }
+}
+
+// 主题目录扫描器与 WordPress 风格模板层级解析器（支持子主题 -> 父主题 -> 默认主题回退链与运行期热换肤）。
+public class ThemeRegistry {
+    private string themesDir;
+    private string defaultTheme;
+    private string activeTheme;
+    private Dictionary<string, ThemeManifest> manifests;
+    private object gate;
+
+    public ThemeRegistry(string themesDir, string defaultTheme = "default") {
+        this.themesDir = ThemeRegistry.TrimTrailingSlash(themesDir != null ? themesDir : "themes");
+        this.defaultTheme = (defaultTheme != null && defaultTheme.Length > 0) ? defaultTheme : "default";
+        this.activeTheme = this.defaultTheme;
+        this.manifests = new Dictionary<string, ThemeManifest>();
+        this.gate = new object();
+        this.Reload();
+    }
+
+    public string ThemesDir() { return this.themesDir; }
+    public string DefaultTheme() { return this.defaultTheme; }
+
+    public string ActiveTheme() {
+        lock (this.gate) {
+            return this.activeTheme;
+        }
+    }
+
+    // 运行期热换肤：原子切换当前激活主题（支持热扫描新解压进来的主题目录）。
+    public bool SetActive(string themeId) {
+        if (!ThemeRegistry.IsSafeThemeId(themeId)) { return false; }
+        lock (this.gate) {
+            if (!this.manifests.ContainsKey(themeId)) {
+                this.ScanLocked();
+            }
+            if (!this.manifests.ContainsKey(themeId)) { return false; }
+            this.activeTheme = themeId;
+            return true;
+        }
+    }
+
+    public void Reload() {
+        lock (this.gate) {
+            this.ScanLocked();
+        }
+    }
+
+    private void ScanLocked() {
+        Dictionary<string, ThemeManifest> next = new Dictionary<string, ThemeManifest>();
+        if (this.themesDir.Length > 0 && Directory.Exists(this.themesDir)) {
+            List<string> dirs = Directory.GetDirectories(this.themesDir);
+            for (int i = 0; i < dirs.Count; i = i + 1) {
+                string id = dirs[i];
+                if (!ThemeRegistry.IsSafeThemeId(id)) { continue; }
+                string full = this.themesDir + "/" + id;
+                next[id] = ThemeManifest.Load(id, full);
+            }
+        }
+        this.manifests = next;
+    }
+
+    public ThemeManifest Get(string themeId) {
+        if (themeId == null || themeId.Length == 0) { return null; }
+        lock (this.gate) {
+            ThemeManifest m = null;
+            if (this.manifests.TryGetValue(themeId, out m)) { return m; }
+            return null;
+        }
+    }
+
+    public ThemeManifest ActiveManifest() {
+        lock (this.gate) {
+            ThemeManifest m = null;
+            if (this.manifests.TryGetValue(this.activeTheme, out m)) { return m; }
+            if (this.manifests.TryGetValue(this.defaultTheme, out m)) { return m; }
+            return null;
+        }
+    }
+
+    public List<ThemeManifest> ListAll() {
+        List<ThemeManifest> list = new List<ThemeManifest>();
+        lock (this.gate) {
+            foreach (string k in this.manifests) {
+                ThemeManifest m = null;
+                if (this.manifests.TryGetValue(k, out m) && m != null) {
+                    list.Add(m);
+                }
+            }
+        }
+        return list;
+    }
+
+    // 返回主题继承链：当前激活主题 -> 父主题 -> ... -> 默认主题（自动防环，最多 8 层）。
+    public List<ThemeManifest> ResolveChain() {
+        List<ThemeManifest> chain = new List<ThemeManifest>();
+        List<string> seen = new List<string>();
+        lock (this.gate) {
+            string cur = this.activeTheme;
+            int guard = 0;
+            while (cur != null && cur.Length > 0 && guard < 8) {
+                guard = guard + 1;
+                if (seen.Contains(cur)) { break; }
+                seen.Add(cur);
+                ThemeManifest m = null;
+                if (this.manifests.TryGetValue(cur, out m) && m != null) {
+                    chain.Add(m);
+                    cur = m.parent;
+                } else {
+                    break;
+                }
+            }
+            if (!seen.Contains(this.defaultTheme)) {
+                ThemeManifest def = null;
+                if (this.manifests.TryGetValue(this.defaultTheme, out def) && def != null) {
+                    chain.Add(def);
+                }
+            }
+        }
+        return chain;
+    }
+
+    // 按 WordPress 模板层级查找首个存在的模板文件：
+    // 先沿候选列表顺序（如 ["pages/post-product", "pages/post", "pages/single", "pages/index"]），
+    // 每个候选按 激活子主题 -> 父主题 -> 默认主题 回退查找。
+    public string ResolveTemplate(string[] candidates) {
+        if (candidates == null || candidates.Length == 0) { return ""; }
+        List<ThemeManifest> chain = this.ResolveChain();
+        if (chain.Count == 0) { return ""; }
+
+        for (int c = 0; c < candidates.Length; c = c + 1) {
+            string raw = candidates[c];
+            if (raw == null || raw.Length == 0) { continue; }
+            string rel = ThemeRegistry.NormalizeRel(raw);
+            if (!ThemeRegistry.IsSafeRelPath(rel)) { continue; }
+            bool hasExt = ThemeRegistry.HasExtension(rel);
+            for (int t = 0; t < chain.Count; t = t + 1) {
+                string root = chain[t].rootDir;
+                if (hasExt) {
+                    string p = root + "/" + rel;
+                    if (File.Exists(p)) { return p; }
+                } else {
+                    string p1 = root + "/" + rel + ".html";
+                    if (File.Exists(p1)) { return p1; }
+                    string p2 = root + "/pages/" + rel + ".html";
+                    if (File.Exists(p2)) { return p2; }
+                    string p3 = root + "/" + rel + ".tpl";
+                    if (File.Exists(p3)) { return p3; }
+                }
+            }
+        }
+        return "";
+    }
+
+    // 解析 GEO / AI 爬虫专用的 Markdown 模板（.md.tpl / .md）。
+    public string ResolveMarkdown(string[] candidates) {
+        if (candidates == null || candidates.Length == 0) { return ""; }
+        List<ThemeManifest> chain = this.ResolveChain();
+        if (chain.Count == 0) { return ""; }
+
+        for (int c = 0; c < candidates.Length; c = c + 1) {
+            string raw = candidates[c];
+            if (raw == null || raw.Length == 0) { continue; }
+            string rel = ThemeRegistry.NormalizeRel(raw);
+            if (!ThemeRegistry.IsSafeRelPath(rel)) { continue; }
+            string stem = rel.EndsWith(".html") ? rel.Substring(0, rel.Length - 5) : rel;
+            for (int t = 0; t < chain.Count; t = t + 1) {
+                string root = chain[t].rootDir;
+                string p1 = root + "/" + stem + ".md.tpl";
+                if (File.Exists(p1)) { return p1; }
+                string p2 = root + "/pages/" + stem + ".md.tpl";
+                if (File.Exists(p2)) { return p2; }
+                string p3 = root + "/" + stem + ".md";
+                if (File.Exists(p3)) { return p3; }
+            }
+        }
+        return "";
+    }
+
+    // 解析局部模板 / 布局路径（extends / include 使用），沿主题链回退。
+    public string ResolveFile(string relPath) {
+        if (relPath == null || relPath.Length == 0) { return ""; }
+        string rel = ThemeRegistry.NormalizeRel(relPath);
+        if (!ThemeRegistry.IsSafeRelPath(rel)) { return ""; }
+        List<ThemeManifest> chain = this.ResolveChain();
+        bool hasExt = ThemeRegistry.HasExtension(rel);
+        for (int t = 0; t < chain.Count; t = t + 1) {
+            string root = chain[t].rootDir;
+            string p = root + "/" + rel;
+            if (File.Exists(p)) { return p; }
+            if (!hasExt) {
+                string pHtml = p + ".html";
+                if (File.Exists(pHtml)) { return pHtml; }
+            }
+        }
+        return "";
+    }
+
+    // 解析静态资源路径（支持子主题覆盖父主题静态资源）。
+    public string ResolveAsset(string themeId, string relAsset) {
+        if (!ThemeRegistry.IsSafeRelPath(relAsset)) { return ""; }
+        string cleanRel = ThemeRegistry.NormalizeRel(relAsset);
+        if (themeId != null && themeId.Length > 0 && ThemeRegistry.IsSafeThemeId(themeId)) {
+            ThemeManifest m = this.Get(themeId);
+            if (m != null) {
+                string p = m.rootDir + "/" + m.assetsDir + "/" + cleanRel;
+                if (File.Exists(p)) { return p; }
+            }
+        }
+        List<ThemeManifest> chain = this.ResolveChain();
+        for (int i = 0; i < chain.Count; i = i + 1) {
+            ThemeManifest m = chain[i];
+            string p = m.rootDir + "/" + m.assetsDir + "/" + cleanRel;
+            if (File.Exists(p)) { return p; }
+        }
+        return "";
+    }
+
+    public static bool IsSafeThemeId(string id) {
+        if (id == null || id.Length == 0 || id.Length > 64) { return false; }
+        for (int i = 0; i < id.Length; i = i + 1) {
+            int c = id[i] & 255;
+            bool ok = (c >= 97 && c <= 122) || (c >= 65 && c <= 90)
+                || (c >= 48 && c <= 57) || c == 45 || c == 95;
+            if (!ok) { return false; }
+        }
+        return true;
+    }
+
+    public static bool IsSafeRelPath(string rel) {
+        if (rel == null || rel.Length == 0) { return false; }
+        if (rel.StartsWith("/") || rel.StartsWith("\\")) { return false; }
+        if (rel.Contains("..") || rel.Contains("\\")) { return false; }
+        for (int i = 0; i < rel.Length; i = i + 1) {
+            if ((rel[i] & 255) == 0) { return false; }
+        }
+        return true;
+    }
+
+    public static string NormalizeRel(string rel) {
+        string s = rel.Trim();
+        while (s.StartsWith("./")) { s = s.Substring(2); }
+        while (s.StartsWith("/")) { s = s.Substring(1); }
+        return s;
+    }
+
+    private static bool HasExtension(string rel) {
+        int slash = rel.LastIndexOf("/");
+        int dot = rel.LastIndexOf(".");
+        return dot > slash && dot < rel.Length - 1;
+    }
+
+    private static string TrimTrailingSlash(string s) {
+        while (s.Length > 1 && s.EndsWith("/")) {
+            s = s.Substring(0, s.Length - 1);
+        }
+        return s;
+    }
+}

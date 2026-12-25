@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using Zan.Json;
+
+namespace Zan.Mvc.Theme;
+
+// 模板管道过滤器委托：入参为当前字符串与可选过滤器参数，返回转换后的字符串。
+public delegate string ThemeFilterFn(string value, string arg);
+
+// CMS 声明式数据查询委托：响应 {% query target = "cms.posts" category="news" limit=6 %}。
+public async delegate JsonValue ThemeQueryFn(Dictionary<string, string> args);
+
+// 全局动态数据提供者委托：每次渲染前注入站点配置、导航菜单、OEM 品牌等公共上下文。
+public async delegate JsonValue ThemeGlobalFn();
+
+// 主题模板渲染上下文（支持点路径访问如 post.author.name、嵌套作用域栈与对象/数组值）。
+public class ThemeData {
+    private JsonValue root;
+    private List<JsonValue> scopes;
+
+    public ThemeData() {
+        this.root = JsonValue.NewObject();
+        this.scopes = new List<JsonValue>();
+    }
+
+    public ThemeData(JsonValue initial) {
+        this.root = (initial != null && initial.IsObject()) ? initial : JsonValue.NewObject();
+        this.scopes = new List<JsonValue>();
+    }
+
+    public JsonValue Root() { return this.root; }
+
+    public ThemeData Set(string key, string val) {
+        if (key != null && key.Length > 0) { this.root.Set(key, val != null ? val : ""); }
+        return this;
+    }
+
+    public ThemeData Set(string key, int val) {
+        if (key != null && key.Length > 0) { this.root.Set(key, val); }
+        return this;
+    }
+
+    public ThemeData Set(string key, long val) {
+        if (key != null && key.Length > 0) { this.root.Set(key, val); }
+        return this;
+    }
+
+    public ThemeData Set(string key, double val) {
+        if (key != null && key.Length > 0) { this.root.Set(key, val); }
+        return this;
+    }
+
+    public ThemeData Set(string key, bool val) {
+        if (key != null && key.Length > 0) { this.root.Set(key, val); }
+        return this;
+    }
+
+    public ThemeData Set(string key, JsonValue val) {
+        if (key != null && key.Length > 0) {
+            this.root.Set(key, val != null ? val : JsonValue.NullVal);
+        }
+        return this;
+    }
+
+    public ThemeData SetJson(string key, string jsonText) {
+        if (key != null && key.Length > 0) {
+            this.root.Set(key, JsonValue.ParseOrStr(jsonText));
+        }
+        return this;
+    }
+
+    public ThemeData Merge(JsonValue obj) {
+        if (obj == null || !obj.IsObject()) { return this; }
+        int n = obj.Count();
+        for (int i = 0; i < n; i = i + 1) {
+            this.root.Set(obj.KeyAt(i), obj.ValAt(i));
+        }
+        return this;
+    }
+
+    // 压入局部作用域（供 for 循环变量、include 覆盖参数、set 变量使用）。
+    public void PushScope(JsonValue scope) {
+        this.scopes.Add(scope != null && scope.IsObject() ? scope : JsonValue.NewObject());
+    }
+
+    public void PopScope() {
+        if (this.scopes.Count > 0) {
+            this.scopes.RemoveAt(this.scopes.Count - 1);
+        }
+    }
+
+    // 在当前最内层作用域写入键值（若无局部作用域则写入根对象）。
+    public void SetLocal(string key, JsonValue val) {
+        if (key == null || key.Length == 0) { return; }
+        JsonValue target = this.scopes.Count > 0 ? this.scopes[this.scopes.Count - 1] : this.root;
+        target.Set(key, val != null ? val : JsonValue.NullVal);
+    }
+
+    // 解析点路径（先查内层作用域，再查根对象；支持数组下标段如 posts.0.title）。
+    public JsonValue Resolve(string path) {
+        if (path == null) { return null; }
+        string p = path.Trim();
+        if (p.Length == 0) { return null; }
+
+        int dot = p.IndexOf(".");
+        string head = dot >= 0 ? p.Substring(0, dot) : p;
+        string rest = dot >= 0 ? p.Substring(dot + 1) : "";
+
+        JsonValue cur = null;
+        for (int i = this.scopes.Count - 1; i >= 0; i = i - 1) {
+            JsonValue sc = this.scopes[i];
+            if (sc != null && sc.Has(head)) {
+                cur = sc.Get(head);
+                break;
+            }
+        }
+        if (cur == null && this.root.Has(head)) {
+            cur = this.root.Get(head);
+        }
+        if (cur == null || rest.Length == 0) { return cur; }
+
+        int start = 0;
+        int len = rest.Length;
+        for (int i = 0; i <= len; i = i + 1) {
+            if (i == len || (rest[i] & 255) == 46) {
+                string seg = rest.Substring(start, i - start);
+                if (cur == null) { return null; }
+                if (cur.IsObject()) {
+                    cur = cur.Get(seg);
+                } else if (cur.IsArray()) {
+                    int idx = ThemeData.ParseNonNegInt(seg);
+                    if (idx >= 0 && idx < cur.Count()) {
+                        cur = cur.At(idx);
+                    } else {
+                        return null;
+                    }
+                } else {
+                    return null;
+                }
+                start = i + 1;
+            }
+        }
+        return cur;
+    }
+
+    public static int ParseNonNegInt(string s) {
+        if (s == null || s.Length == 0) { return -1; }
+        int val = 0;
+        for (int i = 0; i < s.Length; i = i + 1) {
+            int c = s[i] & 255;
+            if (c < 48 || c > 57) { return -1; }
+            val = val * 10 + (c - 48);
+        }
+        return val;
+    }
+
+    // 模板真值语义：null/false/0/""/"0"/"false"/空数组/空对象 为假，其余为真。
+    public static bool IsTruthy(JsonValue v) {
+        if (v == null || v.IsNull()) { return false; }
+        if (v.IsBool()) { return v.AsBool(false); }
+        if (v.IsNumber()) { return v.AsDouble(0.0) != 0.0; }
+        if (v.IsString()) {
+            string s = v.AsString("");
+            if (s.Length == 0 || s == "0" || s == "false") { return false; }
+            return true;
+        }
+        if (v.IsArray() || v.IsObject()) { return v.Count() > 0; }
+        return false;
+    }
+
+    public static string ValueToString(JsonValue v) {
+        if (v == null || v.IsNull()) { return ""; }
+        if (v.IsString()) { return v.AsString(""); }
+        if (v.IsBool()) { return v.AsBool(false) ? "true" : "false"; }
+        if (v.IsNumber()) {
+            if (v.IsInt()) { return Convert.ToString(v.AsLong(0L)); }
+            if (v.numRaw != null && v.numRaw.Length > 0) { return v.numRaw; }
+            return Convert.ToString(v.AsDouble(0.0));
+        }
+        return v.ToJson();
+    }
+}

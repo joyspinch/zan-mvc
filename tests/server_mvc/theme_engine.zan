@@ -1,0 +1,195 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Zan.Json;
+using Zan.Web;
+using Zan.Mvc.Theme;
+
+class BlogProbeController : Controller {
+    public async void ShowPost(ThemeEngine engine, HttpContext ctx, string postType, ThemeData data) {
+        this.Bind(ctx);
+        this.Geo()
+            .SetTitle("Zan 企业 CMS 发布")
+            .SetDescription("编译型高性能可换肤主题引擎")
+            .SetCanonical("https://corp.test/posts/1");
+        string[] hierarchy = new string[] {
+            "pages/post-" + postType,
+            "pages/post",
+            "pages/single"
+        };
+        await engine.RenderHierarchy(this, hierarchy, data, "# Fallback Markdown");
+    }
+}
+
+class Program {
+    static int failures;
+    static int queryHits;
+
+    static void Check(bool ok, string label) {
+        if (!ok) {
+            Program.failures = Program.failures + 1;
+            Console.WriteLine("FAIL: " + label);
+        }
+    }
+
+    static async JsonValue QueryPosts(Dictionary<string, string> args) {
+        Program.queryHits = Program.queryHits + 1;
+        string cat = "";
+        args.TryGetValue("category", out cat);
+        JsonValue arr = JsonValue.NewArray();
+        JsonValue p1 = JsonValue.NewObject();
+        p1.PutStr("title", "第一篇 <News> 文章");
+        p1.PutStr("category", cat);
+        p1.PutDouble("price", 199.5);
+        p1.PutInt("ts", 1704067200L);
+        arr.Append(p1);
+        JsonValue p2 = JsonValue.NewObject();
+        p2.PutStr("title", "第二篇产品动态");
+        p2.PutStr("category", cat);
+        p2.PutDouble("price", 0.0);
+        p2.PutInt("ts", 1704153600L);
+        arr.Append(p2);
+        return arr;
+    }
+
+    static async JsonValue LoadSiteGlobal() {
+        JsonValue site = JsonValue.NewObject();
+        site.PutStr("name", "ZanCorp 官网");
+        site.PutStr("tagline", "极速企业级 CMS");
+        return site;
+    }
+
+    static string WrapTagFilter(string val, string arg) {
+        return "[" + arg + ":" + val + "]";
+    }
+
+    static void WriteFile(string path, string content) {
+        int slash = path.LastIndexOf("/");
+        if (slash > 0) {
+            Directory.CreateDirectoryRecursive(path.Substring(0, slash));
+        }
+        File.WriteAllText(path, content);
+    }
+
+    static async void Main() {
+        string root = "_scratch/theme_engine_test/themes";
+        Directory.DeleteRecursive("_scratch/theme_engine_test");
+
+        // 1. 构建默认主题 default
+        Program.WriteFile(root + "/default/theme.json",
+            "{\"name\":\"Default Corporate\",\"version\":\"1.0.0\",\"options\":{\"accent\":\"#2563eb\"}}");
+        Program.WriteFile(root + "/default/layouts/base.html",
+            "<!doctype html><html><head>{{{ geo_head }}}<title>{% block title %}{{ site.name }}{% endblock %}</title>"
+            + "<link rel=\"stylesheet\" href=\"{{ theme.assets }}/main.css\"></head>"
+            + "<body data-theme=\"{{ theme.id }}\" data-accent=\"{{ theme.options.accent }}\">"
+            + "{% include \"partials/nav.html\" active=\"blog\" %}"
+            + "<main>{% block content %}{% endblock %}</main></body></html>");
+        Program.WriteFile(root + "/default/partials/nav.html",
+            "<nav class=\"default-nav\" data-active=\"{{ active }}\">{{ site.name }}</nav>");
+        Program.WriteFile(root + "/default/pages/post.html",
+            "{% extends \"layouts/base.html\" %}"
+            + "{% query recent = \"cms.posts\" category=\"news\" limit=\"2\" %}"
+            + "{% block title %}{{ post.title }} - {{ site.name }}{% endblock %}"
+            + "{% block content %}"
+            + "{# 模板注释不会输出 #}"
+            + "<h1>{{ post.title }}</h1>"
+            + "<div class=\"body\">{{{ post.html }}}</div>"
+            + "<p class=\"meta\">{{ post.summary | default(\"暂无摘要\") | truncate(12) }} | {{ post.price | money }} | {{ post.tag | badge(\"HOT\") }}</p>"
+            + "{% if post.views > 100 %}<span>热门</span>{% elif post.views > 0 %}<span>普通</span>{% else %}<span>新帖</span>{% endif %}"
+            + "<ul>{% for p in recent %}<li>{{ loop.index }}:{{ p.title }}({{ p.category }})[{{ p.ts | date(\"YYYY-MM-DD\") }}]</li>{% empty %}<li>空</li>{% endfor %}</ul>"
+            + "{% endblock %}");
+        Program.WriteFile(root + "/default/pages/post.md.tpl",
+            "# {{ post.title }}\n\n> {{ site.name }} | theme={{ theme.id }}\n\n{{ post.markdown | raw }}");
+
+        // 2. 构建子主题 corp-dark（继承 default，仅覆盖 nav.html 与 post-product.html）
+        Program.WriteFile(root + "/corp-dark/theme.json",
+            "{\"name\":\"Corporate Dark\",\"version\":\"2.0.0\",\"parent\":\"default\",\"options\":{\"accent\":\"#0f172a\"}}");
+        Program.WriteFile(root + "/corp-dark/partials/nav.html",
+            "<nav class=\"dark-nav\" data-active=\"{{ active }}\">DARK:{{ site.name }}</nav>");
+        Program.WriteFile(root + "/corp-dark/pages/post-product.html",
+            "{% extends \"layouts/base.html\" %}"
+            + "{% block content %}<section class=\"product-hero\">PRODUCT:{{ post.title | upper }}</section>{% endblock %}");
+
+        ThemeEngine engine = new ThemeEngine(root, "default");
+        engine.HotReload(true);
+        engine.RegisterQuery("cms.posts", Program.QueryPosts);
+        engine.RegisterGlobal("site", Program.LoadSiteGlobal);
+        engine.RegisterFilter("badge", Program.WrapTagFilter);
+
+        Program.Check(engine.ListThemes().Count == 2, "discovered 2 themes on disk");
+        Program.Check(engine.ActiveTheme() == "default", "default theme active initially");
+
+        ThemeData data = new ThemeData();
+        JsonValue post = JsonValue.NewObject();
+        post.PutStr("title", "Zan <CMS> & Blog");
+        post.PutStr("html", "<p>正文<strong>安全输出</strong></p>");
+        post.PutStr("markdown", "这是一篇给 AI 爬虫看的纯 Markdown 正文。");
+        post.PutStr("summary", "");
+        post.PutDouble("price", 88.9);
+        post.PutStr("tag", "新品");
+        post.PutInt("views", 150L);
+        data.Set("post", post);
+
+        // 3. 测试默认主题完整渲染（extends + include + query + loop + filters + XSS escape）
+        string html1 = await engine.RenderTemplate(new string[] { "pages/post-news", "pages/post" }, data);
+        Program.Check(html1.Contains("data-theme=\"default\""), "default theme id injected");
+        Program.Check(html1.Contains("href=\"/themes/default/assets/main.css\""), "theme assets url injected");
+        Program.Check(html1.Contains("class=\"default-nav\" data-active=\"blog\""), "partial include + scoped args");
+        Program.Check(html1.Contains("<h1>Zan &lt;CMS&gt; &amp; Blog</h1>"), "default XSS escaping on {{ }}");
+        Program.Check(html1.Contains("<div class=\"body\"><p>正文<strong>安全输出</strong></p></div>"), "raw html via {{{ }}}");
+        Program.Check(html1.Contains("暂无摘要"), "default filter fallback");
+        Program.Check(html1.Contains("88.90"), "money filter formatting");
+        Program.Check(html1.Contains("[HOT:新品]"), "custom registered filter");
+        Program.Check(html1.Contains("<span>热门</span>"), "if/elif/else numeric comparison");
+        Program.Check(html1.Contains("1:第一篇 &lt;News&gt; 文章(news)[2024-01-01]"), "declarative query + for loop + date filter");
+        Program.Check(!html1.Contains("模板注释"), "template comments stripped");
+
+        // 4. 运行期热换肤切换到子主题 corp-dark（零重启、子主题继承父布局 + 覆写局部片段与特化页）
+        Program.Check(engine.SetActiveTheme("corp-dark"), "hot-switch to corp-dark");
+        string html2 = await engine.RenderTemplate(new string[] { "pages/post-product", "pages/post" }, data);
+        Program.Check(html2.Contains("data-theme=\"corp-dark\""), "child theme active");
+        Program.Check(html2.Contains("data-accent=\"#0f172a\""), "child theme options injected");
+        Program.Check(html2.Contains("class=\"dark-nav\""), "child theme overrode partials/nav.html while inheriting default layouts/base.html");
+        Program.Check(html2.Contains("PRODUCT:ZAN &lt;CMS&gt; &amp; BLOG"), "WordPress hierarchy picked post-product.html");
+
+        // 5. 测试整页缓存与按标签失效
+        engine.SetActiveTheme("default");
+        int beforeHits = Program.queryHits;
+        string c1 = await engine.RenderCached("post:1", 60, new string[] { "cms:posts", "post:1" },
+            new string[] { "pages/post" }, data);
+        string c2 = await engine.RenderCached("post:1", 60, new string[] { "cms:posts", "post:1" },
+            new string[] { "pages/post" }, data);
+        Program.Check(c1 == c2 && Program.queryHits == beforeHits + 1, "page cache served second call without re-querying");
+        int dropped = engine.InvalidateTag("post:1");
+        Program.Check(dropped == 1, "InvalidateTag dropped tagged entry");
+        string c3 = await engine.RenderCached("post:1", 60, new string[] { "cms:posts", "post:1" },
+            new string[] { "pages/post" }, data);
+        Program.Check(Program.queryHits == beforeHits + 2 && c3.Length > 0, "cache miss after tag invalidation re-rendered");
+
+        // 6. 测试控制器原生 GEO 双模输出（浏览器拿 HTML+GeoMeta，AI 爬虫拿 Markdown 模板）
+        HttpRequest browserReq = HttpRequest.Parse("GET /posts/1 HTTP/1.1\r\nHost: corp.test\r\nAccept: text/html\r\n\r\n");
+        HttpContext browserCtx = new HttpContext(browserReq, "127.0.0.1");
+        BlogProbeController bc1 = new BlogProbeController();
+        await bc1.ShowPost(engine, browserCtx, "news", data);
+        string browserResp = browserCtx.BuildResponse(false);
+        Program.Check(browserResp.Contains("Content-Type: text/html")
+            && browserResp.Contains("<link rel=\"canonical\" href=\"https://corp.test/posts/1\" />")
+            && browserResp.Contains("<https://corp.test/posts/1>; rel=\"canonical\""),
+            "browser response embeds GeoMeta head and canonical Link header");
+
+        HttpRequest aiReq = HttpRequest.Parse("GET /posts/1 HTTP/1.1\r\nHost: corp.test\r\nAccept: text/markdown\r\n\r\n");
+        HttpContext aiCtx = new HttpContext(aiReq, "127.0.0.1");
+        BlogProbeController bc2 = new BlogProbeController();
+        await bc2.ShowPost(engine, aiCtx, "news", data);
+        string aiResp = aiCtx.BuildResponse(false);
+        Program.Check(aiResp.Contains("Content-Type: text/markdown")
+            && aiResp.Contains("# Zan <CMS> & Blog")
+            && aiResp.Contains("这是一篇给 AI 爬虫看的纯 Markdown 正文。")
+            && aiResp.Contains("<https://corp.test/posts/1>; rel=\"canonical\""),
+            "AI crawler request auto-negotiates post.md.tpl Markdown template with canonical Link header");
+
+        Directory.DeleteRecursive("_scratch/theme_engine_test");
+        Console.WriteLine("failures=" + Convert.ToString(Program.failures));
+        if (Program.failures != 0) { Environment.Exit(1); }
+    }
+}
