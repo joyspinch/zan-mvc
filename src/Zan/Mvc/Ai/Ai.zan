@@ -230,20 +230,27 @@ public class Ai {
         return await AskConvFor(0, agentCode, historyJson, question);
     }
 
-    public static async AiReply AskConvFor(int tenantId, string agentCode, string historyJson, string question) {
+    private static async AiCallCtx PrepareChatCallAsync(int tenantId) {
+        AiCallCtx c = new AiCallCtx();
         if (tenantId < 0) { tenantId = 0; }
-        if (!await ReadyFor(tenantId)) { return AiReply.Bad("尚未配置 AI 服务"); }
+        c.tenantId = tenantId;
+        if (!await ReadyFor(tenantId)) { c.error = "尚未配置 AI 服务"; return c; }
         StrMap cfg = await ResolveEffectiveMapFor(null, tenantId);
         string baseUrl = cfg.Get(SettingKeys.AiBaseUrl).Trim();
-        string key = cfg.Get(SettingKeys.AiApiKey).Trim();
-        string model = cfg.Get(SettingKeys.AiModel).Trim();
+        c.key = cfg.Get(SettingKeys.AiApiKey).Trim();
+        c.model = cfg.Get(SettingKeys.AiModel).Trim();
         string temp = cfg.Get(SettingKeys.AiTemperature).Trim();
-        if (temp.Length == 0) { temp = "0.3"; }
-        AiEndpoint ep = AiEndpoint.Parse(baseUrl);
-        if (ep == null) { return AiReply.Bad("服务地址不合法"); }
-        string quotaErr = await CheckTenantQuotaForModel(tenantId, model, false);
-        if (quotaErr.Length > 0) { return AiReply.Bad(quotaErr); }
-        return await CompleteForTenant(tenantId, "/chat/completions", ep, key, model, temp,
+        c.temp = temp.Length > 0 ? temp : "0.3";
+        c.ep = AiEndpoint.Parse(baseUrl);
+        if (c.ep == null) { c.error = "服务地址不合法"; return c; }
+        c.error = await CheckTenantQuotaForModel(tenantId, c.model, false);
+        return c;
+    }
+
+    public static async AiReply AskConvFor(int tenantId, string agentCode, string historyJson, string question) {
+        AiCallCtx c = await PrepareChatCallAsync(tenantId);
+        if (c.error.Length > 0) { return AiReply.Bad(c.error); }
+        return await CompleteForTenant(c.tenantId, "/chat/completions", c.ep, c.key, c.model, c.temp,
         Messages(AgentOf(agentCode), historyJson, question));
     }
 
@@ -255,18 +262,8 @@ public class Ai {
     }
 
     public static async AiReply CompleteRawFor(int tenantId, string systemPrompt, string question) {
-        if (tenantId < 0) { tenantId = 0; }
-        if (!await ReadyFor(tenantId)) { return AiReply.Bad("尚未配置 AI 服务"); }
-        StrMap cfg = await ResolveEffectiveMapFor(null, tenantId);
-        string baseUrl = cfg.Get(SettingKeys.AiBaseUrl).Trim();
-        string key = cfg.Get(SettingKeys.AiApiKey).Trim();
-        string model = cfg.Get(SettingKeys.AiModel).Trim();
-        string temp = cfg.Get(SettingKeys.AiTemperature).Trim();
-        if (temp.Length == 0) { temp = "0.3"; }
-        AiEndpoint ep = AiEndpoint.Parse(baseUrl);
-        if (ep == null) { return AiReply.Bad("服务地址不合法"); }
-        string quotaErr = await CheckTenantQuotaForModel(tenantId, model, false);
-        if (quotaErr.Length > 0) { return AiReply.Bad(quotaErr); }
+        AiCallCtx c = await PrepareChatCallAsync(tenantId);
+        if (c.error.Length > 0) { return AiReply.Bad(c.error); }
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
         w.WriteStartObject();
@@ -278,34 +275,23 @@ public class Ai {
         w.WriteProperty("content", question);
         w.WriteEndObject();
         w.WriteEndArray();
-        return await CompleteForTenant(tenantId, "/chat/completions", ep, key, model, temp, w.ToString());
+        return await CompleteForTenant(c.tenantId, "/chat/completions", c.ep, c.key, c.model, c.temp, w.ToString());
     }
 
     /* 多模态 VLM 识图调用：imageUrl 须为公网 HTTPS 或 data:image URI；失败不自动重试。 */
     public static async AiReply CompleteVisionFor(int tenantId, string systemPrompt, string userPrompt, string imageUrl) {
-        if (tenantId < 0) { tenantId = 0; }
-        if (!await ReadyFor(tenantId)) { return AiReply.Bad("尚未配置 AI 服务"); }
         string safeImg = imageUrl != null ? imageUrl.Trim() : "";
         if (safeImg.Length == 0) {
             return await CompleteRawFor(tenantId, systemPrompt, userPrompt);
         }
-        bool isDataUri = safeImg.StartsWith("data:image/");
-        if (!isDataUri) {
+        if (!safeImg.StartsWith("data:image/")) {
             ExternalTarget imgTarget = ExternalTarget.Parse(safeImg);
             if (imgTarget == null || !ExternalTargetPolicy.IsAllowedTarget(imgTarget, false, false)) {
                 return AiReply.Bad("图片地址须为公网 HTTPS 或 data:image/*");
             }
         }
-        StrMap cfg = await ResolveEffectiveMapFor(null, tenantId);
-        string baseUrl = cfg.Get(SettingKeys.AiBaseUrl).Trim();
-        string key = cfg.Get(SettingKeys.AiApiKey).Trim();
-        string model = cfg.Get(SettingKeys.AiModel).Trim();
-        string temp = cfg.Get(SettingKeys.AiTemperature).Trim();
-        if (temp.Length == 0) { temp = "0.3"; }
-        AiEndpoint ep = AiEndpoint.Parse(baseUrl);
-        if (ep == null) { return AiReply.Bad("服务地址不合法"); }
-        string quotaErr = await CheckTenantQuotaForModel(tenantId, model, false);
-        if (quotaErr.Length > 0) { return AiReply.Bad(quotaErr); }
+        AiCallCtx c = await PrepareChatCallAsync(tenantId);
+        if (c.error.Length > 0) { return AiReply.Bad(c.error); }
 
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
@@ -331,7 +317,7 @@ public class Ai {
         w.WriteEndArray();
         w.WriteEndObject();
         w.WriteEndArray();
-        return await CompleteForTenant(tenantId, "/chat/completions/vision", ep, key, model, temp, w.ToString());
+        return await CompleteForTenant(c.tenantId, "/chat/completions/vision", c.ep, c.key, c.model, c.temp, w.ToString());
     }
 
     private static string InferImageModel(string baseUrl, string configured) {
@@ -371,29 +357,10 @@ public class Ai {
         }
         w.WriteEndObject();
 
-        string raw = "";
-        string poolKey = Ai.PoolKeyOf(ep);
-        HttpClient http = Ai.RentHttpClient(ep, poolKey);
-        bool httpOk = false;
-        try {
-            http.SetHeader("Content-Type", "application/json");
-            http.SetHeader("Accept", "application/json");
-            if (key.Length > 0) { http.SetHeader("Authorization", "Bearer " + key); }
-
-            try {
-                using (HttpResponse resp = await http.SendAsync("POST", ep.Path() + "/images/generations", w.ToString())) {
-                    httpOk = resp != null && resp.statusCode > 0;
-                    raw = resp.body;
-                    if (resp.statusCode >= 500) {
-                        return AiImageReply.Bad("生图服务返回 " + Convert.ToString(resp.statusCode));
-                    }
-                }
-            } catch (Exception e) {
-                return AiImageReply.Bad("请求生图服务失败：" + e.Message);
-            }
-        } finally {
-            EndpointHttpPool.ReturnCurrent(poolKey, http, httpOk);
-        }
+        AiHttpRes res = await SendPooledJsonAsync(ep, "POST", "/images/generations", key, w.ToString());
+        if (res.error.Length > 0) { return AiImageReply.Bad("请求生图服务失败：" + res.error); }
+        if (res.statusCode >= 500) { return AiImageReply.Bad("生图服务返回 " + Convert.ToString(res.statusCode)); }
+        string raw = res.body;
         if (raw == null || raw.Length == 0) { return AiImageReply.Bad("生图服务没有返回内容"); }
 
         JsonDoc doc = null;
@@ -458,29 +425,12 @@ public class Ai {
         w.WriteEndArray();
         w.WriteEndObject();
 
-        string raw = "";
-        string poolKey = Ai.PoolKeyOf(ep);
-        HttpClient http = Ai.RentHttpClient(ep, poolKey);
-        bool httpOk = false;
-        try {
-            http.SetHeader("Content-Type", "application/json");
-            http.SetHeader("Accept", "application/json");
-            if (key.Length > 0) { http.SetHeader("Authorization", "Bearer " + key); }
-
-            try {
-                using (HttpResponse resp = await http.SendAsync("POST", ep.Path() + "/embeddings", w.ToString())) {
-                    httpOk = resp != null && resp.statusCode > 0;
-                    if (resp.statusCode < 200 || resp.statusCode >= 300) {
-                        return AiEmbedReply.Bad("向量服务返回 " + Convert.ToString(resp.statusCode));
-                    }
-                    raw = resp.body;
-                }
-            } catch (Exception e) {
-                return AiEmbedReply.Bad("请求向量服务失败：" + e.Message);
-            }
-        } finally {
-            EndpointHttpPool.ReturnCurrent(poolKey, http, httpOk);
+        AiHttpRes res = await SendPooledJsonAsync(ep, "POST", "/embeddings", key, w.ToString());
+        if (res.error.Length > 0) { return AiEmbedReply.Bad("请求向量服务失败：" + res.error); }
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+            return AiEmbedReply.Bad("向量服务返回 " + Convert.ToString(res.statusCode));
         }
+        string raw = res.body;
         if (raw == null || raw.Length == 0) { return AiEmbedReply.Bad("向量服务没有返回内容"); }
 
         JsonDoc doc = null;
@@ -611,31 +561,10 @@ public class Ai {
         w.WriteRawProperty("messages", messages);
         w.WriteEndObject();
 
-        string raw = "";
-        string poolKey = Ai.PoolKeyOf(ep);
-        HttpClient http = Ai.RentHttpClient(ep, poolKey);
-        bool httpOk = false;
-        try {
-            http.SetHeader("Content-Type", "application/json");
-            http.SetHeader("Accept", "application/json");
-            if (key.Length > 0) { http.SetHeader("Authorization", "Bearer " + key); }
-
-            try {
-                using (HttpResponse resp = await http.SendAsync("POST",
-                ep.Path() + "/chat/completions", w.ToString())) {
-                    httpOk = resp != null && resp.statusCode > 0;
-                    raw = resp.body;
-                    if (resp.statusCode >= 500) {
-                        return AiReply.Bad("AI 服务返回 "
-                        + Convert.ToString(resp.statusCode));
-                    }
-                }
-            } catch (Exception e) {
-                return AiReply.Bad("请求 AI 服务失败：" + e.Message);
-            }
-        } finally {
-            EndpointHttpPool.ReturnCurrent(poolKey, http, httpOk);
-        }
+        AiHttpRes res = await SendPooledJsonAsync(ep, "POST", "/chat/completions", key, w.ToString());
+        if (res.error.Length > 0) { return AiReply.Bad("请求 AI 服务失败：" + res.error); }
+        if (res.statusCode >= 500) { return AiReply.Bad("AI 服务返回 " + Convert.ToString(res.statusCode)); }
+        string raw = res.body;
         if (raw == null || raw.Length == 0) { return AiReply.Bad("AI 服务没有返回内容"); }
 
         JsonDoc root = null;
@@ -671,24 +600,18 @@ public class Ai {
 
     public static async AiReply StreamConvFor(HttpContext ctx, int tenantId, string agentCode,
     string historyJson, string question) {
-        if (tenantId < 0) { tenantId = 0; }
-        if (!await ReadyFor(tenantId)) { return AiReply.Bad("尚未配置 AI 服务"); }
-        StrMap cfg = await ResolveEffectiveMapFor(null, tenantId);
-        string baseUrl = cfg.Get(SettingKeys.AiBaseUrl).Trim();
-        string key = cfg.Get(SettingKeys.AiApiKey).Trim();
-        string model = cfg.Get(SettingKeys.AiModel).Trim();
-        string temp = cfg.Get(SettingKeys.AiTemperature).Trim();
-        if (temp.Length == 0) { temp = "0.3"; }
-        AiEndpoint ep = AiEndpoint.Parse(baseUrl);
-        if (ep == null) { return AiReply.Bad("服务地址不合法"); }
-        string quotaErr = await CheckTenantQuotaForModel(tenantId, model, false);
-        if (quotaErr.Length > 0) { return AiReply.Bad(quotaErr); }
+        AiCallCtx c = await PrepareChatCallAsync(tenantId);
+        if (c.error.Length > 0) { return AiReply.Bad(c.error); }
+        tenantId = c.tenantId;
+        AiEndpoint ep = c.ep;
+        string key = c.key;
+        string model = c.model;
 
         string msgs = Messages(AgentOf(agentCode), historyJson, question);
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
         w.WriteProperty("model", model);
-        w.WriteRawProperty("temperature", Number(temp));
+        w.WriteRawProperty("temperature", Number(c.temp));
         w.WriteProperty("stream", true);
         w.WriteRawProperty("messages", msgs);
         w.WriteEndObject();
@@ -749,17 +672,7 @@ public class Ai {
                     break;
                 }
                 if (f.kind == "delta") {
-                    full.Append(f.text);
-                    AiDeltaDoc d = new AiDeltaDoc();
-                    d.text = f.text;
-                    if (!await ctx.SseSend("delta",
-                    Json.Serialize<AiDeltaDoc>(d))) {
-                        /* 用户关闭面板：先让 producer 在安全的 transport
-                         * 边界拆掉上游；不能在其仍运行时 Dispose sink。 */
-                        sink.Abort();
-                        await WaitStreamProducer(producer);
-                        sink.Dispose();
-                        http.Dispose();
+                    if (!await PushStreamDeltaAsync(ctx, full, f.text, sink, producer, http)) {
                         return AiReply.Bad("客户端已断开");
                     }
                 }
@@ -778,15 +691,7 @@ public class Ai {
             if (f.kind == "error") {
                 streamError = f.text;
             } else if (f.kind == "delta") {
-                full.Append(f.text);
-                AiDeltaDoc d = new AiDeltaDoc();
-                d.text = f.text;
-                if (!await ctx.SseSend("delta",
-                Json.Serialize<AiDeltaDoc>(d))) {
-                    sink.Abort();
-                    await WaitStreamProducer(producer);
-                    sink.Dispose();
-                    http.Dispose();
+                if (!await PushStreamDeltaAsync(ctx, full, f.text, sink, producer, http)) {
                     return AiReply.Bad("客户端已断开");
                 }
             }
@@ -845,16 +750,46 @@ public class Ai {
         return AiStreamFrame.Delta(piece);
     }
 
+    private static async bool PushStreamDeltaAsync(HttpContext ctx, StringBuilder full, string text,
+    SseSink sink, AiMvcStreamProducer producer, HttpClient http) {
+        full.Append(text);
+        AiDeltaDoc d = new AiDeltaDoc();
+        d.text = text;
+        if (await ctx.SseSend("delta", Json.Serialize<AiDeltaDoc>(d))) { return true; }
+        /* 用户关闭面板：先让 producer 在安全的 transport 边界拆掉上游；不能在其仍运行时 Dispose sink。 */
+        sink.Abort();
+        await WaitStreamProducer(producer);
+        sink.Dispose();
+        http.Dispose();
+        return false;
+    }
+
     private static HttpClient CreateHttpClient(AiEndpoint ep) {
         return ep.Tls() ? HttpClient.CreateHttps(ep.Host(), ep.Port()) : new HttpClient(ep.Host(), ep.Port());
     }
 
-    private static string PoolKeyOf(AiEndpoint ep) {
-        return EndpointHttpPool.KeyOf(ep.Tls(), ep.Host(), ep.Port(), ep.Local() ? "ai_local" : "ai_sync");
-    }
-
-    private static HttpClient RentHttpClient(AiEndpoint ep, string poolKey) {
-        return EndpointHttpPool.RentCurrent(poolKey, ep.Host(), ep.Port(), ep.Tls(), CallPolicy(ep, false));
+    private static async AiHttpRes SendPooledJsonAsync(AiEndpoint ep, string method, string subPath, string key, string body) {
+        AiHttpRes res = new AiHttpRes();
+        string poolKey = EndpointHttpPool.KeyOf(ep.Tls(), ep.Host(), ep.Port(), ep.Local() ? "ai_local" : "ai_sync");
+        HttpClient http = EndpointHttpPool.RentCurrent(poolKey, ep.Host(), ep.Port(), ep.Tls(), CallPolicy(ep, false));
+        bool httpOk = false;
+        try {
+            if (body != null && body.Length > 0) { http.SetHeader("Content-Type", "application/json"); }
+            http.SetHeader("Accept", "application/json");
+            if (key != null && key.Length > 0) { http.SetHeader("Authorization", "Bearer " + key); }
+            try {
+                using (HttpResponse resp = await http.SendAsync(method, ep.Path() + subPath, body != null ? body : "")) {
+                    httpOk = resp != null && resp.statusCode > 0;
+                    res.statusCode = resp != null ? resp.statusCode : 0;
+                    res.body = resp != null ? resp.body : "";
+                }
+            } catch (Exception e) {
+                res.error = e.Message;
+            }
+        } finally {
+            EndpointHttpPool.ReturnCurrent(poolKey, http, httpOk);
+        }
+        return res;
     }
 
     /* 读取服务商 /models 端点返回的模型列表。 */
@@ -862,24 +797,9 @@ public class Ai {
         List<string> ids = new List<string>();
         AiEndpoint ep = AiEndpoint.Parse(baseUrl);
         if (ep == null) { return ids; }
-        string raw = "";
-        string poolKey = Ai.PoolKeyOf(ep);
-        HttpClient http = Ai.RentHttpClient(ep, poolKey);
-        bool httpOk = false;
-        try {
-            http.SetHeader("Accept", "application/json");
-            if (key.Length > 0) { http.SetHeader("Authorization", "Bearer " + key); }
-            try {
-                using (HttpResponse resp = await http.SendAsync("GET", ep.Path() + "/models", "")) {
-                    httpOk = resp != null && resp.statusCode > 0;
-                    raw = resp.body;
-                }
-            } catch (Exception e) {
-                return ids;
-            }
-        } finally {
-            EndpointHttpPool.ReturnCurrent(poolKey, http, httpOk);
-        }
+        AiHttpRes res = await SendPooledJsonAsync(ep, "GET", "/models", key, "");
+        if (res.error.Length > 0) { return ids; }
+        string raw = res.body;
         if (raw == null || raw.Length == 0) { return ids; }
         JsonDoc root = null;
         try {
@@ -1004,4 +924,19 @@ public class Ai {
         if (digits == 0) { return "0.3"; }
         return v;
     }
+}
+
+internal class AiCallCtx {
+    public int tenantId;
+    public AiEndpoint ep;
+    public string key = "";
+    public string model = "";
+    public string temp = "0.3";
+    public string error = "";
+}
+
+internal class AiHttpRes {
+    public int statusCode;
+    public string body = "";
+    public string error = "";
 }

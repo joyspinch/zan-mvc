@@ -138,15 +138,24 @@ public partial class Boot {
         if (screenKey != null && screenKey.Length > 0) { platformOnlyScreens.Add(screenKey); }
     }
 
-    public static bool IsPlatformOnlyAppScreen(string screenKey) {
-        if (screenKey == null || screenKey.Length == 0) { return false; }
-        for (int i = 0; i < platformOnlyScreens.Count; i = i + 1) {
-            if (screenKey == platformOnlyScreens[i]) { return true; }
-        }
-        for (int i = 0; i < platformOnlyScreenPrefixes.Count; i = i + 1) {
-            if (screenKey.StartsWith(platformOnlyScreenPrefixes[i])) { return true; }
+    private static bool MatchesAnyExact(string key, List<string> items) {
+        for (int i = 0; i < items.Count; i = i + 1) {
+            if (key == items[i]) { return true; }
         }
         return false;
+    }
+
+    private static bool MatchesAnyPrefix(string key, List<string> prefixes) {
+        for (int i = 0; i < prefixes.Count; i = i + 1) {
+            if (key.StartsWith(prefixes[i])) { return true; }
+        }
+        return false;
+    }
+
+    public static bool IsPlatformOnlyAppScreen(string screenKey) {
+        if (screenKey == null || screenKey.Length == 0) { return false; }
+        return MatchesAnyExact(screenKey, platformOnlyScreens)
+            || MatchesAnyPrefix(screenKey, platformOnlyScreenPrefixes);
     }
 
     public static void HideTenantSettingPrefix(string prefix) {
@@ -163,21 +172,13 @@ public partial class Boot {
 
     public static bool ShouldHideTenantSetting(string key) {
         if (key == null || key.Length == 0) { return false; }
-        for (int i = 0; i < hideTenantSettingKeys.Count; i = i + 1) {
-            if (key == hideTenantSettingKeys[i]) { return true; }
-        }
-        for (int i = 0; i < hideTenantSettingPrefixes.Count; i = i + 1) {
-            if (key.StartsWith(hideTenantSettingPrefixes[i])) { return true; }
-        }
-        return false;
+        return MatchesAnyExact(key, hideTenantSettingKeys)
+            || MatchesAnyPrefix(key, hideTenantSettingPrefixes);
     }
 
     public static bool ShouldHidePlatformSetting(string key) {
         if (key == null || key.Length == 0) { return false; }
-        for (int i = 0; i < hidePlatformSettingPrefixes.Count; i = i + 1) {
-            if (key.StartsWith(hidePlatformSettingPrefixes[i])) { return true; }
-        }
-        return false;
+        return MatchesAnyPrefix(key, hidePlatformSettingPrefixes);
     }
 
     public static void RegisterTenantIdentityPrefix(string prefix) {
@@ -186,10 +187,7 @@ public partial class Boot {
 
     public static bool IsTenantIdentitySetting(string key) {
         if (key == null || key.Length == 0) { return false; }
-        for (int i = 0; i < tenantIdentityPrefixes.Count; i = i + 1) {
-            if (key.StartsWith(tenantIdentityPrefixes[i])) { return true; }
-        }
-        return false;
+        return MatchesAnyPrefix(key, tenantIdentityPrefixes);
     }
 
     public static void RegisterTenantSettingFallback(string key, string value) {

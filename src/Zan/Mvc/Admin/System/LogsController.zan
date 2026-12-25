@@ -67,12 +67,16 @@ public class LogsController : AdminController {
     [HttpPost]
     [Custom(Perm = PermBit.View)]
     [Description("操作日志列表数据")]
+    private List<OrmCond> OpFilterConds() {
+        return ListPage.Of()
+            .Text("操作人 / 标题", "kw", "t.username|t.title", "搜索操作人 / 标题")
+            .Time("时间", "createdAt", "t.createdAt")
+            .Collect(this);
+    }
+
     public async void List() {
         if (!this.DataReady()) { return; }
-        ListPage lp = ListPage.Of()
-            .Text("操作人 / 标题", "kw", "t.username|t.title", "搜索操作人 / 标题")
-            .Time("时间", "createdAt", "t.createdAt");
-        List<OrmCond> conds = lp.Collect(this);
+        List<OrmCond> conds = this.OpFilterConds();
         ListQuery q = this.PagedAny("id", 30);
         DataScope sc = await this.Scope();
         bool byActor = !sc.Any();
@@ -217,10 +221,7 @@ public class LogsController : AdminController {
     [Description("导出操作日志")]
     public async void Export() {
         if (!this.DataReady()) { return; }
-        ListPage lp = ListPage.Of()
-            .Text("操作人 / 标题", "kw", "t.username|t.title", "搜索操作人 / 标题")
-            .Time("时间", "createdAt", "t.createdAt");
-        List<OrmCond> conds = lp.Collect(this);
+        List<OrmCond> conds = this.OpFilterConds();
 
         DataScope sc = await this.Scope();
         bool byActor = !sc.Any();

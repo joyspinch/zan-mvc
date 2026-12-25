@@ -190,53 +190,33 @@ public class MenuService {
         if (app == null) { return new List<MenuNode>(); }
         int qAt = activePath != null ? activePath.IndexOf("?") : -1;
         string matchPath = qAt >= 0 ? activePath.Substring(0, qAt) : (activePath != null ? activePath : "");
-        if (db == null) {
-            List<MenuNode> fallbackNoDb = DedupNodes(await MenuBuilder.ForUser(app, uid, matchPath, null));
-            if (MvcHooks.HasMenuHooks()) {
-                await MvcHooks.RunMenuHooks(null, uid, activePath, fallbackNoDb);
-            }
-            if (MvcHooks.HasTenantMenuHooks()) {
-                await MvcHooks.RunTenantMenuHooks(null, uid, activePath, scope, fallbackNoDb);
-            }
-            MenuBuilder.Sort(fallbackNoDb);
-            MarkLongestActive(fallbackNoDb, activePath);
-            return fallbackNoDb;
-        }
-        List<SysMenu> rows = await CachedMenus(db);
+        List<SysMenu> rows = db != null ? await CachedMenus(db) : null;
+        List<MenuNode> outp = null;
         if (rows == null || rows.Count == 0) {
-            List<MenuNode> fallback = DedupNodes(await MenuBuilder.ForUser(app, uid, matchPath, db));
-            if (MvcHooks.HasMenuHooks()) {
-                await MvcHooks.RunMenuHooks(db, uid, activePath, fallback);
+            outp = DedupNodes(await MenuBuilder.ForUser(app, uid, matchPath, db));
+        } else {
+            outp = new List<MenuNode>();
+            StrMap seenPaths = new StrMap();
+            for (int i = 0; i < rows.Count; i = i + 1) {
+                SysMenu row = rows[i];
+                if (row.status != 1 || row.hidden == 1 || uid.Length == 0) { continue; }
+                if (row.permAction.Length > 0 && !await AuthUser.Allow(db, uid, row.permAction)) {
+                    continue;
+                }
+                if (row.path.Length > 0) {
+                    if (seenPaths.Has(row.path)) { continue; }
+                    seenPaths.Set(row.path, "1");
+                }
+                MenuNode n = new MenuNode();
+                n.SetTitle(row.title);
+                n.SetPath(row.path);
+                n.SetGroup(row.groupName);
+                n.SetGroupOrder(row.groupOrder);
+                n.SetOrder(PadSort(row.sortOrder) + "|" + row.path);
+                n.SetIcon(row.icon.Length > 0 ? row.icon : "mdi:antenna");
+                n.SetActive(false);
+                outp.Add(n);
             }
-            if (MvcHooks.HasTenantMenuHooks()) {
-                await MvcHooks.RunTenantMenuHooks(db, uid, activePath, scope, fallback);
-            }
-            MenuBuilder.Sort(fallback);
-            MarkLongestActive(fallback, activePath);
-            return fallback;
-        }
-        List<MenuNode> outp = new List<MenuNode>();
-        StrMap seenPaths = new StrMap();
-        for (int i = 0; i < rows.Count; i = i + 1) {
-            SysMenu row = rows[i];
-            if (row.status != 1 || row.hidden == 1) { continue; }
-            if (uid.Length == 0) { continue; }
-            if (row.permAction.Length > 0 && !await AuthUser.Allow(db, uid, row.permAction)) {
-                continue;
-            }
-            if (row.path.Length > 0) {
-                if (seenPaths.Has(row.path)) { continue; }
-                seenPaths.Set(row.path, "1");
-            }
-            MenuNode n = new MenuNode();
-            n.SetTitle(row.title);
-            n.SetPath(row.path);
-            n.SetGroup(row.groupName);
-            n.SetGroupOrder(row.groupOrder);
-            n.SetOrder(PadSort(row.sortOrder) + "|" + row.path);
-            n.SetIcon(row.icon.Length > 0 ? row.icon : "mdi:antenna");
-            n.SetActive(false);
-            outp.Add(n);
         }
         if (MvcHooks.HasMenuHooks()) {
             await MvcHooks.RunMenuHooks(db, uid, activePath, outp);
@@ -249,6 +229,12 @@ public class MenuService {
         return outp;
     }
 
+    private static bool PathHits(string np, string raw, string matchPath) {
+        if (np.IndexOf("?") >= 0) { return raw == np; }
+        if (np == "/admin") { return matchPath == "/admin" || matchPath == "/admin/"; }
+        return MenuBuilder.Matches(np, matchPath);
+    }
+
     /* 最长前缀匹配激活节点：避免 /admin 根路径在子页面被误标为 active。 */
     public static void MarkLongestActive(List<MenuNode> nodes, string activePath) {
         if (nodes == null || nodes.Count == 0) { return; }
@@ -259,22 +245,14 @@ public class MenuService {
         for (int i = 0; i < nodes.Count; i = i + 1) {
             nodes[i].SetActive(false);
             string np = nodes[i].Path();
-            if (np == null || np.Length == 0) { continue; }
-            bool hit = np.IndexOf("?") >= 0
-                ? (raw == np)
-                : (np == "/admin" ? (matchPath == "/admin" || matchPath == "/admin/") : MenuBuilder.Matches(np, matchPath));
-            if (hit && np.Length > bestLen) {
+            if (np != null && np.Length > bestLen && PathHits(np, raw, matchPath)) {
                 bestLen = np.Length;
             }
         }
         if (bestLen < 0) { return; }
         for (int i = 0; i < nodes.Count; i = i + 1) {
             string np = nodes[i].Path();
-            if (np == null || np.Length != bestLen) { continue; }
-            bool hit = np.IndexOf("?") >= 0
-                ? (raw == np)
-                : (np == "/admin" ? (matchPath == "/admin" || matchPath == "/admin/") : MenuBuilder.Matches(np, matchPath));
-            if (hit) {
+            if (np != null && np.Length == bestLen && PathHits(np, raw, matchPath)) {
                 nodes[i].SetActive(true);
             }
         }

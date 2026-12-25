@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using Zan.Json;
 using Zan.Web;
 
@@ -29,10 +30,14 @@ public class DocsController : AdminController {
     public void Conf() {
         List<Route> routes = WebHost.Current().Router().All();
         List<string> groups = new List<string>();
+        StrMap seenGroups = new StrMap();
         for (int i = 0; i < routes.Count; i = i + 1) {
             if (!IsApiRoute(routes[i])) { continue; }
             string g = Section(routes[i].Pattern());
-            if (!HasPath(groups, g)) { groups.Add(g); }
+            if (!seenGroups.Has(g)) {
+                seenGroups.Set(g, "1");
+                groups.Add(g);
+            }
         }
         SortPaths(groups);
 
@@ -189,10 +194,9 @@ public class DocsController : AdminController {
     private static bool IsApiRoute(Route r) {
         string p = r.Pattern();
         string m = r.Method();
-        if (p == "/" || p.Length == 0) { return false; }
-        if (p.Length >= 13 && p.Substring(0, 13) == "/.well-known/") { return false; }
-        if (EndsWith(p, ".txt") || EndsWith(p, ".xml") || EndsWith(p, ".ico")
-            || EndsWith(p, ".html") || EndsWith(p, ".css") || EndsWith(p, ".js") || EndsWith(p, ".map")) {
+        if (p == "/" || p.Length == 0 || p.StartsWith("/.well-known/")) { return false; }
+        if (p.EndsWith(".txt") || p.EndsWith(".xml") || p.EndsWith(".ico")
+            || p.EndsWith(".html") || p.EndsWith(".css") || p.EndsWith(".js") || p.EndsWith(".map")) {
             return false;
         }
         if (m == "GET" && (p == "/login" || p == "/login/index"
@@ -202,46 +206,34 @@ public class DocsController : AdminController {
             return false;
         }
         /* 过滤与主路径等价的 /index 兼容别名，避免接口列表重复展示。 */
-        if (p.Length > 6 && EndsWith(p, "/index")) {
-            return false;
-        }
+        if (p.Length > 6 && p.EndsWith("/index")) { return false; }
         return true;
     }
 
-    private static bool EndsWith(string s, string suffix) {
-        if (s.Length < suffix.Length) { return false; }
-        return s.Substring(s.Length - suffix.Length) == suffix;
-    }
-
     private static bool Match(Route r, string kw) {
-        if (kw.Length == 0) { return true; }
-        if (r.Pattern().Contains(kw)) { return true; }
-        return r.GetTitle().Contains(kw);
+        return kw.Length == 0 || r.Pattern().Contains(kw) || r.GetTitle().Contains(kw);
     }
 
     /* 动作读取的参数，作 "name:type* 说明"；body 选写操作表单字段，否则 query/path 字段。 */
     private static string Params(Route r, bool body) {
         bool form = r.Method() != "GET" && r.Method() != "HEAD";
-        string s = "";
+        StringBuilder sb = new StringBuilder();
         for (int i = 0; i < r.DocParams().Count; i = i + 1) {
             ApiParam p = r.DocParams()[i];
             bool inBody = form && p.Source() != "path";
             if (inBody != body) { continue; }
-            if (s.Length > 0) { s = s + "   "; }
-            s = s + p.Name() + ":" + p.JsonType();
-            if (p.Required()) { s = s + "*"; }
-            else if (p.Default().Length > 0) { s = s + "=" + p.Default(); }
+            if (sb.Length > 0) { sb.Append("   "); }
+            sb.Append(p.Name()).Append(":").Append(p.JsonType());
+            if (p.Required()) { sb.Append("*"); }
+            else if (p.Default().Length > 0) { sb.Append("=").Append(p.Default()); }
         }
-        if (s.Length == 0) {
-            if (body) { return ""; }
-            return "—";
-        }
-        return s;
+        if (sb.Length == 0) { return body ? "" : "—"; }
+        return sb.ToString();
     }
 
     /* 端点可答的状态及各自形态；与 /api/docs.json 同集。 */
     private static string Responses(Route r) {
-        if (IsStream(r)) {
+        if (r.Pattern().Contains("/stream")) {
             return "200 text/event-stream （持续推送 metrics / series 事件）"
                 + "   401 未登录   403 无权限";
         }
@@ -257,7 +249,7 @@ public class DocsController : AdminController {
     }
 
     private static string Sample(Route r) {
-        if (IsStream(r)) {
+        if (r.Pattern().Contains("/stream")) {
             return "event: metrics / data: " + Json.Obj("count", 128, "errors", 0, "avg_us", 312);
         }
         if (IsJson(r)) {
@@ -266,39 +258,24 @@ public class DocsController : AdminController {
         return "HTML 文档（管理后台内以面板片段返回）";
     }
 
-    private static bool IsStream(Route r) {
-        return r.Pattern().Contains("/stream");
-    }
-
     private static bool IsJson(Route r) {
         string p = r.Pattern();
-        if (p.Length >= 5 && p.Substring(0, 5) == "/api/") {
-            return true;
-        }
-        if (p == "/admin/login" || p == "/admin/logout") {
-            return false;
-        }
-        if (p.Length >= 6 && p.Substring(0, 6) == "/admin") {
-            return true;
-        }
+        if (p.StartsWith("/api/")) { return true; }
+        if (p == "/admin/login" || p == "/admin/logout") { return false; }
+        if (p.StartsWith("/admin")) { return true; }
         return r.Method() != "GET";
-    }
-
-    /* 端点是否需要授权——即路由属性本身，无第二份清单可查。 */
-    private static bool Guarded(Route r) {
-        return r.NeedsAuth();
     }
 
     private static bool Private(Route r) {
         if (r.NeedsLogin() || r.NeedsAuth()) { return true; }
+        string p = r.Pattern();
         /* /admin/login 前缀含 GET 卡与 POST /admin/login/submit；登出同豁免。 */
-        if (r.Pattern().Length >= 12 && r.Pattern().Substring(0, 12) == "/admin/login") { return false; }
-        if (r.Pattern() == "/admin/logout") { return false; }
-        return r.Pattern().Length >= 6 && r.Pattern().Substring(0, 6) == "/admin";
+        if (p.StartsWith("/admin/login") || p == "/admin/logout") { return false; }
+        return p.StartsWith("/admin");
     }
 
     private static string AuthText(Route r) {
-        if (Guarded(r)) { return "需要权限"; }
+        if (r.NeedsAuth()) { return "需要权限"; }
         if (Private(r)) { return "需要登录"; }
         return "公开";
     }
@@ -329,12 +306,6 @@ public class DocsController : AdminController {
         return "/" + head + "/" + rest;
     }
 
-    private static bool HasPath(List<string> paths, string p) {
-        for (int i = 0; i < paths.Count; i = i + 1) {
-            if (paths[i] == p) { return true; }
-        }
-        return false;
-    }
 
     private static void SortPaths(List<string> paths) {
         int n = paths.Count;
