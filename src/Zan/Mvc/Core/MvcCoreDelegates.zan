@@ -8,9 +8,6 @@ namespace Zan.Mvc.Core;
 /* 版本化数据库迁移执行委托（在 Schema 的 sys_lock 分布式租约内执行）。 */
 public async delegate bool SchemaMigrationFn(IDbConnection db);
 
-/* 管理台外壳部件渲染委托：按当前请求租约、登录账号与布局 ViewData 动态产出 HTML 片段。 */
-public async delegate string ShellWidgetFn(IDbConnection db, string uid, ViewData d);
-
 /* 项目侧 WebApp 接线委托：Boot 装配完标准件之后、路由注册之前调用。 */
 public delegate void AppFn(WebApp app);
 

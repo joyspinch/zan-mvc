@@ -1,22 +1,16 @@
 using System;
-using System.Text;
 using Zan.Text.RegularExpressions;
 using Zan.Web;
 
-using Zan.Mvc.View;
-
 namespace Zan.Mvc;
 
-/* 声明式表单页：字段声明、渲染、服务端校验三处同源。
+/* 声明式表单页：字段声明、AdminUI JSON 配置与服务端校验同源。
  *
- * 控制器对一张表声明一次字段（类型/约束/可见性），编辑回显（HTML）与
- * 保存校验（服务端）都从这里派生——与 ListPage 合起来，一个通用 CRUD
- * 屏 = 一份声明 + Conf/List/Save/批端点，不再各写一遍模板与校验。
- * 与作者 C# 版 TableConfig/AdminUI CrudConfig 的合一形态，落在服务端
- * 渲染上：表单体整段 HTML 交给共享壳 Admin._FormDialog {{{raw}}} 输出。
+ * 控制器对一张表声明一次字段（类型/约束/可见性），AdminUI JSON
+ * 协议（CrudConf）与保存校验（服务端）都从这里派生——与 ListPage
+ * 合起来，一个通用 CRUD 屏 = 一份声明 + Conf/List/Save/批端点。
  *
- * 约束校验只对可见字段生效（OnlyNew 的初始密码在编辑时既不渲染也不
- * 校验）；值经 Esc 转义回填，密码类型恒不回显。
+ * 约束校验只对可见字段生效（OnlyNew 的初始密码在编辑时既不下发也不校验）。
  */
 public class FormPage {
     private string action;
@@ -285,89 +279,6 @@ public class FormPage {
         return false;
     }
 
-    /* ---- 渲染：表单体 -------------------------------------------- */
-
-    /* 整段表单体 HTML 放入 d 的 formHtml（共享壳 {{{formHtml}}} 原样
-       输出）、提交端点放入 formAction。 */
-    public void Render(ViewData d) {
-        bool isEdit = this.IsEdit();
-        StringBuilder sb = new StringBuilder();
-        sb.Append("<input type=\"hidden\" name=\"id\" value=\""
-            + ListPage.Esc(this.idValue) + "\">\n");
-        sb.Append("<div class=\"form" + (this.wide ? " wide" : "") + "\">\n");
-        for (int i = 0; i < this.fs.Count; i = i + 1) {
-            FormField f = this.fs[i];
-            if (!this.Visible(isEdit, f)) { continue; }
-            string showAttr = "";
-            if (f.showWhenField != null && f.showWhenField.Length > 0) {
-                showAttr = " data-show-field=\"" + ListPage.Esc(f.showWhenField)
-                    + "\" data-show-values=\"" + ListPage.Esc(f.showWhenValues) + "\"";
-            }
-            if (f.kind == "hint") {
-                sb.Append("  <div class=\"span hint\"" + showAttr + ">" + ListPage.Esc(Lang.T(f.value)) + "</div>\n");
-            } else if (f.kind == "text" || f.kind == "pass") {
-                sb.Append("  <label" + (f.required ? " class=\"req\"" : "") + showAttr + ">"
-                    + ListPage.Esc(Lang.T(f.label)) + "</label>\n");
-                sb.Append("  <input class=\"input" + (f.span ? " span" : "") + "\" type=\""
-                    + (f.kind == "pass" ? "password" : "text") + "\" name=\"" + f.name + "\"" + showAttr);
-                if (f.kind != "pass") {
-                    sb.Append(" value=\"" + ListPage.Esc(f.value) + "\"");
-                }
-                if (f.type == "int") {
-                    if (f.hasMin || f.min > 0) { sb.Append(" min=\"" + Convert.ToString(f.min) + "\""); }
-                    if (f.hasMax || f.max > 0) { sb.Append(" max=\"" + Convert.ToString(f.max) + "\""); }
-                } else {
-                    if (f.max > 0) { sb.Append(" maxlength=\"" + Convert.ToString(f.max) + "\""); }
-                    if (f.min > 0) { sb.Append(" minlength=\"" + Convert.ToString(f.min) + "\""); }
-                }
-                if (f.required) { sb.Append(" required"); }
-                if (f.ph.Length > 0) { sb.Append(" placeholder=\"" + ListPage.Esc(Lang.T(f.ph)) + "\""); }
-                sb.Append(">\n");
-            } else if (f.kind == "area") {
-                sb.Append("  <label" + (f.required ? " class=\"req\"" : "") + showAttr + ">"
-                    + ListPage.Esc(Lang.T(f.label)) + "</label>\n");
-                sb.Append("  <textarea class=\"input" + (f.span ? " span" : "") + "\" name=\""
-                    + f.name + "\"" + showAttr);
-                if (f.areaRows > 0) { sb.Append(" rows=\"" + Convert.ToString(f.areaRows) + "\""); }
-                if (f.max > 0) { sb.Append(" maxlength=\"" + Convert.ToString(f.max) + "\""); }
-                if (f.required) { sb.Append(" required"); }
-                sb.Append(">" + ListPage.Esc(f.value) + "</textarea>\n");
-            } else {
-                sb.Append("  <label" + showAttr + ">" + ListPage.Esc(Lang.T(f.label)) + "</label>\n");
-                sb.Append("  <select class=\"input\" name=\"" + f.name + "\"" + showAttr + ">");
-                if (f.blank.Length > 0) {
-                    sb.Append("<option value=\"0\">" + ListPage.Esc(Lang.T(f.blank)) + "</option>");
-                }
-                if (f.kind == "select") {
-                    string rest = f.options;
-                    while (rest.Length > 0) {
-                        string pair = rest;
-                        int comma = rest.IndexOf(",");
-                        if (comma >= 0) { pair = rest.Substring(0, comma); rest = rest.Substring(comma + 1); }
-                        else { rest = ""; }
-                        int eq = pair.IndexOf("=");
-                        if (eq <= 0) { continue; }
-                        string v = pair.Substring(0, eq);
-                        string label = pair.Substring(eq + 1);
-                        sb.Append("<option value=\"" + ListPage.Esc(v) + "\""
-                            + (v == f.value ? " selected" : "") + ">"
-                            + ListPage.Esc(Lang.T(label)) + "</option>");
-                    }
-                } else if (f.rows != null) {
-                    for (int k = 0; k < f.rows.Count; k = k + 1) {
-                        string v = f.rows[k].Get("id");
-                        sb.Append("<option value=\"" + ListPage.Esc(v) + "\""
-                            + (v == f.value ? " selected" : "") + ">"
-                            + ListPage.Esc(Lang.T(f.rows[k].Get("name"))) + "</option>");
-                    }
-                }
-                sb.Append("</select>\n");
-            }
-        }
-        sb.Append("</div>\n");
-        d.Set("formHtml", sb.ToString());
-        d.Set("formAction", this.action);
-    }
 
     public bool IsEdit() {
         return this.idValue.Length > 0 && this.idValue != "0";

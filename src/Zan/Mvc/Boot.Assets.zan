@@ -27,68 +27,6 @@ public partial class Boot {
         }
     }
 
-    public static void MountLayeredViews(WebApp app) {
-        List<string> dirs = new List<string>();
-        SplitDirs(Cfg.Server.baseViewsDir, dirs);
-        if (extraViewDirs != null) {
-            for (int i = 0; i < extraViewDirs.Count; i = i + 1) {
-                if (Directory.Exists(extraViewDirs[i])) {
-                    dirs.Add(extraViewDirs[i]);
-                }
-            }
-        }
-        if (Cfg.Server.viewsDir.Length > 0 && Directory.Exists(Cfg.Server.viewsDir)) {
-            dirs.Add(Cfg.Server.viewsDir);
-        }
-        if (dirs.Count == 0) {
-            app.Views(Cfg.Server.viewsDir);
-            return;
-        }
-        app.Views(dirs[0]);
-        View v = app.GetViews();
-        for (int i = 1; i < dirs.Count; i = i + 1) {
-            OverlayViews(v, dirs[i], "");
-        }
-    }
-
-    private static const long MaxViewFileBytes = 16777216L;
-
-    private static void OverlayViews(View target, string d, string prefix) {
-        if (target == null || !Directory.Exists(d)) { return; }
-        List<string> files = Directory.GetFileNames(d);
-        for (int i = 0; i < files.Count; i = i + 1) {
-            string fn = files[i];
-            if (fn.Length > 5 && fn.Substring(fn.Length - 5, 5) == ".html") {
-                string stem = fn.Substring(0, fn.Length - 5);
-                string full = d + "/" + fn;
-                string body = "";
-                bool ok = false;
-                try {
-                    long sz = File.GetSize64(full);
-                    if (sz >= 0L && sz <= MaxViewFileBytes) {
-                        body = File.ReadAllText(full);
-                        ok = true;
-                    }
-                } catch (Exception _ex) {
-                    ok = false;
-                }
-                if (ok) {
-                    target.Put(prefix + stem, body);
-                    if (stem == "layout" && prefix.Length == 0) { target.Put("layout", body); }
-                }
-            }
-        }
-        List<string> dirs = Directory.GetDirectories(d);
-        for (int j = 0; j < dirs.Count; j = j + 1) {
-            string sub = dirs[j];
-            if (sub == "View") {
-                OverlayViews(target, d + "/" + sub, prefix);
-            } else {
-                OverlayViews(target, d + "/" + sub, prefix + sub + ".");
-            }
-        }
-    }
-
     public static void MountLayeredStatic(WebApp app) {
         List<string> dirs = new List<string>();
         if (Cfg.Server.staticDir.Length > 0) { dirs.Add(Cfg.Server.staticDir); }

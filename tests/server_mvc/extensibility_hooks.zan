@@ -284,39 +284,21 @@ class Program {
     }
 
     static async void CheckLayeredAssets(string fixtureDir) {
-        string baseViews = Path.Combine(fixtureDir, "base-views");
-        string appViews = Path.Combine(fixtureDir, "app-views");
         string baseStatic = Path.Combine(fixtureDir, "base-static");
         string appStatic = Path.Combine(fixtureDir, "app-static");
-        Directory.CreateDirectoryRecursive(Path.Combine(baseViews, "Admin"));
-        Directory.CreateDirectoryRecursive(Path.Combine(appViews, "Admin"));
         Directory.CreateDirectoryRecursive(baseStatic);
         Directory.CreateDirectoryRecursive(appStatic);
-
-        File.WriteAllText(Path.Combine(baseViews, "layout.html"), "BASE_LAYOUT:{{content}}");
-        File.WriteAllText(Path.Combine(Path.Combine(baseViews, "Admin"), "BaseOnly.html"), "<p>from-base</p>");
-        File.WriteAllText(Path.Combine(Path.Combine(baseViews, "Admin"), "Override.html"), "<p>old-base</p>");
-        File.WriteAllText(Path.Combine(Path.Combine(appViews, "Admin"), "Override.html"), "<p>new-app</p>");
 
         File.WriteAllText(Path.Combine(baseStatic, "base.txt"), "static-from-base");
         File.WriteAllText(Path.Combine(baseStatic, "logo.txt"), "old-logo");
         File.WriteAllText(Path.Combine(appStatic, "logo.txt"), "new-logo");
 
-        Cfg.Server.baseViewsDir = baseViews;
-        Cfg.Server.viewsDir = appViews;
         Cfg.Server.baseStaticDir = baseStatic;
         Cfg.Server.staticDir = appStatic;
         Cfg.Server.staticUrl = "/static";
 
         WebApp assetApp = new WebApp("127.0.0.1", 0);
         try {
-            Boot.MountLayeredViews(assetApp);
-            string baseRendered = assetApp.GetViews().RenderPage("Admin.BaseOnly", new ViewData());
-            string overRendered = assetApp.GetViews().RenderPage("Admin.Override", new ViewData());
-            Program.Check(baseRendered.Contains("from-base") && baseRendered.Contains("BASE_LAYOUT:")
-                && overRendered.Contains("new-app") && !overRendered.Contains("old-base"),
-                "MountLayeredViews overlays app views on top of base views");
-
             Boot.MountLayeredStatic(assetApp);
             HttpContext c1 = new HttpContext(HttpRequest.Parse("GET /static/base.txt HTTP/1.1\r\nHost: test\r\n\r\n"), "127.0.0.1");
             HttpContext c2 = new HttpContext(HttpRequest.Parse("GET /static/logo.txt HTTP/1.1\r\nHost: test\r\n\r\n"), "127.0.0.1");
@@ -338,53 +320,8 @@ class Program {
     }
 
     static async void CheckAdminShellAndCrudMenu(IDbConnection db, WebApp app) {
-        /* 1. AdminShell default slots, permission filtering, asset URL sanitization, and custom overrides. */
+        /* CrudMenu.AppendDesigned runs via MvcHooks.OnMenu without AdminController coupling. */
         PermTable.SetUser("1", true, "");
-        AdminShell.ResetDefaults();
-        string defaultBellDenied = await AdminShell.RenderTopWidgets(db, "77", new ViewData());
-        string defaultBellAdmin = await AdminShell.RenderTopWidgets(db, "1", new ViewData());
-        string defaultFab = await AdminShell.RenderFabWidgets(db, "77", new ViewData());
-        Program.Check(!defaultBellDenied.Contains("id=\"ad-bell\"")
-            && defaultBellAdmin.Contains("id=\"ad-bell\"")
-            && defaultFab.Contains("data-ai-btn"),
-            "AdminShell renders default bell by Monitor.Index permission and default AI fab");
-
-        AdminShell.AddStyle("/static/css/custom.css?v=1");
-        AdminShell.AddStyle("javascript:alert(1)");
-        AdminShell.AddScript("/static/js/custom.js?v=1");
-        AdminShell.AddScript("\" onclick=\"evil()");
-        AdminShell.AddModule("[data-canvas-app]", "/static/js/canvas.js?v=1", "/static/css/canvas.css?v=1", "/admin/canvas", "id");
-        AdminShell.AddModule("[data-evil]", "javascript:alert(1)", "javascript:alert(2)");
-        AdminShell.AddTopWidget("tenant-badge", "<span class=\"badge\">T</span>");
-        AdminShell.RemoveFabWidget("admin-ai-fab");
-
-        string stylesHtml = AdminShell.RenderStyles();
-        string scriptsHtml = AdminShell.RenderScripts();
-        string modulesHtml = AdminShell.RenderModules();
-        string topHtml = await AdminShell.RenderTopWidgets(db, "77", new ViewData());
-        string fabHtml = await AdminShell.RenderFabWidgets(db, "77", new ViewData());
-        Program.Check(stylesHtml.Contains("/static/css/custom.css?v=1")
-            && !stylesHtml.Contains("javascript:")
-            && scriptsHtml.Contains("/static/js/custom.js?v=1")
-            && !scriptsHtml.Contains("evil()")
-            && modulesHtml.Contains("id=\"ad-shell-modules\"")
-            && modulesHtml.Contains("[data-canvas-app]")
-            && modulesHtml.Contains("/static/js/canvas.js?v=1")
-            && modulesHtml.Contains("/static/css/canvas.css?v=1")
-            && modulesHtml.Contains("/admin/canvas")
-            && !modulesHtml.Contains("<script")
-            && !modulesHtml.Contains("javascript:")
-            && topHtml.Contains("tenant-badge") == false
-            && topHtml.Contains("<span class=\"badge\">T</span>")
-            && !fabHtml.Contains("data-ai-btn"),
-            "AdminShell supports custom assets/modules/widgets, removes built-ins cleanly, and blocks unsafe URLs");
-
-        AdminShell.RemoveModule("[data-canvas-app]");
-        Program.Check(AdminShell.RenderModules().Length == 0,
-            "AdminShell.RemoveModule clears registered lazy modules");
-        AdminShell.ResetDefaults();
-
-        /* 2. CrudMenu.AppendDesigned runs via MvcHooks.OnMenu without AdminController coupling. */
         SysGenTableDao genDao = new SysGenTableDao(db);
         SysGenTable tbl = new SysGenTable();
         tbl.tableName = "biz_orders";
@@ -402,25 +339,6 @@ class Program {
         }
         Program.Check(foundDesigned, "CrudMenu contributes migrated designed tables and preserves active query state");
         int _delTbl = await genDao.Delete().Where(a => a.id == tblId).ExecuteAffrowsAsync();
-
-        /* 3. ListPage.PagerHtml renders page-size selector, ellipsis page window, and jump form while preserving filters. */
-        ListPage lp = ListPage.Of();
-        List<OrmCond> conds = new List<OrmCond>();
-        OrmCond cond = new OrmCond();
-        cond.name = "kw";
-        cond.col = "name";
-        cond.kind = "like";
-        cond.value = "alice";
-        conds.Add(cond);
-        ListQuery lq = new ListQuery().SetPage(5).SetLimit(20);
-        string pagerHtml = lp.PagerHtml("/admin/system/users", conds, lq, 200);
-        Program.Check(pagerHtml.Contains("data-pager-limit")
-            && pagerHtml.Contains("data-pager-base=\"/admin/system/users?kw=alice\"")
-            && pagerHtml.Contains("<span class=\"btn sm pager-cur\" aria-current=\"page\">5</span>")
-            && pagerHtml.Contains("<span class=\"pager-dots\">…</span>")
-            && pagerHtml.Contains("data-pager-jump")
-            && pagerHtml.Contains("上一页") && pagerHtml.Contains("下一页"),
-            "ListPage.PagerHtml emits page-size selector, windowed page numbers, and jump form");
     }
 
     static async void Main() {

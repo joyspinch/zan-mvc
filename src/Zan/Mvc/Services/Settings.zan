@@ -7,7 +7,6 @@ using Zan.Web;
 
 using Zan.Mvc.Core;
 using Zan.Mvc.Model;
-using Zan.Mvc.View;
 
 namespace Zan.Mvc.Services;
 
@@ -274,22 +273,6 @@ public class Settings {
         return v != "0";
     }
 
-    private static string[] viewDataKeys() {
-        return new string[] {
-            "siteTitle", "siteSubtitle", "siteKeywords", "siteDescription",
-            "siteIcp", "sitePolice", "siteCopyright", "siteContact", "siteAnalytics",
-            "brandBadge", "siteCtaText"
-        };
-    }
-
-    private static string[] viewSettingKeys() {
-        return new string[] {
-            SettingKeys.SiteTitle, SettingKeys.SiteSubtitle, SettingKeys.SiteKeywords,
-            SettingKeys.SiteDescription, SettingKeys.SiteIcp, SettingKeys.SitePolice,
-            SettingKeys.SiteCopyright, SettingKeys.SiteContact, SettingKeys.SiteAnalytics,
-            SettingKeys.SiteBrandBadge, SettingKeys.SiteCtaText
-        };
-    }
 
     /* 仅放行 / 开头站内路径（非 //）、http(s):// 或 data:image/，拦截 javascript: 与引号注入。 */
     public static string SafeBrandAssetUrl(string raw, bool allowDataImage) {
@@ -314,35 +297,6 @@ public class Settings {
         return safe;
     }
 
-    /* 将公开设置注入视图数据（站点标题、品牌白标、备案号、分析代码等）。 */
-    public static async void Apply(ViewData d) {
-        await ApplyFor(0, d);
-    }
-
-    public static async void ApplyFor(int tenantId, ViewData d) {
-        StrMap m = await AllFor(tenantId);
-        string[] dkeys = viewDataKeys();
-        string[] skeys = viewSettingKeys();
-        for (int i = 0; i < dkeys.Length; i = i + 1) {
-            string val = m.Get(skeys[i]);
-            if (tenantId > 0 && skeys[i] == SettingKeys.SiteAnalytics) { val = ""; }
-            if (skeys[i] == SettingKeys.SiteTitle && val.Length == 0) { val = Cfg.DefaultSiteTitle(); }
-            else if (skeys[i] == SettingKeys.SiteBrandBadge && val.Length == 0) { val = Cfg.DefaultBrandBadge(); }
-            else if (skeys[i] == SettingKeys.SiteCtaText && val.Length == 0) { val = "进入控制台"; }
-            d.Set(dkeys[i], val);
-        }
-        string title = m.GetOr(SettingKeys.SiteTitle, Cfg.DefaultSiteTitle());
-        d.Set("brandInitial", Fmt.FirstChar(title));
-        string logo = SafeBrandAssetUrl(m.Get(SettingKeys.SiteLogoUrl), true);
-        if (logo.Length > 0) { d.Set("brandLogoUrl", logo); }
-        d.Set("siteCtaUrl", SafeNavUrl(m.Get(SettingKeys.SiteCtaUrl), "/admin"));
-        if (await OnFor(tenantId, SettingKeys.RegisterEnabled, false)) {
-            d.Set("canRegister", "1");
-        }
-        if (await OnFor(tenantId, SettingKeys.ResetEnabled, true)) {
-            d.Set("canReset", "1");
-        }
-    }
 
     private static async IDbConnection LeaseDbAsync() {
         AppServices s = AppServices.Current();

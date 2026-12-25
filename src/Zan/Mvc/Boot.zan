@@ -197,16 +197,8 @@ public partial class Boot {
         return "";
     }
 
-    static List<string> extraViewDirs;
     static List<string> extraStaticDirs;
     static List<string> resolvedStaticDirs;
-
-    /* 注册基础视图目录（后加载的 Cfg.Server.viewsDir 会按视图键精确覆盖同名模板）。 */
-    public static void AddViewsDir(string dir) {
-        if (dir == null || dir.Length == 0) { return; }
-        if (extraViewDirs == null) { extraViewDirs = new List<string>(); }
-        extraViewDirs.Add(dir);
-    }
 
     /* 注册基础静态资源目录（应用 Cfg.Server.staticDir 优先命中，缺失时再回退基础目录）。 */
     public static void AddStaticDir(string dir) {
@@ -373,18 +365,15 @@ public partial class Boot {
         if (csrfEnabled) {
             app.Before(CsrfGuard);
         }
-        /* 运行模式判断：Api 预设或 mode=api 时跳过 HTML 视图载入与静态目录挂载（纯 API 轻量模式） */
+        /* 运行模式判断：Api 预设或 mode=api 时跳过静态目录与 SPA 壳挂载（纯 API 轻量模式） */
         if (preset.enableViewsAndStatic && Cfg.Server.mode != "api") {
-            /* 视图从磁盘读取一次，之后从内存渲染；支持 baseViewsDir → extraViewDirs → viewsDir 分层覆盖 */
-            MountLayeredViews(app);
-
             /* 静态文件挂载：仅静态根目录可被外部访问；支持 staticDir 优先、回退到 baseStaticDir / extraStaticDirs。 */
             StaticFiles.MaxAge(Cfg.Server.staticMaxAge);
             MountLayeredStatic(app);
             /* 通用前端 SPA 壳静态托管（如 adminUI/dist）：仅当 server.spaDir 配置且目录存在时生效。 */
             MountAdminSpa(app);
         } else {
-            Console.WriteLine("[server] mode=api (headless): views and static assets bypassed");
+            Console.WriteLine("[server] mode=api (headless): static assets bypassed");
         }
 
         /* 跨域资源共享（CORS）与预检阻断 */

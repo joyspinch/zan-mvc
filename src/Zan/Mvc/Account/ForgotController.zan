@@ -1,9 +1,6 @@
 using System;
 using Zan.Data.Orm;
-using Zan.Security.Cryptography;
 using Zan.Web;
-
-
 
 using Zan.Mvc;
 using Zan.Mvc.Dao;
@@ -13,23 +10,16 @@ using Zan.Mvc.Services;
 
 namespace Zan.Mvc.Account;
 
-/* 找回密码（/forgot）：与注册共用同一卡片外壳与发码通道（Register 的
-   static Page/SendCode，先例同 Login 的共享 static），独立成类是因为
-   屏即类——/forgot 路由曾声明在 Register 里，找找回密码的人不会想到去
-   注册类翻代码。流程开关（auth.reset.enabled）关闭时以重定向登录页作
-   答；重设成功同时升 tokenVersion，使旧密码开启的会话整体失效。 */
+/* 找回密码（/forgot、/forgot/submit、/forgot/code）：GET 重定向至 SPA 找回密码页，
+   POST 返回纯 JSON；重设成功同时升 tokenVersion，使旧密码开启的会话整体失效。 */
 [Route("/forgot")]
 [Custom(Authorization = CustomAuthorization.None)]
 [Description("找回密码")]
 public class ForgotController : AppController {
-    static string Tpl = "Account.ForgotController.Index";
-
-    private static async ViewData ForgotScope(TenantScope ts, string error, string done,
-                                              string email, string comp) {
-        ViewData d = await RegisterController.PageScope(ts, "找回密码", error, done, "", email, comp);
-        d.Set("action", OemBrand.MerchantUrl(ts, "/forgot/submit", comp));
-        d.Set("sendCodeUrl", OemBrand.MerchantUrl(ts, "/forgot/code", comp));
-        return d;
+    private static string SpaSubUrl(string leaf) {
+        string baseUrl = Boot.SpaUrl();
+        if (baseUrl == "/") { return leaf; }
+        return baseUrl + leaf;
     }
 
     [HttpGet]
@@ -37,12 +27,12 @@ public class ForgotController : AppController {
     public async void Index() {
         TenantScope ts = this.Tenant();
         int tenantId = ts.hostTenantId;
-        string comp = this.In("company");
+        string comp = OemBrand.LoopbackCompany(ts, this.In("company"));
         if (!await Settings.OnFor(tenantId, SettingKeys.ResetEnabled, true)) {
-            this.Ctx().Redirect(OemBrand.MerchantUrl(ts, Routes.PathOf(typeof(LoginController), "Index", Routes.SignIn), comp));
+            this.Ctx().Redirect(OemBrand.WithCompanyQuery(SpaSubUrl("/login"), comp));
             return;
         }
-        this.ViewOf(Tpl, await ForgotScope(ts, "", "", this.In("email"), comp));
+        this.Ctx().Redirect(OemBrand.WithCompanyQuery(SpaSubUrl("/forgot"), comp));
     }
 
     [HttpPost]
@@ -50,37 +40,34 @@ public class ForgotController : AppController {
     public async void Submit() {
         TenantScope ts = this.Tenant();
         int tenantId = ts.hostTenantId;
-        string comp = this.In("company");
         if (!await Settings.OnFor(tenantId, SettingKeys.ResetEnabled, true)) {
-            this.Ctx().Redirect(OemBrand.MerchantUrl(ts, Routes.PathOf(typeof(LoginController), "Index", Routes.SignIn), comp));
+            this.Fail(403, "0403", "找回密码未开放");
             return;
         }
         string ip = ClientIp.Of(this.Ctx());
         if (ip.Length > 0 && DistributedStateStore.CanUseDb() && this.DbReady()) {
             if (!await DistributedStateStore.TryAcquireWindowOnDbAsync(this.Held(), "forgot:submit:ip:" + ip, 1L, 20L, 60)) {
-                this.Ctx().Status(429, "Too Many Requests");
-                this.ViewOf(Tpl, await ForgotScope(ts, "操作过于频繁，请稍后再试", "", this.In("email"), comp));
+                this.Fail(429, "0429", "操作过于频繁，请稍后再试");
                 return;
             }
         }
-        string email = this.In("email");
+        string email = this.In("email").Trim();
         string pass = this.In("pass");
-        string code = this.In("code");
+        if (pass.Length == 0) { pass = this.In("password"); }
+        string code = this.In("code").Trim();
         string pwErr = PasswordPolicy.Validate(pass);
         if (pwErr.Length > 0) {
-            this.ViewOf(Tpl, await ForgotScope(ts, pwErr, "", email, comp));
+            this.Fail(400, "0004", pwErr);
             return;
         }
         string purpose = tenantId > 0 ? ("reset:" + Convert.ToString(tenantId)) : "reset";
         if (!await VerifyCode.Accept(purpose, email, code)) {
-            this.ViewOf(Tpl,
-                await ForgotScope(ts, "验证码不正确或已过期", "", email, comp));
+            this.Fail(400, "0004", "验证码不正确或已过期");
             return;
         }
 
         if (!this.DbReady()) {
-            this.ViewOf(Tpl,
-                await ForgotScope(ts, "数据库不可用，请稍后再试", "", email, comp));
+            this.Fail(503, "0503", "数据库不可用，请稍后再试");
             return;
         }
         bool done = false;
@@ -96,15 +83,13 @@ public class ForgotController : AppController {
         if (!done) {
             await AdminSession.WriteNote(this.Held(), this.Ctx(), ts, tenantId,
                 0, email, "自助重设密码", email, false, "该邮箱没有对应的账号");
-            this.ViewOf(Tpl,
-                await ForgotScope(ts, "验证码不正确或已过期，或账号不可重设", "", email, comp));
+            this.Fail(400, "0004", "验证码不正确或已过期，或账号不可重设");
             return;
         }
         await AdminSession.WriteNote(this.Held(), this.Ctx(), ts, tenantId,
             u.id, u.username, "自助重设密码",
             "#" + Convert.ToString(u.id) + " " + u.username, true, email);
-        this.ViewOf(Tpl,
-            await ForgotScope(ts, "", "密码已重设，请用新密码登录", "", comp));
+        this.Ok("密码已重设，请用新密码登录");
     }
 
     [HttpPost]

@@ -32,7 +32,6 @@ public class MvcHooks {
     private static List<TenantQuotaHookFn> tenantQuotaHooks = new List<TenantQuotaHookFn>();
     private static List<PermissionsReadyHookFn> permissionsReadyHooks = new List<PermissionsReadyHookFn>();
     private static List<TenantSwitcherHookFn> tenantSwitcherHooks = new List<TenantSwitcherHookFn>();
-    private static List<LoginViewHookFn> loginViewHooks = new List<LoginViewHookFn>();
     private static List<RegisterRedirectHookFn> registerRedirectHooks = new List<RegisterRedirectHookFn>();
     private static List<SettingsValidateHookFn> settingsValidateHooks = new List<SettingsValidateHookFn>();
     private static List<SettingsSummaryHookFn> settingsSummaryHooks = new List<SettingsSummaryHookFn>();
@@ -122,9 +121,6 @@ public class MvcHooks {
         if (fn != null) { tenantSwitcherHooks.Add(fn); }
     }
 
-    public static void OnLoginView(LoginViewHookFn fn) {
-        if (fn != null) { loginViewHooks.Add(fn); }
-    }
 
     public static void OnRegisterRedirect(RegisterRedirectHookFn fn) {
         if (fn != null) { registerRedirectHooks.Add(fn); }
@@ -194,7 +190,6 @@ public class MvcHooks {
         tenantQuotaHooks.Clear();
         permissionsReadyHooks.Clear();
         tenantSwitcherHooks.Clear();
-        loginViewHooks.Clear();
         registerRedirectHooks.Clear();
         settingsValidateHooks.Clear();
         settingsSummaryHooks.Clear();
@@ -228,7 +223,6 @@ public class MvcHooks {
     public static bool HasTenantQuotaHooks() { return tenantQuotaHooks.Count > 0; }
     public static bool HasPermissionsReadyHooks() { return permissionsReadyHooks.Count > 0; }
     public static bool HasTenantSwitcherHooks() { return tenantSwitcherHooks.Count > 0; }
-    public static bool HasLoginViewHooks() { return loginViewHooks.Count > 0; }
     public static bool HasRegisterRedirectHooks() { return registerRedirectHooks.Count > 0; }
     public static bool HasSettingsValidateHooks() { return settingsValidateHooks.Count > 0; }
     public static bool HasSettingsSummaryHooks() { return settingsSummaryHooks.Count > 0; }
@@ -388,12 +382,6 @@ public class MvcHooks {
         }
     }
 
-    public static async void RunLoginViewHooks(IDbConnection db, TenantScope scope, ViewData viewData, string companyParam) {
-        if (viewData == null) { return; }
-        for (int i = 0; i < loginViewHooks.Count; i = i + 1) {
-            await loginViewHooks[i](db, scope, viewData, companyParam);
-        }
-    }
 
     public static async string RunRegisterRedirectHooks(IDbConnection db, TenantScope scope, string companyParam, string inviteCode) {
         for (int i = 0; i < registerRedirectHooks.Count; i = i + 1) {

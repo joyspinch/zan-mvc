@@ -170,9 +170,8 @@ class Program {
         sm.Set(SettingKeys.SiteTitle, "Acme");
         sm.Set(SettingKeys.SiteSubtitle, "Fast");
         Settings.Prime(sm);
-        ViewData vd = new ViewData();
-        await Settings.Apply(vd);
-        Program.Check(vd.Vars().Get("siteTitle") == "Acme" && vd.Vars().Get("siteSubtitle") == "Fast", "Settings.Apply table mapping");
+        Program.Check(await Settings.Get(SettingKeys.SiteTitle, "") == "Acme"
+            && await Settings.Get(SettingKeys.SiteSubtitle, "") == "Fast", "Settings.Get reads primed settings");
 
         Console.WriteLine("failures=" + Convert.ToString(Program.failures));
         if (Program.failures != 0) { throw new Exception("web_config_extensibility failed"); }
