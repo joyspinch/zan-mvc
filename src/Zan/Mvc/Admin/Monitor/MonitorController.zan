@@ -129,52 +129,30 @@ public partial class MonitorController : AdminController {
         long rssBytes = m != null ? m.PathLong("mem_rss_bytes", 0L) : 0L;
 
         StringBuilder sb = new StringBuilder();
-        sb.Append("# HELP zan_up Server liveness indicator.\n");
-        sb.Append("# TYPE zan_up gauge\n");
-        sb.Append("zan_up 1\n");
-        sb.Append("# HELP zan_workers Active worker count.\n");
-        sb.Append("# TYPE zan_workers gauge\n");
-        sb.Append("zan_workers " + Convert.ToString(workers) + "\n");
-        sb.Append("# HELP zan_http_requests_total Total HTTP requests processed.\n");
-        sb.Append("# TYPE zan_http_requests_total counter\n");
-        sb.Append("zan_http_requests_total " + Convert.ToString(totalReq) + "\n");
-        sb.Append("# HELP zan_http_errors_total Total HTTP 5xx error responses.\n");
-        sb.Append("# TYPE zan_http_errors_total counter\n");
-        sb.Append("zan_http_errors_total " + Convert.ToString(errReq) + "\n");
-        sb.Append("# HELP zan_http_inflight Current in-flight HTTP requests.\n");
-        sb.Append("# TYPE zan_http_inflight gauge\n");
-        sb.Append("zan_http_inflight " + Convert.ToString(inflight) + "\n");
-        sb.Append("# HELP zan_http_latency_avg_us HTTP average latency in microseconds.\n");
-        sb.Append("# TYPE zan_http_latency_avg_us gauge\n");
-        sb.Append("zan_http_latency_avg_us " + Convert.ToString(avgUs) + "\n");
-        sb.Append("# HELP zan_http_latency_p95_us HTTP P95 latency in microseconds.\n");
-        sb.Append("# TYPE zan_http_latency_p95_us gauge\n");
-        sb.Append("zan_http_latency_p95_us " + Convert.ToString(p95Us) + "\n");
-        sb.Append("# HELP zan_http_latency_max_us HTTP max latency in microseconds.\n");
-        sb.Append("# TYPE zan_http_latency_max_us gauge\n");
-        sb.Append("zan_http_latency_max_us " + Convert.ToString(maxUs) + "\n");
-        sb.Append("# HELP zan_db_queries_total Total DB queries executed.\n");
-        sb.Append("# TYPE zan_db_queries_total counter\n");
-        sb.Append("zan_db_queries_total " + Convert.ToString(dbTotal) + "\n");
-        sb.Append("# HELP zan_db_slow_queries_total Total slow DB queries.\n");
-        sb.Append("# TYPE zan_db_slow_queries_total counter\n");
-        sb.Append("zan_db_slow_queries_total " + Convert.ToString(dbSlow) + "\n");
+        AppendPromMetric(sb, "zan_up", "gauge", "Server liveness indicator.", 1L);
+        AppendPromMetric(sb, "zan_workers", "gauge", "Active worker count.", workers);
+        AppendPromMetric(sb, "zan_http_requests_total", "counter", "Total HTTP requests processed.", totalReq);
+        AppendPromMetric(sb, "zan_http_errors_total", "counter", "Total HTTP 5xx error responses.", errReq);
+        AppendPromMetric(sb, "zan_http_inflight", "gauge", "Current in-flight HTTP requests.", inflight);
+        AppendPromMetric(sb, "zan_http_latency_avg_us", "gauge", "HTTP average latency in microseconds.", avgUs);
+        AppendPromMetric(sb, "zan_http_latency_p95_us", "gauge", "HTTP P95 latency in microseconds.", p95Us);
+        AppendPromMetric(sb, "zan_http_latency_max_us", "gauge", "HTTP max latency in microseconds.", maxUs);
+        AppendPromMetric(sb, "zan_db_queries_total", "counter", "Total DB queries executed.", dbTotal);
+        AppendPromMetric(sb, "zan_db_slow_queries_total", "counter", "Total slow DB queries.", dbSlow);
         List<MetricSql> slowShapes = await MetricsStore.SlowSqlFingerprintsAsync(15);
-        sb.Append("# HELP zan_db_slow_sql_calls_total Slow SQL executions today by normalized query fingerprint.\n");
-        sb.Append("# TYPE zan_db_slow_sql_calls_total gauge\n");
+        sb.Append("# HELP zan_db_slow_sql_calls_total Slow SQL executions today by normalized query fingerprint.\n# TYPE zan_db_slow_sql_calls_total gauge\n");
         for (int si = 0; si < slowShapes.Count; si = si + 1) {
             MetricSql ms = slowShapes[si];
-            string fp = MonitorController.SqlFingerprintHex(ms.sql);
-            string shp = MonitorController.PromEscapeLabel(ms.sql, 96);
-            sb.Append("zan_db_slow_sql_calls_total{fingerprint=\"" + fp + "\",shape=\"" + shp + "\"} " + Convert.ToString(ms.slow) + "\n");
+            sb.Append("zan_db_slow_sql_calls_total{fingerprint=\"").Append(MonitorController.SqlFingerprintHex(ms.sql))
+                .Append("\",shape=\"").Append(MonitorController.PromEscapeLabel(ms.sql, 96))
+                .Append("\"} ").Append(Convert.ToString(ms.slow)).Append("\n");
         }
-        sb.Append("# HELP zan_db_slow_sql_max_us Maximum slow SQL execution latency in microseconds today by fingerprint.\n");
-        sb.Append("# TYPE zan_db_slow_sql_max_us gauge\n");
+        sb.Append("# HELP zan_db_slow_sql_max_us Maximum slow SQL execution latency in microseconds today by fingerprint.\n# TYPE zan_db_slow_sql_max_us gauge\n");
         for (int si2 = 0; si2 < slowShapes.Count; si2 = si2 + 1) {
             MetricSql ms2 = slowShapes[si2];
-            string fp2 = MonitorController.SqlFingerprintHex(ms2.sql);
-            string shp2 = MonitorController.PromEscapeLabel(ms2.sql, 96);
-            sb.Append("zan_db_slow_sql_max_us{fingerprint=\"" + fp2 + "\",shape=\"" + shp2 + "\"} " + Convert.ToString(ms2.maxUs) + "\n");
+            sb.Append("zan_db_slow_sql_max_us{fingerprint=\"").Append(MonitorController.SqlFingerprintHex(ms2.sql))
+                .Append("\",shape=\"").Append(MonitorController.PromEscapeLabel(ms2.sql, 96))
+                .Append("\"} ").Append(Convert.ToString(ms2.maxUs)).Append("\n");
         }
         IDbConnection heldDb = this.Held();
         long migCount = 0L;
@@ -186,12 +164,8 @@ public partial class MonitorController : AdminController {
                 }
             } catch (Exception catchEx) { Console.ErrorWriteLine("[MonitorController] " + catchEx.Message); }
         }
-        sb.Append("# HELP zan_db_schema_migrations_applied_total Total applied versioned schema migrations.\n");
-        sb.Append("# TYPE zan_db_schema_migrations_applied_total gauge\n");
-        sb.Append("zan_db_schema_migrations_applied_total " + Convert.ToString(migCount) + "\n");
-        sb.Append("# HELP zan_process_rss_bytes Process resident set size in bytes.\n");
-        sb.Append("# TYPE zan_process_rss_bytes gauge\n");
-        sb.Append("zan_process_rss_bytes " + Convert.ToString(rssBytes) + "\n");
+        AppendPromMetric(sb, "zan_db_schema_migrations_applied_total", "gauge", "Total applied versioned schema migrations.", migCount);
+        AppendPromMetric(sb, "zan_process_rss_bytes", "gauge", "Process resident set size in bytes.", rssBytes);
         if (MvcHooks.HasPrometheusHooks()) {
             await MvcHooks.RunPrometheusHooks(heldDb, sb);
         }
@@ -511,6 +485,17 @@ public partial class MonitorController : AdminController {
     private static long Avg(long totalUs, long calls) {
         if (calls <= 0) { return 0; }
         return totalUs / calls;
+    }
+
+    private static string WindowLabel(MetricWindow win) {
+        if (!win.dated) { return Convert.ToString(win.hours) + " 小时"; }
+        return win.day2 != win.day ? (win.day + " → " + win.day2) : win.day;
+    }
+
+    private static void AppendPromMetric(StringBuilder sb, string name, string kind, string help, long val) {
+        sb.Append("# HELP ").Append(name).Append(" ").Append(help).Append("\n")
+            .Append("# TYPE ").Append(name).Append(" ").Append(kind).Append("\n")
+            .Append(name).Append(" ").Append(Convert.ToString(val)).Append("\n");
     }
 
     private static string SqlFingerprintHex(string shape) {

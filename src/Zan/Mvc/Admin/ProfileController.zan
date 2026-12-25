@@ -29,11 +29,17 @@ public class ProfileController : AdminController {
         await this.Conf();
     }
 
+    private async SysUser RequireMe() {
+        SysUser me = await this.Admin();
+        if (me == null) { this.Fail(403, "0403", "登录状态已失效"); }
+        return me;
+    }
+
     [HttpPut]
     [Description("个人资料表单配置")]
     public async void Conf() {
-        SysUser me = await this.Admin();
-        if (me == null) { this.Fail(403, "0403", "登录状态已失效"); return; }
+        SysUser me = await this.RequireMe();
+        if (me == null) { return; }
         StringBuilder roleText = new StringBuilder();
         if (this.DbReady()) {
             List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(me.tenantId);
@@ -149,13 +155,9 @@ public class ProfileController : AdminController {
     [HttpPost]
     [Description("保存个人资料")]
     public async void Save() {
-        SysUser me = await this.Admin();
-        if (me == null) { this.Fail(403, "0403", "登录状态已失效"); return; }
-        string nickname = this.In("nickname");
-        string email = this.In("email");
-        string mobile = this.In("mobile");
-        int id = me.id;
-        int n = await new SysUserDao(this.Held()).UpdatePersonal(id, nickname, email, mobile, WebApp.NowSeconds());
+        SysUser me = await this.RequireMe();
+        if (me == null) { return; }
+        int n = await new SysUserDao(this.Held()).UpdatePersonal(me.id, this.In("nickname"), this.In("email"), this.In("mobile"), WebApp.NowSeconds());
         await this.Note("修改个人资料", me.username, n > 0, "");
         this.Saved("资料已保存");
     }
@@ -164,8 +166,8 @@ public class ProfileController : AdminController {
     [HttpPost]
     [Description("修改密码")]
     public async void Password() {
-        SysUser me = await this.Admin();
-        if (me == null) { this.Fail(403, "0403", "登录状态已失效"); return; }
+        SysUser me = await this.RequireMe();
+        if (me == null) { return; }
         string current = this.Need("current", "当前密码");
         string next = this.Need("password", "新密码");
         string confirm = this.In("confirm").Trim();
@@ -176,14 +178,12 @@ public class ProfileController : AdminController {
             return;
         }
         if (!AuthUser.Verify(current, me.passwordHash)) {
-            await this.Note("修改密码", me.username, false,
-                "当前密码错误");
+            await this.Note("修改密码", me.username, false, "当前密码错误");
             this.Fail(400, "0004", "当前密码不正确");
             return;
         }
         int id = me.id;
-        int n = await new SysUserDao(this.Held()).ResetPassword(id,
-            AuthUser.NewHash(next), WebApp.NowSeconds());
+        int n = await new SysUserDao(this.Held()).ResetPassword(id, AuthUser.NewHash(next), WebApp.NowSeconds());
         if (n > 0) { AuthUser.Forget(Convert.ToString(id)); }
         await this.Note("修改密码", me.username, n > 0, "");
         this.Saved("密码已修改，请重新登录");
@@ -193,8 +193,8 @@ public class ProfileController : AdminController {
     [HttpPost]
     [Description("下线其他所有设备")]
     public async void KickOthers() {
-        SysUser me = await this.Admin();
-        if (me == null) { this.Fail(403, "0403", "登录状态已失效"); return; }
+        SysUser me = await this.RequireMe();
+        if (me == null) { return; }
         int uid = me.id;
         int n = await new SysUserDao(this.Held()).BumpTokenVersion(uid);
         if (n <= 0) { this.Fail(500, "2001", "会话刷新失败，请稍后重试"); return; }
@@ -210,19 +210,28 @@ public class ProfileController : AdminController {
         if (token.Length > 0) {
             this.Ctx().SetCookie(Cfg.Auth.cookieName, token, Cfg.Auth.ttlSeconds);
         }
-        await this.Note("下线其他设备", me.username, true,
-            "tokenVersion=" + Convert.ToString(fresh.tokenVersion));
+        await this.Note("下线其他设备", me.username, true, "tokenVersion=" + Convert.ToString(fresh.tokenVersion));
         this.Saved("已强制下线其他所有设备，当前设备保持登录");
+    }
+
+    private async Task UpdateMfaAsync(int uidInt, int enabled, string enc, string recHashes, long now) {
+        int _n = await new SysUserDao(this.Held()).Update()
+            .Set(a => a.mfaEnabled, enabled)
+            .Set(a => a.mfaSecretEnc, enc)
+            .Set(a => a.mfaRecoveryHashes, recHashes)
+            .Set(a => a.updatedAt, now)
+            .Where(a => a.id == uidInt)
+            .ExecuteAffrowsAsync();
     }
 
     [HttpPost]
     [Description("开启或关闭个人 TOTP 双因素认证")]
     public async void Mfa() {
-        SysUser me = await this.Admin();
-        if (me == null || !this.DbReady()) { this.Fail(403, "0403", "登录状态已失效"); return; }
+        SysUser me = await this.RequireMe();
+        if (me == null) { return; }
+        if (!this.DbReady()) { this.Fail(403, "0403", "登录状态已失效"); return; }
         string code = this.In("totpCode").Trim();
         if (code.Length == 0) { code = this.In("code").Trim(); }
-        int uidInt = me.id;
         long now = WebApp.NowSeconds();
 
         if (me.mfaEnabled == 1) {
@@ -239,13 +248,7 @@ public class ProfileController : AdminController {
                 this.Fail(400, "0004", "6 位动态验证码不正确");
                 return;
             }
-            int _d = await new SysUserDao(this.Held()).Update()
-                .Set(a => a.mfaEnabled, 0)
-                .Set(a => a.mfaSecretEnc, "")
-                .Set(a => a.mfaRecoveryHashes, "")
-                .Set(a => a.updatedAt, now)
-                .Where(a => a.id == uidInt)
-                .ExecuteAffrowsAsync();
+            await this.UpdateMfaAsync(me.id, 0, "", "", now);
             await this.Note("关闭MFA", me.username, true, "");
             this.Saved("双因素认证 (MFA) 已关闭");
             return;
@@ -258,16 +261,8 @@ public class ProfileController : AdminController {
             this.Fail(400, "0004", "动态验证码校验失败，请确认密钥与设备时间准确");
             return;
         }
-        string enc = SettingsCrypto.Encrypt(secret);
         List<string> recCodes = AuthUser.GenerateRecoveryCodes(8);
-        string recHashes = AuthUser.HashRecoveryCodesCsv(recCodes);
-        int _e = await new SysUserDao(this.Held()).Update()
-            .Set(a => a.mfaEnabled, 1)
-            .Set(a => a.mfaSecretEnc, enc)
-            .Set(a => a.mfaRecoveryHashes, recHashes)
-            .Set(a => a.updatedAt, now)
-            .Where(a => a.id == uidInt)
-            .ExecuteAffrowsAsync();
+        await this.UpdateMfaAsync(me.id, 1, SettingsCrypto.Encrypt(secret), AuthUser.HashRecoveryCodesCsv(recCodes), now);
         await this.Note("开启MFA", me.username, true, "");
         StringBuilder recText = new StringBuilder();
         JsonWriter rw = new JsonWriter();

@@ -81,11 +81,7 @@ public partial class MonitorController : AdminController {
         long span = to - from;
         if (span > 0) { windowQps10 = calls * 10 / span; }
 
-        string label = Convert.ToString(win.hours) + " 小时";
-        if (win.dated) {
-            label = win.day;
-            if (win.day2 != win.day) { label = label + " → " + win.day2; }
-        }
+        string label = WindowLabel(win);
 
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();

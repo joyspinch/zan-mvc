@@ -150,34 +150,37 @@ public class LoginThrottle {
         return "lt:" + bucket + ":" + key;
     }
 
+    private static string NormIp(string clientIp) {
+        if (clientIp == null || clientIp.Length == 0) { return ""; }
+        string ip = ClientIp.Canonical(clientIp);
+        return ip.Length > 0 ? ip : clientIp.Trim();
+    }
+
+    private static void ShmFail(string bucket, string key) {
+        string sk = ShmKey(bucket, key);
+        if (MvcTables.Inc(sk, 1L) == 1L) {
+            bool _e = MvcTables.Kv().Expire(sk, (long)WindowSec * 1000L);
+        }
+    }
+
     public static async bool AllowedInTenantAsync(int tenantId, string user) {
         string key = KeyFor(tenantId, user);
         if (key.Length == 0) { return true; }
-        if (MvcTables.Ready()) {
-            return MvcTables.GetInt(ShmKey("u", key)) < (long)MaxFails;
-        }
+        if (MvcTables.Ready()) { return MvcTables.GetInt(ShmKey("u", key)) < (long)MaxFails; }
         return AllowedKey(key, MaxFails);
     }
 
     public static async void FailInTenantAsync(int tenantId, string user) {
         string key = KeyFor(tenantId, user);
         if (key.Length == 0) { return; }
-        if (MvcTables.Ready()) {
-            string sk = ShmKey("u", key);
-            long next = MvcTables.Inc(sk, 1L);
-            if (next == 1L) { bool _e = MvcTables.Kv().Expire(sk, (long)WindowSec * 1000L); }
-            return;
-        }
+        if (MvcTables.Ready()) { ShmFail("u", key); return; }
         FailKey(key);
     }
 
     public static async void ClearInTenantAsync(int tenantId, string user) {
         string key = KeyFor(tenantId, user);
         if (key.Length == 0) { return; }
-        if (MvcTables.Ready()) {
-            bool _d = MvcTables.Del(ShmKey("u", key));
-            return;
-        }
+        if (MvcTables.Ready()) { bool _d = MvcTables.Del(ShmKey("u", key)); return; }
         ClearKey(key);
     }
 
@@ -186,25 +189,16 @@ public class LoginThrottle {
     }
 
     public static async bool AllowedIpAsync(string clientIp) {
-        if (clientIp == null || clientIp.Length == 0) { return true; }
-        string ip = ClientIp.Canonical(clientIp);
-        if (ip.Length == 0) { ip = clientIp.Trim(); }
-        if (MvcTables.Ready()) {
-            return MvcTables.GetInt(ShmKey("ip", ip)) < (long)MaxIpFails;
-        }
+        string ip = NormIp(clientIp);
+        if (ip.Length == 0) { return true; }
+        if (MvcTables.Ready()) { return MvcTables.GetInt(ShmKey("ip", ip)) < (long)MaxIpFails; }
         return AllowedKey("ip:" + ip, MaxIpFails);
     }
 
     public static async void FailIpAsync(string clientIp) {
-        if (clientIp == null || clientIp.Length == 0) { return; }
-        string ip = ClientIp.Canonical(clientIp);
-        if (ip.Length == 0) { ip = clientIp.Trim(); }
-        if (MvcTables.Ready()) {
-            string sk = ShmKey("ip", ip);
-            long next = MvcTables.Inc(sk, 1L);
-            if (next == 1L) { bool _e = MvcTables.Kv().Expire(sk, (long)WindowSec * 1000L); }
-            return;
-        }
+        string ip = NormIp(clientIp);
+        if (ip.Length == 0) { return; }
+        if (MvcTables.Ready()) { ShmFail("ip", ip); return; }
         FailKey("ip:" + ip);
     }
 

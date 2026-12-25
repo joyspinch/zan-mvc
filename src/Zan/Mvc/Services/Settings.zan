@@ -81,106 +81,72 @@ public class Settings {
         return v != "0";
     }
 
-    internal static async StrMap AllFor(int tenantId, IDbConnection connection) {
+    private static void ApplyRows(StrMap m, List<SysSiteSetting> rows) {
+        for (int i = 0; i < rows.Count; i = i + 1) {
+            m.Set(rows[i].name, SettingsCrypto.Decrypt(rows[i].value));
+        }
+    }
+
+    private static async StrMap LoadMapAsync(int tenantId, IDbConnection connection, bool ownOnly) {
         if (tenantId < 0) { tenantId = 0; }
+        if (ownOnly && tenantId == 0) { ownOnly = false; }
         SyncEpoch();
         long now = WebApp.NowSeconds();
+        Dictionary<int, StrMap> cacheMap = ownOnly ? ownCacheByTenant : cacheByTenant;
+        Dictionary<int, long> expMap = ownOnly ? ownExpiresByTenant : expiresByTenant;
         long exp = 0;
         StrMap cached = null;
         lock (cacheLock) {
-            if (expiresByTenant.TryGetValue(tenantId, out exp) && now < exp
-                && cacheByTenant.TryGetValue(tenantId, out cached) && cached != null) {
+            if (expMap.TryGetValue(tenantId, out exp) && now < exp
+                && cacheMap.TryGetValue(tenantId, out cached) && cached != null) {
                 return cached;
             }
         }
-        IDbConnection db = connection;
-        if (db == null) { db = await LeaseDbAsync(); }
+        IDbConnection db = connection != null ? connection : await LeaseDbAsync();
         if (db == null) {
             /* 数据库不可用时返回旧缓存，下次读取时重试。 */
             lock (cacheLock) {
-                if (cacheByTenant.TryGetValue(tenantId, out cached) && cached != null) { return cached; }
+                if (cacheMap.TryGetValue(tenantId, out cached) && cached != null) { return cached; }
             }
             return new StrMap();
         }
         StrMap m = new StrMap();
         try {
             IZanSql fsql = ZanSql.FromConnection(db);
+            if (!ownOnly) {
+                ApplyRows(m, await fsql.Select<SysSiteSetting>().Where(a => a.tenantId == 0).ToListAsync());
+            }
             if (tenantId > 0) {
-                List<SysSiteSetting> baseRows = await fsql.Select<SysSiteSetting>()
-                    .Where(a => a.tenantId == 0).ToListAsync();
-                for (int i = 0; i < baseRows.Count; i = i + 1) {
-                    m.Set(baseRows[i].name, SettingsCrypto.Decrypt(baseRows[i].value));
-                }
-                List<SysSiteSetting> overrides = await fsql.Select<SysSiteSetting>()
-                    .Where(a => a.tenantId == tenantId).ToListAsync();
-                for (int i = 0; i < overrides.Count; i = i + 1) {
-                    m.Set(overrides[i].name, SettingsCrypto.Decrypt(overrides[i].value));
-                }
-            } else {
-                List<SysSiteSetting> rows = await fsql.Select<SysSiteSetting>()
-                    .Where(a => a.tenantId == 0).ToListAsync();
-                for (int i = 0; i < rows.Count; i = i + 1) {
-                    m.Set(rows[i].name, SettingsCrypto.Decrypt(rows[i].value));
-                }
+                ApplyRows(m, await fsql.Select<SysSiteSetting>().Where(a => a.tenantId == tenantId).ToListAsync());
             }
         } finally {
             if (connection == null) { GiveDb(db); }
         }
-        if (tenantId == 0) {
+        if (!ownOnly && tenantId == 0) {
             Fmt.SetOffsetMinutes(Filter.ToInt(m.Get(SettingKeys.SiteTimezone), 0));
         }
         lock (cacheLock) {
-            cacheByTenant[tenantId] = m;
-            expiresByTenant[tenantId] = now + CacheSeconds;
+            cacheMap[tenantId] = m;
+            expMap[tenantId] = now + CacheSeconds;
         }
         return m;
+    }
+
+    internal static async StrMap AllFor(int tenantId, IDbConnection connection) {
+        return await LoadMapAsync(tenantId, connection, false);
     }
 
     /* 仅读取指定租户自身保存的设置（不继承 tenantId=0 平台默认值，供公司首页等隔离展示）。 */
     public static async StrMap OwnAllFor(int tenantId) {
-        return await OwnAllFor(tenantId, null);
+        return await LoadMapAsync(tenantId, null, true);
     }
 
     public static async StrMap OwnAllForConn(IDbConnection connection, int tenantId) {
-        return await OwnAllFor(tenantId, connection);
+        return await LoadMapAsync(tenantId, connection, true);
     }
 
     internal static async StrMap OwnAllFor(int tenantId, IDbConnection connection) {
-        if (tenantId <= 0) { return await AllFor(0, connection); }
-        SyncEpoch();
-        long now = WebApp.NowSeconds();
-        long exp = 0;
-        StrMap cached = null;
-        lock (cacheLock) {
-            if (ownExpiresByTenant.TryGetValue(tenantId, out exp) && now < exp
-                && ownCacheByTenant.TryGetValue(tenantId, out cached) && cached != null) {
-                return cached;
-            }
-        }
-        IDbConnection db = connection;
-        if (db == null) { db = await LeaseDbAsync(); }
-        if (db == null) {
-            lock (cacheLock) {
-                if (ownCacheByTenant.TryGetValue(tenantId, out cached) && cached != null) { return cached; }
-            }
-            return new StrMap();
-        }
-        StrMap m = new StrMap();
-        try {
-            IZanSql fsql = ZanSql.FromConnection(db);
-            List<SysSiteSetting> rows = await fsql.Select<SysSiteSetting>()
-                .Where(a => a.tenantId == tenantId).ToListAsync();
-            for (int i = 0; i < rows.Count; i = i + 1) {
-                m.Set(rows[i].name, SettingsCrypto.Decrypt(rows[i].value));
-            }
-        } finally {
-            if (connection == null) { GiveDb(db); }
-        }
-        lock (cacheLock) {
-            ownCacheByTenant[tenantId] = m;
-            ownExpiresByTenant[tenantId] = now + CacheSeconds;
-        }
-        return m;
+        return await LoadMapAsync(tenantId, connection, true);
     }
 
     /* 仅清理当前进程本地设置缓存。 */
@@ -201,53 +167,45 @@ public class Settings {
         }
     }
 
-    /* 写入设置后递增共享内存版本号，零查库通知全部 Worker 立即刷新。 */
-    public static async void InvalidateAsync(IDbConnection db, int tenantId) {
-        if (tenantId <= 0) { ForgetLocal(); } else { ForgetTenantLocal(tenantId); }
+    private static void BumpEpoch() {
         if (MvcTables.Ready()) {
             long next = MvcTables.Inc("settings:epoch", 1L);
             lock (cacheLock) { localEpoch = next; }
         }
+    }
+
+    /* 写入设置后递增共享内存版本号，零查库通知全部 Worker 立即刷新。 */
+    public static async void InvalidateAsync(IDbConnection db, int tenantId) {
+        ForgetTenant(tenantId);
     }
 
     /* 保存后清除本 worker 缓存并原子递增共享内存版本号。 */
     public static void Forget() {
         ForgetLocal();
-        if (MvcTables.Ready()) {
-            long next = MvcTables.Inc("settings:epoch", 1L);
-            lock (cacheLock) { localEpoch = next; }
-        }
+        BumpEpoch();
     }
 
     public static void ForgetTenant(int tenantId) {
         ForgetTenantLocal(tenantId);
-        if (MvcTables.Ready()) {
-            long next = MvcTables.Inc("settings:epoch", 1L);
-            lock (cacheLock) { localEpoch = next; }
-        }
+        BumpEpoch();
     }
 
     /* 读取一个设置，未配置或为空时返回默认值。 */
     public static async string Get(string name, string def) {
-        return await GetFor(0, name, def);
+        return await GetForConn(null, 0, name, def);
     }
 
     public static async string GetFor(int tenantId, string name, string def) {
-        StrMap m = await AllFor(tenantId);
-        string v = m.Get(name);
-        if (v.Length == 0) { return def; }
-        return v;
+        return await GetForConn(null, tenantId, name, def);
     }
 
     /* 布尔设置：非 "0" 即为 true。 */
     public static async bool On(string name, bool def) {
-        return await OnFor(0, name, def);
+        return await OnForConn(null, 0, name, def);
     }
 
     public static async bool OnFor(int tenantId, string name, bool def) {
-        string v = await GetFor(tenantId, name, "");
-        if (v.Length == 0) { return def; }
-        return v != "0";
+        return await OnForConn(null, tenantId, name, def);
     }
 
 

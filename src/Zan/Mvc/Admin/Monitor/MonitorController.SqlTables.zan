@@ -73,12 +73,15 @@ public partial class MonitorController : AdminController {
     [Route("/admin/monitor/monitor/sql/list")]
     [Custom(Perm = PermBit.View)]
     [Description("SQL 统计分页数据")]
+    private string SqlSortBy() {
+        string by = this.In("by");
+        return (by == "time" || by == "slow") ? by : "calls";
+    }
+
     public async void SqlList() {
         MetricWindow win = Window(this.In("d"), this.In("d2"),
             this.InInt("h", 24));
-        string by = "calls";
-        if (this.In("by") == "time") { by = "time"; }
-        if (this.In("by") == "slow") { by = "slow"; }
+        string by = this.SqlSortBy();
         string kw = this.In("kw").Trim();
         ListQuery q = this.PagedAny("id", 50);
 
@@ -127,12 +130,7 @@ public partial class MonitorController : AdminController {
         int _w = await MetricsStore.Flush();
         MetricSql e = await MetricsStore.SqlOne(win.from, win.to, this.In("sql"));
         if (e == null) { this.Fail(404, "0404", "SQL 模板不存在或已超出统计窗口"); return; }
-        string label = Convert.ToString(win.hours) + " 小时";
-        if (win.dated) {
-            label = win.day;
-            if (win.day2 != win.day) { label = label + " → " + win.day2; }
-        }
-        AdminUiProtocol.Ok(this, "window", label, "sql", e.sql, "calls", e.calls,
+        AdminUiProtocol.Ok(this, "window", WindowLabel(win), "sql", e.sql, "calls", e.calls,
             "slow", e.slow, "avg", Fmt.Dur(Avg(e.totalUs, e.calls)), "max", Fmt.Dur(e.maxUs));
     }
 
@@ -144,9 +142,7 @@ public partial class MonitorController : AdminController {
     public async void SqlExport() {
         MetricWindow win = Window(this.In("d"), this.In("d2"),
             this.InInt("h", 24));
-        string by = "calls";
-        if (this.In("by") == "time") { by = "time"; }
-        if (this.In("by") == "slow") { by = "slow"; }
+        string by = this.SqlSortBy();
         int _w = await MetricsStore.Flush();
         List<MetricSql> tops = await MetricsStore.SqlTotals(win.from, win.to,
             MaxRoutes, by);

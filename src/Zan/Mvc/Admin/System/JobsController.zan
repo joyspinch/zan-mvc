@@ -209,14 +209,10 @@ public class JobsController : CrudScreenController {
         if (!this.DataReady()) { return; }
         int id = this.InInt("id", 0);
         ListQuery q = this.PagedAny("id", 20);
-        int total = id > 0
-            ? await new SysJobLogDao(this.Held()).Where(a => a.jobId == id).CountAsync()
-            : await new SysJobLogDao(this.Held()).CountAsync();
-        List<SysJobLog> rows = id > 0
-            ? await new SysJobLogDao(this.Held()).Where(a => a.jobId == id)
-                .OrderByDescending(a => a.id).Skip(q.Skip()).Take(q.Limit()).ToListAsync()
-            : await new SysJobLogDao(this.Held()).OrderByDescending(a => a.id)
-                .Skip(q.Skip()).Take(q.Limit()).ToListAsync();
+        SysJobLogDao dao = new SysJobLogDao(this.Held());
+        int total = await dao.WhereIf(id > 0, a => a.jobId == id).CountAsync();
+        List<SysJobLog> rows = await dao.WhereIf(id > 0, a => a.jobId == id)
+            .OrderByDescending(a => a.id).Skip(q.Skip()).Take(q.Limit()).ToListAsync();
 
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
