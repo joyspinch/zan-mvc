@@ -1,0 +1,26 @@
+using System;
+using Zan.Data.Orm;
+using Zan.Web;
+
+namespace Zan.Mvc.Core;
+
+/* Zan.Mvc 编译期业务模块基类：业务包或应用子模块继承此类并配合 [ModuleInitializer]
+   调用 Boot.UseModule(new MyModule())，即可在不修改核心框架与 main.zan 的前提下，
+   统一注册本模块的 CodeFirst 实体模型（含同表名增量加列）、CrudExtension、MvcHooks、
+   WebApp 路由/中间件与幂等种子数据。 */
+public class MvcModule {
+    /* 模块唯一名称（用于幂等去重，避免重复注册）。 */
+    public virtual string Name() { return ""; }
+
+    /* 声明本模块新增或扩展的 CodeFirst 模型（支持独立新表，或同表名增量加列模型）。 */
+    public virtual Meta[] Models() { return null; }
+
+    /* 装配阶段（Schema 迁移前）执行：注册 CrudExtension、MvcHooks、视图/静态目录等。 */
+    public virtual void Configure() { }
+
+    /* WebApp 创建后、路由注册前执行：可挂载业务中间件、自定义路由或协议处理器。 */
+    public virtual void ConfigureApp(WebApp app) { }
+
+    /* Schema 迁移完成后的幂等种子初始化。 */
+    public virtual async bool SeedAsync(IZanSql fsql) { return true; }
+}

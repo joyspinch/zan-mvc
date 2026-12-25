@@ -1,0 +1,41 @@
+using System;
+using System.Collections.Generic;
+using Zan.Data;
+using Zan.Data.Orm;
+using Zan.Json;
+using Zan.Web;
+
+namespace Zan.Mvc.Core;
+
+/* 内置后台资源（如 sys_user / sys_department / sys_role）的无侵入 CRUD 扩展基类：
+   业务按需覆写关心的生命周期方法并通过 CrudExtensions.Register("sys_user", ext) 挂载，
+   无需修改框架源码即可给内置表追加列、筛选项、表单字段、回显数据与落库/级联清理逻辑。 */
+public class CrudExtension {
+    /* 向 Conf() 的 Columns 数组追加列定义（如 AdminUiProtocol.WriteTableCol）。 */
+    public virtual void AppendColumns(JsonWriter w) { }
+
+    /* 向 Conf() 的 Filters 数组追加筛选项（如 AdminUiProtocol.WriteFilterInput/Select）。 */
+    public virtual void AppendFilters(JsonWriter w) { }
+
+    /* 在 List() 查询前解析请求筛选参数并追加 ORM 条件（支持增量加列过滤）。 */
+    public virtual void ApplyFilters(HttpContext ctx, List<OrmCond> conds) { }
+
+    /* 在 List() 查出当前页主键列表后一次性批量查出扩展字段（防止 N+1），
+       可通过 CrudExtensions.PutExtra(extras, id, "field", val) 写入，框架自动拼进每行 JSON。 */
+    public virtual async Task EnrichListAsync(IDbConnection db, List<int> ids, Dictionary<int, StrMap> extras) { }
+
+    /* 向 FormConf() 的 formItems 数组追加表单字段（id > 0 为编辑，id <= 0 为新增）。 */
+    public virtual async Task AppendFormFieldsAsync(IDbConnection db, int id, JsonWriter w) { }
+
+    /* 在 Edit() 回显 JSON 对象结束前追加扩展字段（如 w.WriteProperty("employeeNo", ...)）。 */
+    public virtual async Task EnrichEditAsync(IDbConnection db, int id, JsonWriter w) { }
+
+    /* 在 Save() 写入主表前校验扩展字段；返回 "" 表示通过，非空文案直接以 400 返回前端。 */
+    public virtual async string ValidateSaveAsync(HttpContext ctx, IDbConnection db, int id) { return ""; }
+
+    /* 在 Save() 主表写入成功后落库扩展列或 1:1 附表（id 为新建或更新的主键）。 */
+    public virtual async Task AfterSaveAsync(HttpContext ctx, IDbConnection db, int id, bool isNew) { }
+
+    /* 在 Delete() / Batch(delete) 主表删除后同步清理 1:1 附表或关联业务数据。 */
+    public virtual async Task AfterDeleteAsync(IDbConnection db, List<int> ids) { }
+}

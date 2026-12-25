@@ -1,0 +1,166 @@
+using System;
+using System.Collections.Generic;
+using Zan.Data;
+using Zan.Data.Orm;
+using Zan.Json;
+using Zan.Web;
+
+namespace Zan.Mvc.Core;
+
+/* 内置后台资源 CRUD 扩展注册与分发中心：按资源名（如 "sys_user"）组织扩展实例，
+   未注册扩展时 Has() O(1) 短路返回，对默认热路径零额外分配与查询开销。 */
+public class CrudExtensions {
+    private static object syncLock = new object();
+    private static Dictionary<string, List<CrudExtension>> byResource = new Dictionary<string, List<CrudExtension>>();
+
+    private static string Normalize(string resource) {
+        if (resource == null) { return ""; }
+        return resource.Trim().ToLower();
+    }
+
+    public static void Register(string resource, CrudExtension ext) {
+        string key = Normalize(resource);
+        if (key.Length == 0 || ext == null) { return; }
+        lock (syncLock) {
+            List<CrudExtension> list = null;
+            if (!byResource.TryGetValue(key, out list) || list == null) {
+                list = new List<CrudExtension>();
+                byResource[key] = list;
+            }
+            list.Add(ext);
+        }
+    }
+
+    public static bool Has(string resource) {
+        string key = Normalize(resource);
+        if (key.Length == 0) { return false; }
+        lock (syncLock) {
+            List<CrudExtension> list = null;
+            return byResource.TryGetValue(key, out list) && list != null && list.Count > 0;
+        }
+    }
+
+    public static List<CrudExtension> For(string resource) {
+        string key = Normalize(resource);
+        List<CrudExtension> copy = new List<CrudExtension>();
+        if (key.Length == 0) { return copy; }
+        lock (syncLock) {
+            List<CrudExtension> list = null;
+            if (byResource.TryGetValue(key, out list) && list != null) {
+                for (int i = 0; i < list.Count; i = i + 1) {
+                    copy.Add(list[i]);
+                }
+            }
+        }
+        return copy;
+    }
+
+    public static void Clear(string resource = "") {
+        string key = Normalize(resource);
+        lock (syncLock) {
+            if (key.Length == 0) {
+                byResource.Clear();
+            } else {
+                byResource.Remove(key);
+            }
+        }
+    }
+
+    /* 便捷辅助：向 EnrichListAsync 的 extras 映射写入指定行的扩展字段值。 */
+    public static void PutExtra(Dictionary<int, StrMap> extras, int id, string field, string value) {
+        if (extras == null || id <= 0 || field == null || field.Length == 0) { return; }
+        StrMap row = null;
+        if (!extras.TryGetValue(id, out row) || row == null) {
+            row = new StrMap();
+            extras[id] = row;
+        }
+        row.Set(field, value != null ? value : "");
+    }
+
+    public static void AppendColumns(string resource, JsonWriter w) {
+        if (w == null || !Has(resource)) { return; }
+        List<CrudExtension> list = For(resource);
+        for (int i = 0; i < list.Count; i = i + 1) {
+            list[i].AppendColumns(w);
+        }
+    }
+
+    public static void AppendFilters(string resource, JsonWriter w) {
+        if (w == null || !Has(resource)) { return; }
+        List<CrudExtension> list = For(resource);
+        for (int i = 0; i < list.Count; i = i + 1) {
+            list[i].AppendFilters(w);
+        }
+    }
+
+    public static void ApplyFilters(string resource, HttpContext ctx, List<OrmCond> conds) {
+        if (ctx == null || conds == null || !Has(resource)) { return; }
+        List<CrudExtension> list = For(resource);
+        for (int i = 0; i < list.Count; i = i + 1) {
+            list[i].ApplyFilters(ctx, conds);
+        }
+    }
+
+    public static async Dictionary<int, StrMap> EnrichListAsync(string resource, IDbConnection db, List<int> ids) {
+        if (db == null || ids == null || ids.Count == 0 || !Has(resource)) { return null; }
+        Dictionary<int, StrMap> extras = new Dictionary<int, StrMap>();
+        List<CrudExtension> list = For(resource);
+        for (int i = 0; i < list.Count; i = i + 1) {
+            await list[i].EnrichListAsync(db, ids, extras);
+        }
+        return extras;
+    }
+
+    public static void WriteRowExtras(JsonWriter w, Dictionary<int, StrMap> extras, int id) {
+        if (w == null || extras == null || id <= 0) { return; }
+        StrMap row = null;
+        if (!extras.TryGetValue(id, out row) || row == null || row.Count() == 0) { return; }
+        List<string> keys = row.Keys();
+        for (int i = 0; i < keys.Count; i = i + 1) {
+            string k = keys[i];
+            w.WriteProperty(k, row.Get(k));
+        }
+    }
+
+    public static async Task AppendFormFieldsAsync(string resource, IDbConnection db, int id, JsonWriter w) {
+        if (db == null || w == null || !Has(resource)) { return; }
+        List<CrudExtension> list = For(resource);
+        for (int i = 0; i < list.Count; i = i + 1) {
+            await list[i].AppendFormFieldsAsync(db, id, w);
+        }
+    }
+
+    public static async Task EnrichEditAsync(string resource, IDbConnection db, int id, JsonWriter w) {
+        if (db == null || w == null || id <= 0 || !Has(resource)) { return; }
+        List<CrudExtension> list = For(resource);
+        for (int i = 0; i < list.Count; i = i + 1) {
+            await list[i].EnrichEditAsync(db, id, w);
+        }
+    }
+
+    public static async string ValidateSaveAsync(string resource, HttpContext ctx, IDbConnection db, int id) {
+        if (ctx == null || db == null || !Has(resource)) { return ""; }
+        List<CrudExtension> list = For(resource);
+        for (int i = 0; i < list.Count; i = i + 1) {
+            string err = await list[i].ValidateSaveAsync(ctx, db, id);
+            if (err != null && err.Length > 0) { return err; }
+        }
+        return "";
+    }
+
+    public static async Task AfterSaveAsync(string resource, HttpContext ctx, IDbConnection db, int id, bool isNew) {
+        if (ctx == null || db == null || id <= 0 || !Has(resource)) { return; }
+        List<CrudExtension> list = For(resource);
+        for (int i = 0; i < list.Count; i = i + 1) {
+            await list[i].AfterSaveAsync(ctx, db, id, isNew);
+        }
+    }
+
+    public static async Task AfterDeleteAsync(string resource, IDbConnection db, List<int> ids) {
+        if (db == null || ids == null || ids.Count == 0 || !Has(resource)) { return; }
+        List<CrudExtension> list = For(resource);
+        for (int i = 0; i < list.Count; i = i + 1) {
+            await list[i].AfterDeleteAsync(db, ids);
+        }
+    }
+}

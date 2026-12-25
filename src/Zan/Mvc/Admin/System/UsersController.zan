@@ -96,12 +96,14 @@ public class UsersController : AdminController {
         AdminUiProtocol.WriteTableCol(w, "角色", "roles", "text", 160, false, "");
         AdminUiProtocol.WriteTableCol(w, "创建日期", "createdAt", "text", 150, false, "");
         AdminUiProtocol.WriteTableCol(w, "状态", "status", "dict", 90, true, "1=启用,0=禁用");
+        CrudExtensions.AppendColumns("sys_user", w);
         w.WriteEndArray();
 
         w.WritePropertyName("Filters");
         w.WriteStartArray();
         AdminUiProtocol.WriteFilterInput(w, "账号 / 姓名 / 邮箱", "kw", "搜索账号 / 姓名 / 邮箱");
         AdminUiProtocol.WriteFilterSelect(w, "状态", "status", "1=启用,0=禁用");
+        CrudExtensions.AppendFilters("sys_user", w);
         w.WriteEndArray();
 
         w.WritePropertyName("FilterRight");
@@ -147,6 +149,7 @@ public class UsersController : AdminController {
         if (!this.DataReady()) { return; }
         ListPage lp = ScreenDef();
         List<OrmCond> conds = lp.Collect(this);
+        CrudExtensions.ApplyFilters("sys_user", this.Ctx(), conds);
         ListQuery q = this.PagedAny("id", 20);
         DataScope sc = await this.Scope();
         List<int> scoped = sc.Depts();
@@ -160,6 +163,12 @@ public class UsersController : AdminController {
         List<SysDepartment> depts = await new SysDepartmentDao(this.Held()).AllInTenant(tenantId);
         List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(tenantId);
         List<SysUserRole> links = await new SysUserRoleDao(this.Held()).ToListAsync();
+        Dictionary<int, StrMap> extras = null;
+        if (CrudExtensions.Has("sys_user") && rows.Count > 0) {
+            List<int> rowIds = new List<int>();
+            for (int i = 0; i < rows.Count; i = i + 1) { rowIds.Add(rows[i].id); }
+            extras = await CrudExtensions.EnrichListAsync("sys_user", this.Held(), rowIds);
+        }
 
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
@@ -177,6 +186,7 @@ public class UsersController : AdminController {
             w.WriteProperty("status", Convert.ToString(u.status));
             w.WriteProperty("isSuper", u.isSuper);
             w.WriteProperty("createdAt", Fmt.Stamp(u.createdAt));
+            CrudExtensions.WriteRowExtras(w, extras, u.id);
             w.WriteEndObject();
         }
         w.WriteEndArray();
@@ -199,6 +209,7 @@ public class UsersController : AdminController {
         w.WriteProperty("mobile", u.mobile);
         w.WriteProperty("departmentId", Convert.ToString(u.departmentId));
         w.WriteProperty("status", Convert.ToString(u.status));
+        await CrudExtensions.EnrichEditAsync("sys_user", this.Held(), u.id, w);
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
     }
@@ -263,6 +274,7 @@ public class UsersController : AdminController {
         if (id <= 0) {
             AdminUiProtocol.WriteFormField(w, "password", "初始密码", "password", 24, true, "至少 8 位", "");
         }
+        await CrudExtensions.AppendFormFieldsAsync("sys_user", this.Held(), id, w);
 
         w.WriteEndArray();
         w.WriteEndObject();
@@ -480,6 +492,8 @@ public class UsersController : AdminController {
         fp.Id(Convert.ToString(id));
         string invalid = fp.Validate(this);
         if (invalid.Length > 0) { this.Fail(400, "0004", invalid); return; }
+        string extInvalid = await CrudExtensions.ValidateSaveAsync("sys_user", this.Ctx(), this.Held(), id);
+        if (extInvalid.Length > 0) { this.Fail(400, "0004", extInvalid); return; }
         string username = this.Need("username", "账号");
         string nickname = this.In("nickname");
         string email = this.In("email");
@@ -520,6 +534,7 @@ public class UsersController : AdminController {
 
         if (id > 0) {
             int n = await new SysUserDao(this.Held()).UpdateProfile(id, username, nickname, email, mobile, departmentId, status, WebApp.NowSeconds());
+            await CrudExtensions.AfterSaveAsync("sys_user", this.Ctx(), this.Held(), id, false);
             /* 禁用账号须使其已持会话失效，否则禁令只对下次登录生效。 */
             if (status == 0) { await this.Revoke(id); }
             AuthUser.Forget(Convert.ToString(id));
@@ -550,6 +565,9 @@ public class UsersController : AdminController {
         u.createdAt = WebApp.NowSeconds();
         u.updatedAt = u.createdAt;
         int newId = await new SysUserDao(this.Held()).Insert(u).ExecuteIdentityAsync();
+        if (newId > 0) {
+            await CrudExtensions.AfterSaveAsync("sys_user", this.Ctx(), this.Held(), newId, true);
+        }
         await this.Note("新增账号",
             "#" + Convert.ToString(newId) + " " + username, newId > 0, "");
         this.Saved("账号已创建");
@@ -573,6 +591,11 @@ public class UsersController : AdminController {
         }
         int n = await new SysUserDao(this.Held()).Delete().Where(a => a.id == id).ExecuteAffrowsAsync();
         int _r = await new SysUserRoleDao(this.Held()).Delete().Where(a => a.userId == id).ExecuteAffrowsAsync();
+        if (CrudExtensions.Has("sys_user")) {
+            List<int> delIds = new List<int>();
+            delIds.Add(id);
+            await CrudExtensions.AfterDeleteAsync("sys_user", this.Held(), delIds);
+        }
         AuthUser.Forget(Convert.ToString(id));
         await this.Note("删除账号",
             "#" + Convert.ToString(id) + " " + u.username, n > 0, "");
@@ -648,6 +671,7 @@ public class UsersController : AdminController {
                 int _r = await new SysUserRoleDao(this.Held()).Delete().Where(a => a.userId == rows[i].id).ExecuteAffrowsAsync();
                 AuthUser.Forget(Convert.ToString(rows[i].id));
             }
+            await CrudExtensions.AfterDeleteAsync("sys_user", this.Held(), ids);
             return;
         }
         if (!await this.Can(PermBit.Update)) { this.Fail(403, "0403", "无编辑权限"); return; }

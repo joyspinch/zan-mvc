@@ -1,0 +1,87 @@
+using System;
+using System.Collections.Generic;
+using Zan.Data.Orm;
+using Zan.Web;
+
+namespace Zan.Mvc.Core;
+
+/* 编译期业务模块注册中心：支持通过 [ModuleInitializer] 或 Boot.UseModule(...)
+   自动发现并按注册顺序统一编排各模块的模型、配置、应用挂点与幂等种子。 */
+public class MvcModules {
+    private static object syncLock = new object();
+    private static List<MvcModule> modules = new List<MvcModule>();
+    private static HashSet<string> appliedNames = new HashSet<string>();
+    private static HashSet<int> appliedUnnamed = new HashSet<int>();
+
+    public static void Register(MvcModule module) {
+        if (module == null) { return; }
+        lock (syncLock) {
+            string name = module.Name();
+            if (name != null && name.Length > 0) {
+                for (int i = 0; i < modules.Count; i = i + 1) {
+                    if (modules[i].Name() == name) { return; }
+                }
+            }
+            modules.Add(module);
+        }
+    }
+
+    public static int Count() {
+        lock (syncLock) {
+            return modules.Count;
+        }
+    }
+
+    public static List<MvcModule> All() {
+        List<MvcModule> copy = new List<MvcModule>();
+        lock (syncLock) {
+            for (int i = 0; i < modules.Count; i = i + 1) {
+                copy.Add(modules[i]);
+            }
+        }
+        return copy;
+    }
+
+    public static void Clear() {
+        lock (syncLock) {
+            modules.Clear();
+            appliedNames.Clear();
+            appliedUnnamed.Clear();
+        }
+    }
+
+    /* 幂等应用全部已注册模块的 Models / Configure / SeedAsync（由 Boot.Run 在 Schema.Ensure 前调用）。 */
+    public static void ApplyConfigure() {
+        List<MvcModule> pending = new List<MvcModule>();
+        lock (syncLock) {
+            for (int i = 0; i < modules.Count; i = i + 1) {
+                MvcModule m = modules[i];
+                string name = m.Name();
+                if (name != null && name.Length > 0) {
+                    if (!appliedNames.Add(name)) { continue; }
+                } else {
+                    if (!appliedUnnamed.Add(i)) { continue; }
+                }
+                pending.Add(m);
+            }
+        }
+        for (int i = 0; i < pending.Count; i = i + 1) {
+            MvcModule m = pending[i];
+            Meta[] models = m.Models();
+            if (models != null && models.Length > 0) {
+                Schema.AddModels(models);
+            }
+            m.Configure();
+            Schema.AddSeeder(m.SeedAsync);
+        }
+    }
+
+    /* 在 WebApp 创建后、路由注册前依次调用各模块的 ConfigureApp。 */
+    public static void ApplyApp(WebApp app) {
+        if (app == null) { return; }
+        List<MvcModule> list = All();
+        for (int i = 0; i < list.Count; i = i + 1) {
+            list[i].ConfigureApp(app);
+        }
+    }
+}

@@ -45,6 +45,11 @@ public partial class Boot {
         return preset;
     }
 
+    /* 注册编译期业务模块（也可在业务包内用 [ModuleInitializer] 自动调用）。 */
+    public static void UseModule(MvcModule module) {
+        MvcModules.Register(module);
+    }
+
     /* 注册路由表挂点。应用侧传调用 MvcRoutes.Register 的回调：
        Boot.OnRoutes(Program.RegisterRoutes); */
     public static void OnRoutes(RouteFn fn) {
@@ -308,6 +313,7 @@ public partial class Boot {
            就绪（容器编排的常见次序），给三次短重试再定论；仍失败则
            记账后继续启动——进程活着、日志可查、数据面如实 503，运维
            按日志处置，而不是无诊断的黑屏崩溃。 */
+        MvcModules.ApplyConfigure();
         Schema.SetIncludeAdminSchema(preset.includeAdminSchema);
         bool ready = false;
         for (int attempt = 1; attempt <= 3 && !ready; attempt = attempt + 1) {
@@ -428,6 +434,7 @@ public partial class Boot {
         }
 
         /* 路由：编译期从控制器属性生成，优先应用侧 Boot.OnRoutes，否则使用 [ModuleInitializer] 自注册表 */
+        MvcModules.ApplyApp(app);
         if (appFn != null) {
             appFn(app);
         }
