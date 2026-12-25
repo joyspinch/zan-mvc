@@ -181,7 +181,7 @@ public partial class MonitorController : AdminController {
                 for (int mi = 0; mi < migs.Count; mi = mi + 1) {
                     if (migs[mi] != null && migs[mi].status == "ok") { migCount = migCount + 1L; }
                 }
-            } catch (Exception) {}
+            } catch (Exception catchEx) { Console.ErrorWriteLine("[MonitorController] " + catchEx.Message); }
         }
         sb.Append("# HELP zan_db_schema_migrations_applied_total Total applied versioned schema migrations.\n");
         sb.Append("# TYPE zan_db_schema_migrations_applied_total gauge\n");
