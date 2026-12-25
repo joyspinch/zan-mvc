@@ -105,7 +105,7 @@ public class LoginController : AdminController {
         row.message = message;
         row.createdAt = WebApp.NowSeconds();
         try {
-            int _id = await this.SysLoginLog.Insert(row).ExecuteIdentityAsync();
+            int _id = await new SysLoginLogDao(this.Held()).Insert(row).ExecuteIdentityAsync();
         } catch (Exception ex) {
             Log.Error("[auth] admin login log insert failed: " + ex.Message);
         }
@@ -123,7 +123,7 @@ public class LoginController : AdminController {
             int uid = Filter.ToInt(this.uid, 0);
             if (uid > 0 && this.DbReady()) {
                 try {
-                    int _n = await this.SysUser.BumpTokenVersion(uid);
+                    int _n = await new SysUserDao(this.Held()).BumpTokenVersion(uid);
                 } catch (Exception ex) {
                     Log.Error("[auth] logout bump failed for uid "
                         + Convert.ToString(uid) + ": " + ex.Message);

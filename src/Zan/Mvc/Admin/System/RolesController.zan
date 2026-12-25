@@ -99,10 +99,10 @@ public class RolesController : AdminController {
         ListQuery q = this.PagedAny("rank", 20);
         string kw = q.Kw();
         int tenantId = this.TenantId();
-        int total = await this.SysRole
+        int total = await new SysRoleDao(this.Held())
             .Where(a => a.tenantId == tenantId)
             .WhereIf(kw.Length > 0, a => a.name.Contains(kw)).CountAsync();
-        List<SysRole> rows = await this.SysRole
+        List<SysRole> rows = await new SysRoleDao(this.Held())
             .Where(a => a.tenantId == tenantId)
             .WhereIf(kw.Length > 0, a => a.name.Contains(kw))
             .OrderBy(a => a.rank).Skip(q.Skip()).Take(q.Limit()).ToListAsync();
@@ -150,7 +150,7 @@ public class RolesController : AdminController {
         int scope = r.dataScope;
         if (scope < DataScope.RoleAll || scope > DataScope.RoleCustom) { scope = DataScope.RoleSelf; }
         string picked = Fmt.Text(r.scopeDepts, "");
-        List<SysDepartment> depts = await this.SysDepartment.AllInTenant(this.TenantId());
+        List<SysDepartment> depts = await new SysDepartmentDao(this.Held()).AllInTenant(this.TenantId());
 
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
@@ -177,7 +177,7 @@ public class RolesController : AdminController {
     [Description("角色表单配置")]
     public async void FormConf() {
         int id = this.InInt("id", 0);
-        List<SysDepartment> depts = await this.SysDepartment.AllInTenant(this.TenantId());
+        List<SysDepartment> depts = await new SysDepartmentDao(this.Held()).AllInTenant(this.TenantId());
 
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
@@ -333,7 +333,7 @@ public class RolesController : AdminController {
         int id = this.InInt("id", 0);
         int tenantId = this.TenantId();
         SysRole r = await this.Find(id);
-        List<SysRoleGrant> held = await this.SysRoleGrant
+        List<SysRoleGrant> held = await new SysRoleGrantDao(this.Held())
             .Where(a => a.roleId == r.id).ToListAsync();
         List<string> screens = Perm.Screens();
         List<int> order = Perm.Order();
@@ -420,7 +420,7 @@ public class RolesController : AdminController {
             }
         }
 
-        SysRole clash = await this.SysRole.ByTenantCode(tenantId, code);
+        SysRole clash = await new SysRoleDao(this.Held()).ByTenantCode(tenantId, code);
         if (clash != null && clash.id != id) {
             this.Fail(400, Codes.Conflict, "角色标识 " + code + " 已存在");
             return;
@@ -439,14 +439,14 @@ public class RolesController : AdminController {
         r.scopeDepts = scopeDepts;
         r.updatedAt = (long)WebApp.NowSeconds();
         if (id > 0) {
-            int n = await this.SysRole.Update(r).ExecuteAffrowsAsync();
+            int n = await new SysRoleDao(this.Held()).Update(r).ExecuteAffrowsAsync();
             await this.RefreshRoles();
             await this.Note("编辑角色", code, n > 0, "");
             this.Saved("角色已保存");
             return;
         }
         r.createdAt = r.updatedAt;
-        int newId = await this.SysRole.Insert(r).ExecuteIdentityAsync();
+        int newId = await new SysRoleDao(this.Held()).Insert(r).ExecuteIdentityAsync();
         await this.RefreshRoles();
         await this.Note("新增角色", code, newId > 0, "");
         this.Saved("角色已创建");
@@ -468,17 +468,17 @@ public class RolesController : AdminController {
             DataScope callerScope = await this.Scope();
             await this.EnsureManageable(me, callerScope, r);
         }
-        int held = await this.SysUserRole.Where(a => a.roleId == id).CountAsync();
+        int held = await new SysUserRoleDao(this.Held()).Where(a => a.roleId == id).CountAsync();
         if (held > 0) {
             this.Fail(400, Codes.Conflict, "还有 " + Convert.ToString(held)
                 + " 个账号在使用该角色，请先解除分配");
             return;
         }
         if (!await this.Begin()) { this.Fail(503, "2001", "数据库不可用"); return; }
-        int n = await this.SysRole.Delete().Where(a => a.id == id && a.tenantId == tenantId).ExecuteAffrowsAsync();
-        int _g = await this.SysRoleGrant.Delete().Where(a => a.roleId == id)
+        int n = await new SysRoleDao(this.Held()).Delete().Where(a => a.id == id && a.tenantId == tenantId).ExecuteAffrowsAsync();
+        int _g = await new SysRoleGrantDao(this.Held()).Delete().Where(a => a.roleId == id)
             .ExecuteAffrowsAsync();
-        int _d = await this.SysDepartmentRole.Delete().Where(a => a.roleId == id)
+        int _d = await new SysDepartmentRoleDao(this.Held()).Delete().Where(a => a.roleId == id)
             .ExecuteAffrowsAsync();
         await this.Commit();
         await this.RefreshRoles();
@@ -531,10 +531,10 @@ public class RolesController : AdminController {
             pending.Add(g);
         }
         if (!await this.Begin()) { this.Fail(503, "2001", "数据库不可用"); return; }
-        int _cleared = await this.SysRoleGrant.Delete()
+        int _cleared = await new SysRoleGrantDao(this.Held()).Delete()
             .Where(a => a.roleId == id).ExecuteAffrowsAsync();
         for (int i = 0; i < pending.Count; i = i + 1) {
-            int inserted = await this.SysRoleGrant.Insert(pending[i]).ExecuteAffrowsAsync();
+            int inserted = await new SysRoleGrantDao(this.Held()).Insert(pending[i]).ExecuteAffrowsAsync();
             if (inserted != 1) { throw new Exception("role grant was not saved"); }
         }
         await this.Commit();
@@ -561,14 +561,14 @@ public class RolesController : AdminController {
     }
 
     private async SysRole Find(int id) {
-        SysRole r = await this.SysRole.Where(a => a.id == id && a.tenantId == this.TenantId()).FirstAsync();
+        SysRole r = await new SysRoleDao(this.Held()).Where(a => a.id == id && a.tenantId == this.TenantId()).FirstAsync();
         if (r == null) { this.Fail(404, Codes.NotFound, "角色不存在"); }
         return r;
     }
 
     /* 提交的部门存作 ",3,7,"；只保留当前租户内存在的——防止跨租户或伪造部门 id 写进 scope。 */
     private async string ScopeDepts(int tenantId, string picked) {
-        List<SysDepartment> all = await this.SysDepartment.AllInTenant(tenantId);
+        List<SysDepartment> all = await new SysDepartmentDao(this.Held()).AllInTenant(tenantId);
         StringBuilder outp = new StringBuilder();
         outp.Append(",");
         int kept = 0;

@@ -153,13 +153,13 @@ public class UsersController : AdminController {
         int mine = sc.UserId();
         int tenantId = this.TenantId();
 
-        int total = await this.SysUser.CountInTenant(
+        int total = await new SysUserDao(this.Held()).CountInTenant(
             tenantId, conds, sc.ByDept(), scoped, sc.Mine(), mine);
-        List<SysUser> rows = await this.SysUser.PagedListInTenant(
+        List<SysUser> rows = await new SysUserDao(this.Held()).PagedListInTenant(
             tenantId, conds, sc.ByDept(), scoped, sc.Mine(), mine, q.Skip(), q.Limit());
-        List<SysDepartment> depts = await this.SysDepartment.AllInTenant(tenantId);
-        List<SysRole> roles = await this.SysRole.AllInTenant(tenantId);
-        List<SysUserRole> links = await this.SysUserRole.ToListAsync();
+        List<SysDepartment> depts = await new SysDepartmentDao(this.Held()).AllInTenant(tenantId);
+        List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(tenantId);
+        List<SysUserRole> links = await new SysUserRoleDao(this.Held()).ToListAsync();
 
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
@@ -212,7 +212,7 @@ public class UsersController : AdminController {
             this.Fail(403, "0403", "无操作权限"); return;
         }
         DataScope sc = await this.Scope();
-        List<SysDepartment> depts = await this.SysDepartment.AllInTenant(this.TenantId());
+        List<SysDepartment> depts = await new SysDepartmentDao(this.Held()).AllInTenant(this.TenantId());
 
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
@@ -291,7 +291,7 @@ public class UsersController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("分配角色表单配置")]
     public async void RolesConf() {
-        List<SysRole> roles = await this.SysRole.AllInTenant(this.TenantId());
+        List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(this.TenantId());
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
         w.WriteProperty("title", "分配角色");
@@ -327,7 +327,7 @@ public class UsersController : AdminController {
         int id = this.InInt("id", 0);
         SysUser u = await this.Reach(id);
         await this.EnsureManageableUser(u);
-        List<SysUserRole> mine = await this.SysUserRole.Where(a => a.userId == u.id).ToListAsync();
+        List<SysUserRole> mine = await new SysUserRoleDao(this.Held()).Where(a => a.userId == u.id).ToListAsync();
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
         w.WriteProperty("id", u.id);
@@ -494,7 +494,7 @@ public class UsersController : AdminController {
         if (status != 1) { status = 0; }
 
         int tenantId = this.TenantId();
-        SysUser clash = await this.SysUser.ByTenantUsername(tenantId, username);
+        SysUser clash = await new SysUserDao(this.Held()).ByTenantUsername(tenantId, username);
         if (clash != null && clash.id != id) {
             this.Fail(400, "0004", "账号 " + username + " 已存在");
             return;
@@ -519,7 +519,7 @@ public class UsersController : AdminController {
         await this.EnsureDeptRolesManageable(departmentId);
 
         if (id > 0) {
-            int n = await this.SysUser.UpdateProfile(id, username, nickname, email, mobile, departmentId, status, WebApp.NowSeconds());
+            int n = await new SysUserDao(this.Held()).UpdateProfile(id, username, nickname, email, mobile, departmentId, status, WebApp.NowSeconds());
             /* 禁用账号须使其已持会话失效，否则禁令只对下次登录生效。 */
             if (status == 0) { await this.Revoke(id); }
             AuthUser.Forget(Convert.ToString(id));
@@ -549,7 +549,7 @@ public class UsersController : AdminController {
         u.tokenVersion = 1;
         u.createdAt = WebApp.NowSeconds();
         u.updatedAt = u.createdAt;
-        int newId = await this.SysUser.Insert(u).ExecuteIdentityAsync();
+        int newId = await new SysUserDao(this.Held()).Insert(u).ExecuteIdentityAsync();
         await this.Note("新增账号",
             "#" + Convert.ToString(newId) + " " + username, newId > 0, "");
         this.Saved("账号已创建");
@@ -571,8 +571,8 @@ public class UsersController : AdminController {
             this.Fail(400, "0004", "不能删除当前登录的账号");
             return;
         }
-        int n = await this.SysUser.Delete().Where(a => a.id == id).ExecuteAffrowsAsync();
-        int _r = await this.SysUserRole.Delete().Where(a => a.userId == id).ExecuteAffrowsAsync();
+        int n = await new SysUserDao(this.Held()).Delete().Where(a => a.id == id).ExecuteAffrowsAsync();
+        int _r = await new SysUserRoleDao(this.Held()).Delete().Where(a => a.userId == id).ExecuteAffrowsAsync();
         AuthUser.Forget(Convert.ToString(id));
         await this.Note("删除账号",
             "#" + Convert.ToString(id) + " " + u.username, n > 0, "");
@@ -592,7 +592,7 @@ public class UsersController : AdminController {
             return;
         }
         await this.EnsureManageableUser(u);
-        int n = await this.SysUser.SetStatus(id, status);
+        int n = await new SysUserDao(this.Held()).SetStatus(id, status);
         if (status == 0) { await this.Revoke(id); }
         AuthUser.Forget(Convert.ToString(id));
         await this.Note("启用或禁用账号",
@@ -615,7 +615,7 @@ public class UsersController : AdminController {
         if (ids.Count == 0) { this.Fail(400, "0004", "未选择账号"); return; }
         string value = this.In("value");
         int status = value == "1" ? 1 : 0;
-        List<SysUser> rows = await this.SysUser.ByIds(ids);
+        List<SysUser> rows = await new SysUserDao(this.Held()).ByIds(ids);
         if (rows.Count == 0) { this.Fail(400, "0004", "所选账号不存在"); return; }
         DataScope sc = await this.Scope();
         SysUser me = await this.Admin();
@@ -645,7 +645,7 @@ public class UsersController : AdminController {
             }
             await CrudOps.Delete(this, ScreenDef(), ids, "批量删除账号");
             for (int i = 0; i < rows.Count; i = i + 1) {
-                int _r = await this.SysUserRole.Delete().Where(a => a.userId == rows[i].id).ExecuteAffrowsAsync();
+                int _r = await new SysUserRoleDao(this.Held()).Delete().Where(a => a.userId == rows[i].id).ExecuteAffrowsAsync();
                 AuthUser.Forget(Convert.ToString(rows[i].id));
             }
             return;
@@ -704,7 +704,7 @@ public class UsersController : AdminController {
         }
         SysUser u = await this.PasswordTarget(id);
         SysUser me = await this.Admin();
-        int n = await this.SysUser.ResetPassword(id, AuthUser.NewHash(password),
+        int n = await new SysUserDao(this.Held()).ResetPassword(id, AuthUser.NewHash(password),
             WebApp.NowSeconds(), me.id);
         if (n != 1) { this.Fail(409, Codes.Conflict, "账号状态已变化，请刷新后重试"); return; }
         AuthUser.Forget(Convert.ToString(id));
@@ -727,8 +727,8 @@ public class UsersController : AdminController {
         }
         await this.EnsureManageableUser(u);
         string picked = this.In("roleIds");
-        List<SysRole> roles = await this.SysRole.AllInTenant(tenantId);
-        List<SysUserRole> current = await this.SysUserRole.Where(a => a.userId == id).ToListAsync();
+        List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(tenantId);
+        List<SysUserRole> current = await new SysUserRoleDao(this.Held()).Where(a => a.userId == id).ToListAsync();
         if (me.isSuper != 1) {
             DataScope callerScope = await this.Scope();
             for (int i = 0; i < roles.Count; i = i + 1) {
@@ -746,14 +746,14 @@ public class UsersController : AdminController {
             }
         }
         if (!await this.Begin()) { this.Fail(503, "2001", "数据库不可用"); return; }
-        int _cleared = await this.SysUserRole.Delete().Where(a => a.userId == id).ExecuteAffrowsAsync();
+        int _cleared = await new SysUserRoleDao(this.Held()).Delete().Where(a => a.userId == id).ExecuteAffrowsAsync();
         int granted = 0;
         for (int i = 0; i < roles.Count; i = i + 1) {
             if (!AuthUser.Holds(picked, Convert.ToString(roles[i].id))) { continue; }
             SysUserRole link = new SysUserRole();
             link.userId = id;
             link.roleId = roles[i].id;
-            int inserted = await this.SysUserRole.Insert(link).ExecuteAffrowsAsync();
+            int inserted = await new SysUserRoleDao(this.Held()).Insert(link).ExecuteAffrowsAsync();
             if (inserted != 1) { throw new Exception("user role was not saved"); }
             granted = granted + 1;
         }
@@ -818,7 +818,7 @@ public class UsersController : AdminController {
 
     /* 请求有权操作的账号；跨租户或超调用方数据 scope 的答与不存在的行同 404。 */
     private async SysUser Reach(int id) {
-        SysUser u = await this.SysUser.ById(id);
+        SysUser u = await new SysUserDao(this.Held()).ById(id);
         if (u == null || u.tenantId != this.TenantId()) { this.Fail(404, "0404", "账号不存在"); return u; }
         DataScope sc = await this.Scope();
         if (!sc.Covers(u.id, u.departmentId)) { this.Fail(404, "0404", "账号不存在"); return u; }
@@ -849,19 +849,19 @@ public class UsersController : AdminController {
         int tenantId = this.TenantId();
         DataScope callerScope = await this.Scope();
         HashSet<int> heldRoleIds = new HashSet<int>();
-        List<SysUserRole> userRoles = await this.SysUserRole.Where(a => a.userId == target.id).ToListAsync();
+        List<SysUserRole> userRoles = await new SysUserRoleDao(this.Held()).Where(a => a.userId == target.id).ToListAsync();
         for (int i = 0; i < userRoles.Count; i = i + 1) {
             heldRoleIds.Add(userRoles[i].roleId);
         }
         if (target.departmentId > 0) {
-            List<SysDepartmentRole> deptRoles = await this.SysDepartmentRole
+            List<SysDepartmentRole> deptRoles = await new SysDepartmentRoleDao(this.Held())
                 .Where(a => a.departmentId == target.departmentId).ToListAsync();
             for (int i = 0; i < deptRoles.Count; i = i + 1) {
                 heldRoleIds.Add(deptRoles[i].roleId);
             }
         }
         if (heldRoleIds.IsEmpty()) { return; }
-        List<SysRole> roles = await this.SysRole.AllInTenant(tenantId);
+        List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(tenantId);
         for (int i = 0; i < roles.Count; i = i + 1) {
             SysRole r = roles[i];
             if (!heldRoleIds.Contains(r.id)) { continue; }
@@ -876,7 +876,7 @@ public class UsersController : AdminController {
         if (departmentId <= 0) { return; }
         SysUser me = await this.Admin();
         if (me != null && me.isSuper == 1) { return; }
-        List<SysDepartmentRole> deptRoles = await this.SysDepartmentRole
+        List<SysDepartmentRole> deptRoles = await new SysDepartmentRoleDao(this.Held())
             .Where(a => a.departmentId == departmentId).ToListAsync();
         if (deptRoles.Count == 0) { return; }
         HashSet<int> deptRoleIds = new HashSet<int>();
@@ -885,7 +885,7 @@ public class UsersController : AdminController {
         }
         int tenantId = this.TenantId();
         DataScope callerScope = await this.Scope();
-        List<SysRole> roles = await this.SysRole.AllInTenant(tenantId);
+        List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(tenantId);
         for (int i = 0; i < roles.Count; i = i + 1) {
             SysRole r = roles[i];
             if (!deptRoleIds.Contains(r.id)) { continue; }
@@ -904,7 +904,7 @@ public class UsersController : AdminController {
             this.Fail(403, "0403", "数据权限不允许选择未分配部门");
             return;
         }
-        SysDepartment dept = await this.SysDepartment.ById(departmentId);
+        SysDepartment dept = await new SysDepartmentDao(this.Held()).ById(departmentId);
         if (dept == null || dept.tenantId != this.TenantId()) {
             this.Fail(403, "0403", "所选部门不存在或不属于当前企业");
             return;
@@ -915,7 +915,7 @@ public class UsersController : AdminController {
 
     /* 使该账号已发的所有令牌失效。 */
     private async void Revoke(int id) {
-        int n = await this.SysUser.BumpTokenVersion(id);
+        int n = await new SysUserDao(this.Held()).BumpTokenVersion(id);
         if (n > 0) { AuthUser.Forget(Convert.ToString(id)); }
     }
 

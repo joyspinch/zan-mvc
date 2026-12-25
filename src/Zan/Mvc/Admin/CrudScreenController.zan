@@ -9,9 +9,11 @@ using Zan.Json;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Core;
 using Zan.Mvc.Model;
-using Zan.Mvc.Modules.Crud.Engine;
+using Zan.Mvc.View;
 using Zan.Mvc.Security;
 using Zan.Mvc;
+
+using Zan.Mvc.Dao;
 
 namespace Zan.Mvc.Admin;
 
@@ -164,7 +166,7 @@ public abstract class CrudScreenController : AdminController {
     private async string LoadDictOpts(string dictCode, StrMap cache) {
         string hit = "";
         if (cache.TryGet(dictCode, out hit)) { return hit; }
-        List<SysDictItem> items = await this.SysDictItem.ByTypeCodeActive(dictCode);
+        List<SysDictItem> items = await new SysDictItemDao(this.Held()).ByTypeCodeActive(dictCode);
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < items.Count; i = i + 1) {
             if (i > 0) { sb.Append(","); }

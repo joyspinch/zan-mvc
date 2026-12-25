@@ -417,7 +417,7 @@ public class DataController : AdminController {
 
     private async bool ChoiceAllowed(IDbConnection db, SysGenColumn c, string val) {
         if (c.dictType.Length > 0) {
-            List<SysDictItem> items = await this.SysDictItem.ByTypeCodeActive(c.dictType);
+            List<SysDictItem> items = await new SysDictItemDao(this.Held()).ByTypeCodeActive(c.dictType);
             for (int i = 0; i < items.Count; i = i + 1) {
                 if (items[i].value == val) { return true; }
             }
@@ -435,7 +435,7 @@ public class DataController : AdminController {
     public async List<StrMap> Choices(IDbConnection db, SysGenColumn c) {
         List<StrMap> outRows = new List<StrMap>();
         if (c.dictType.Length > 0) {
-            List<SysDictItem> items = await this.SysDictItem
+            List<SysDictItem> items = await new SysDictItemDao(this.Held())
                 .Where(a => a.typeCode == c.dictType).Where(a => a.status == 1)
                 .OrderBy(a => a.sortOrder).ToListAsync();
             for (int i = 0; i < items.Count; i = i + 1) {
@@ -470,7 +470,7 @@ public class DataController : AdminController {
         StrMap map = new StrMap();
         if (rowCount <= 0 || res == null) { return map; }
         if (c.dictType.Length > 0) {
-            List<SysDictItem> items = await this.SysDictItem.ByTypeCodeActive(c.dictType);
+            List<SysDictItem> items = await new SysDictItemDao(this.Held()).ByTypeCodeActive(c.dictType);
             for (int i = 0; i < items.Count; i = i + 1) {
                 map.Set(items[i].value, items[i].label);
             }

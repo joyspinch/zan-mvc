@@ -31,8 +31,8 @@ public class ProfileController : AdminController {
         if (me == null) { this.Fail(403, "0403", "登录状态已失效"); return; }
         StringBuilder roleText = new StringBuilder();
         if (this.DbReady()) {
-            List<SysRole> roles = await this.SysRole.AllInTenant(me.tenantId);
-            List<SysUserRole> mine = await this.SysUserRole.ByUserId(me.id);
+            List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(me.tenantId);
+            List<SysUserRole> mine = await new SysUserRoleDao(this.Held()).ByUserId(me.id);
             for (int i = 0; i < mine.Count; i = i + 1) {
                 for (int j = 0; j < roles.Count; j = j + 1) {
                     if (roles[j].id == mine[i].roleId) {
@@ -150,7 +150,7 @@ public class ProfileController : AdminController {
         string email = this.In("email");
         string mobile = this.In("mobile");
         int id = me.id;
-        int n = await this.SysUser.UpdatePersonal(id, nickname, email, mobile, WebApp.NowSeconds());
+        int n = await new SysUserDao(this.Held()).UpdatePersonal(id, nickname, email, mobile, WebApp.NowSeconds());
         await this.Note("修改个人资料", me.username, n > 0, "");
         this.Saved("资料已保存");
     }
@@ -177,7 +177,7 @@ public class ProfileController : AdminController {
             return;
         }
         int id = me.id;
-        int n = await this.SysUser.ResetPassword(id,
+        int n = await new SysUserDao(this.Held()).ResetPassword(id,
             AuthUser.NewHash(next), WebApp.NowSeconds());
         if (n > 0) { AuthUser.Forget(Convert.ToString(id)); }
         await this.Note("修改密码", me.username, n > 0, "");
@@ -191,10 +191,10 @@ public class ProfileController : AdminController {
         SysUser me = await this.Admin();
         if (me == null) { this.Fail(403, "0403", "登录状态已失效"); return; }
         int uid = me.id;
-        int n = await this.SysUser.BumpTokenVersion(uid);
+        int n = await new SysUserDao(this.Held()).BumpTokenVersion(uid);
         if (n <= 0) { this.Fail(500, "2001", "会话刷新失败，请稍后重试"); return; }
         AuthUser.Forget(Convert.ToString(uid));
-        SysUser fresh = await this.SysUser.ById(uid);
+        SysUser fresh = await new SysUserDao(this.Held()).ById(uid);
         if (fresh == null || fresh.status != AuthUser.Active) {
             this.Ctx().SetCookie(Cfg.Auth.cookieName, "", 0);
             this.Fail(403, "0403", "账号状态异常，请重新登录");
@@ -234,7 +234,7 @@ public class ProfileController : AdminController {
                 this.Fail(400, "0004", "6 位动态验证码不正确");
                 return;
             }
-            int _d = await this.SysUser.Update()
+            int _d = await new SysUserDao(this.Held()).Update()
                 .Set(a => a.mfaEnabled, 0)
                 .Set(a => a.mfaSecretEnc, "")
                 .Set(a => a.mfaRecoveryHashes, "")
@@ -256,7 +256,7 @@ public class ProfileController : AdminController {
         string enc = SettingsCrypto.Encrypt(secret);
         List<string> recCodes = AuthUser.GenerateRecoveryCodes(8);
         string recHashes = AuthUser.HashRecoveryCodesCsv(recCodes);
-        int _e = await this.SysUser.Update()
+        int _e = await new SysUserDao(this.Held()).Update()
             .Set(a => a.mfaEnabled, 1)
             .Set(a => a.mfaSecretEnc, enc)
             .Set(a => a.mfaRecoveryHashes, recHashes)

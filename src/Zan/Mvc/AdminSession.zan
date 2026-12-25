@@ -36,7 +36,7 @@ public class AdminSession {
         long version = PermTable.UserVersion(uid);
         if (this.who != null && this.whoVersion == version) { return this.who; }
         if (this.owner.Held() == null) { this.owner.Fail(503, "2001", "数据库不可用"); }
-        SysUser me = await this.owner.SysUser.ById(Filter.ToInt(uid, 0));
+        SysUser me = await new SysUserDao(this.owner.Held()).ById(Filter.ToInt(uid, 0));
         if (me == null || me.status != AuthUser.Active) {
             this.owner.Fail(403, "0403", "该账号无法登录管理后台");
         }

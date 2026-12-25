@@ -12,6 +12,8 @@ using Zan.Mvc.Security;
 using Zan.Mvc.Services;
 using Zan.Mvc;
 
+using Zan.Mvc.Dao;
+
 namespace Zan.Mvc.Api;
 
 /* 通用前端壳认证与个人偏好控制器（规范前缀 /api/shell/...）：
@@ -98,7 +100,7 @@ public class AdminUiAuthController : AdminController {
         string recHashes = AuthUser.HashRecoveryCodesCsv(recCodes);
         int uidInt = me.id;
         long now = WebApp.NowSeconds();
-        int _n = await this.SysUser.Update()
+        int _n = await new SysUserDao(this.Held()).Update()
             .Set(a => a.mfaEnabled, 1)
             .Set(a => a.mfaSecretEnc, enc)
             .Set(a => a.mfaRecoveryHashes, recHashes)
@@ -141,7 +143,7 @@ public class AdminUiAuthController : AdminController {
         }
         int uidInt = me.id;
         long now = WebApp.NowSeconds();
-        int _n = await this.SysUser.Update()
+        int _n = await new SysUserDao(this.Held()).Update()
             .Set(a => a.mfaEnabled, 0)
             .Set(a => a.mfaSecretEnc, "")
             .Set(a => a.mfaRecoveryHashes, "")
@@ -198,7 +200,7 @@ public class AdminUiAuthController : AdminController {
 
         SysUser u = null;
         if (userName.Length > 0) {
-            u = await this.SysUser.ByTenantUsername(tenantId, userName);
+            u = await new SysUserDao(this.Held()).ByTenantUsername(tenantId, userName);
         } else {
             IDbConnection db = this.Held();
             if (db != null) {
@@ -292,7 +294,7 @@ public class AdminUiAuthController : AdminController {
 
         SysUser u = null;
         if (userName.Length > 0) {
-            u = await this.SysUser.ByTenantUsername(tenantId, userName);
+            u = await new SysUserDao(this.Held()).ByTenantUsername(tenantId, userName);
         } else {
             IDbConnection db = this.Held();
             if (db != null) {
@@ -315,7 +317,7 @@ public class AdminUiAuthController : AdminController {
             return;
         }
 
-        int n = await this.SysUser.ResetPassword(u.id, AuthUser.NewHash(newPassword), WebApp.NowSeconds());
+        int n = await new SysUserDao(this.Held()).ResetPassword(u.id, AuthUser.NewHash(newPassword), WebApp.NowSeconds());
         if (n <= 0) {
             AdminUiProtocol.Error(this, 500, "2001", "密码重设失败，请稍后重试");
             return;
@@ -410,7 +412,7 @@ public class AdminUiAuthController : AdminController {
         row.message = message;
         row.createdAt = WebApp.NowSeconds();
         try {
-            int _id = await this.SysLoginLog.Insert(row).ExecuteIdentityAsync();
+            int _id = await new SysLoginLogDao(this.Held()).Insert(row).ExecuteIdentityAsync();
         } catch (Exception _ex) {
             /* 登录日志写入失败不阻断登录主流程。 */
         }
@@ -421,7 +423,7 @@ public class AdminUiAuthController : AdminController {
             int uidInt = Filter.ToInt(this.uid, 0);
             if (uidInt > 0 && this.DbReady()) {
                 try {
-                    int _n = await this.SysUser.BumpTokenVersion(uidInt);
+                    int _n = await new SysUserDao(this.Held()).BumpTokenVersion(uidInt);
                 } catch (Exception _ex) {
                     /* 忽略数据库不可用或未建表态，仍清 Cookie。 */
                 }
@@ -492,9 +494,9 @@ public class AdminUiAuthController : AdminController {
         int tid = this.TenantId();
         if (this.DbReady() && this.uid.Length > 0) {
             try {
-                SysSiteSetting sTheme = await this.SysSiteSetting.ByTenantName(tid, "adminui.theme." + this.uid);
+                SysSiteSetting sTheme = await new SysSiteSettingDao(this.Held()).ByTenantName(tid, "adminui.theme." + this.uid);
                 if (sTheme != null && sTheme.value != null) { theme = sTheme.value; }
-                SysSiteSetting sCfg = await this.SysSiteSetting.ByTenantName(tid, "adminui.config." + this.uid);
+                SysSiteSetting sCfg = await new SysSiteSettingDao(this.Held()).ByTenantName(tid, "adminui.config." + this.uid);
                 if (sCfg != null && sCfg.value != null) { cfg = sCfg.value; }
             } catch (Exception _ex) {
                 /* 未初始化 sys_site_setting 时降级返回空串，前端回退本地默认主题。 */
@@ -519,9 +521,9 @@ public class AdminUiAuthController : AdminController {
             string key = (field == "Theme" ? "adminui.theme." : "adminui.config.") + this.uid;
             long now = WebApp.NowSeconds();
             try {
-                SysSiteSetting existing = await this.SysSiteSetting.ByTenantName(tid, key);
+                SysSiteSetting existing = await new SysSiteSettingDao(this.Held()).ByTenantName(tid, key);
                 if (existing != null) {
-                    int _u = await this.SysSiteSetting.UpdateValueById(existing.id, val, now);
+                    int _u = await new SysSiteSettingDao(this.Held()).UpdateValueById(existing.id, val, now);
                 } else {
                     SysSiteSetting row = new SysSiteSetting();
                     row.tenantId = tid;
@@ -533,7 +535,7 @@ public class AdminUiAuthController : AdminController {
                     row.tip = "adminUI 用户界面偏好";
                     row.sortOrder = 999;
                     row.updatedAt = now;
-                    int _ins = await this.SysSiteSetting.Insert(row).ExecuteIdentityAsync();
+                    int _ins = await new SysSiteSettingDao(this.Held()).Insert(row).ExecuteIdentityAsync();
                 }
             } catch (Exception _ex) {
                 /* 降级：配置存储异常时不阻断前端正常使用。 */
@@ -545,7 +547,7 @@ public class AdminUiAuthController : AdminController {
     private async int FirstRoleId(int userId) {
         if (userId <= 0 || !this.DbReady()) { return 0; }
         try {
-            List<SysUserRole> rs = await this.SysUserRole.ByUserId(userId);
+            List<SysUserRole> rs = await new SysUserRoleDao(this.Held()).ByUserId(userId);
             if (rs != null && rs.Count > 0) { return rs[0].roleId; }
         } catch (Exception _ex) {
             /* 忽略未建表降级态。 */

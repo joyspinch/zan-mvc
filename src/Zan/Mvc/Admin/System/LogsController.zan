@@ -105,8 +105,8 @@ public class LogsController : AdminController {
         List<int> actors = await this.Actors(sc);
 
         int tenantId = this.TenantId();
-        int total = await this.SysOperationLog.CountByInTenant(tenantId, conds, byActor, actors);
-        List<SysOperationLog> rows = await this.SysOperationLog.PagedListByInTenant(tenantId, conds, byActor, actors, q.Skip(), q.Limit());
+        int total = await new SysOperationLogDao(this.Held()).CountByInTenant(tenantId, conds, byActor, actors);
+        List<SysOperationLog> rows = await new SysOperationLogDao(this.Held()).PagedListByInTenant(tenantId, conds, byActor, actors, q.Skip(), q.Limit());
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
         for (int i = 0; i < rows.Count; i = i + 1) {
@@ -211,8 +211,8 @@ public class LogsController : AdminController {
         bool nothing = !sc.Any() && actors.Count == 0;
 
         int tenantId = this.TenantId();
-        int total = await this.SysLoginLog.CountScopedInTenant(tenantId, kw, byActor, actors, nothing);
-        List<SysLoginLog> rows = await this.SysLoginLog.PagedScopedInTenant(tenantId, kw, byActor, actors, nothing, q.Skip(), q.Limit());
+        int total = await new SysLoginLogDao(this.Held()).CountScopedInTenant(tenantId, kw, byActor, actors, nothing);
+        List<SysLoginLog> rows = await new SysLoginLogDao(this.Held()).PagedScopedInTenant(tenantId, kw, byActor, actors, nothing, q.Skip(), q.Limit());
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
         for (int i = 0; i < rows.Count; i = i + 1) {
@@ -255,13 +255,13 @@ public class LogsController : AdminController {
             return;
         }
         if (kind == "login") {
-            int n = await this.SysLoginLog.ClearTenant(this.TenantId());
+            int n = await new SysLoginLogDao(this.Held()).ClearTenant(this.TenantId());
             await this.Note("清空登录日志", "", true,
                 Convert.ToString(n) + " 条");
             this.Saved("登录日志已清空");
             return;
         }
-        int n = await this.SysOperationLog.ClearTenant(this.TenantId());
+        int n = await new SysOperationLogDao(this.Held()).ClearTenant(this.TenantId());
         await this.Note("清空操作日志", "", true,
             Convert.ToString(n) + " 条");
         this.Saved("操作日志已清空");
@@ -282,7 +282,7 @@ public class LogsController : AdminController {
         List<int> actors = await this.Actors(sc);
 
         int tenantId = this.TenantId();
-        List<SysOperationLog> rows = await this.SysOperationLog.PagedListByInTenant(tenantId, conds, byActor, actors, 0, 5000);
+        List<SysOperationLog> rows = await new SysOperationLogDao(this.Held()).PagedListByInTenant(tenantId, conds, byActor, actors, 0, 5000);
         StringBuilder sb = new StringBuilder();
         sb.Append("ID,操作人,操作,路由,目标,详情,IP,时间,结果\r\n");
         for (int i = 0; i < rows.Count; i = i + 1) {
@@ -314,7 +314,7 @@ public class LogsController : AdminController {
         bool nothing = !sc.Any() && actors.Count == 0;
 
         int tenantId = this.TenantId();
-        List<SysLoginLog> rows = await this.SysLoginLog.PagedScopedInTenant(tenantId, kw, byActor, actors, nothing, 0, 5000);
+        List<SysLoginLog> rows = await new SysLoginLogDao(this.Held()).PagedScopedInTenant(tenantId, kw, byActor, actors, nothing, 0, 5000);
         StringBuilder sb = new StringBuilder();
         sb.Append("ID,账号,IP,客户端,时间,说明,结果\r\n");
         for (int i = 0; i < rows.Count; i = i + 1) {
@@ -337,13 +337,13 @@ public class LogsController : AdminController {
         int tenantId = this.TenantId();
         if (sc.Mine()) {
             int mine = sc.UserId();
-            SysUser u = await this.SysUser.Where(a => a.id == mine && a.tenantId == tenantId).FirstAsync();
+            SysUser u = await new SysUserDao(this.Held()).Where(a => a.id == mine && a.tenantId == tenantId).FirstAsync();
             List<SysUser> res = new List<SysUser>();
             if (u != null) { res.Add(u); }
             return res;
         }
         List<int> depts = sc.Depts();
-        return await this.SysUser.ByDeptIdsInTenant(tenantId, depts);
+        return await new SysUserDao(this.Held()).ByDeptIdsInTenant(tenantId, depts);
     }
 
     /* 请求可读的操作归属者；空返回 [-1] 使过滤无匹配；被删账号（或系统 userId=0）留下的行仅全部数据角色可见。 */

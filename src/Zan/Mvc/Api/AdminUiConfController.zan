@@ -11,6 +11,8 @@ using Zan.Mvc.Security;
 using Zan.Mvc.Services;
 using Zan.Mvc;
 
+using Zan.Mvc.Dao;
+
 namespace Zan.Mvc.Api;
 
 /* 通用前端壳元数据、动态菜单路由与全局字典控制器（规范前缀 /api/shell/...）：
@@ -329,12 +331,12 @@ public class AdminUiConfController : AdminController {
 
         if (this.DbReady()) {
             try {
-                List<SysDictType> types = await this.SysDictType.AllActive();
+                List<SysDictType> types = await new SysDictTypeDao(this.Held()).AllActive();
                 for (int i = 0; i < types.Count; i = i + 1) {
                     SysDictType dt = types[i];
                     if (dt.code == null || dt.code.Length == 0) { continue; }
                     if (dt.code == "Status") { hasStatus = true; }
-                    List<SysDictItem> items = await this.SysDictItem.ByTypeCodeActive(dt.code);
+                    List<SysDictItem> items = await new SysDictItemDao(this.Held()).ByTypeCodeActive(dt.code);
                     w.WritePropertyName(dt.code);
                     w.WriteStartObject();
                     w.WriteProperty("DictName", dt.name != null && dt.name.Length > 0 ? dt.name : dt.code);

@@ -1,6 +1,6 @@
 using System;
 
-namespace Zan.Mvc.Modules.Crud.Engine;
+namespace Zan.Mvc.View;
 
 /* 行/批状态流转前置守卫规则：限制 field 变更（或变更为 toValue，空串=任意目标值）时，原值必须落在 allowedFromCsv（逗号分隔）内。 */
 public class CrudStatusRule {

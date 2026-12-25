@@ -157,7 +157,7 @@ public class DepartmentsController : AdminController {
         int myDept = (await this.Admin()).departmentId;
         int mine = sc.UserId();
 
-        List<SysDepartment> rows = await this.SysDepartment
+        List<SysDepartment> rows = await new SysDepartmentDao(this.Held())
             .Where(a => a.tenantId == tenantId)
             .WhereIf(sc.ByDept(), a => scoped.Contains(a.id))
             .WhereIf(sc.Mine(), a => a.id == myDept)
@@ -198,7 +198,7 @@ public class DepartmentsController : AdminController {
         int myDept = (await this.Admin()).departmentId;
         int mine = sc.UserId();
 
-        List<SysDepartment> rows = await this.SysDepartment
+        List<SysDepartment> rows = await new SysDepartmentDao(this.Held())
             .Where(a => a.tenantId == tenantId)
             .WhereIf(sc.ByDept(), a => scoped.Contains(a.id))
             .WhereIf(sc.Mine(), a => a.id == myDept)
@@ -308,7 +308,7 @@ public class DepartmentsController : AdminController {
         DataScope sc = await this.Scope();
         List<int> scoped = sc.Depts();
         int myDept = (await this.Admin()).departmentId;
-        List<SysDepartment> all = await this.SysDepartment
+        List<SysDepartment> all = await new SysDepartmentDao(this.Held())
             .Where(a => a.tenantId == tenantId)
             .WhereIf(sc.ByDept(), a => scoped.Contains(a.id))
             .WhereIf(sc.Mine(), a => a.id == myDept)
@@ -390,7 +390,7 @@ public class DepartmentsController : AdminController {
     [Description("部门角色表单配置")]
     public async void RolesConf() {
         int tenantId = this.TenantId();
-        List<SysRole> roles = await this.SysRole.AllInTenant(tenantId);
+        List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(tenantId);
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
         w.WriteProperty("title", "分配部门继承角色");
@@ -436,7 +436,7 @@ public class DepartmentsController : AdminController {
     public async void RolesEdit() {
         int id = this.InInt("id", 0);
         SysDepartment dept = await this.Reach(id);
-        List<SysDepartmentRole> mine = await this.SysDepartmentRole
+        List<SysDepartmentRole> mine = await new SysDepartmentRoleDao(this.Held())
             .Where(a => a.departmentId == dept.id).ToListAsync();
         string inheritVal = "1";
         if (mine.Count > 0) {
@@ -481,7 +481,7 @@ public class DepartmentsController : AdminController {
             return;
         }
         if (parentId > 0) {
-            List<SysDepartment> allDepts = await this.SysDepartment.AllInTenant(tenantId);
+            List<SysDepartment> allDepts = await new SysDepartmentDao(this.Held()).AllInTenant(tenantId);
             bool parentExists = false;
             for (int i = 0; i < allDepts.Count; i = i + 1) {
                 if (allDepts[i].id == parentId) { parentExists = true; break; }
@@ -508,7 +508,7 @@ public class DepartmentsController : AdminController {
         await this.Parented(parentId);
         if (id > 0) {
             SysDepartment dept = await this.Reach(id);
-            int n = await this.SysDepartment.UpdateBasic(id, name, code, parentId, sortOrder, status);
+            int n = await new SysDepartmentDao(this.Held()).UpdateBasic(id, name, code, parentId, sortOrder, status);
             if (n > 0 && dept.parentId != parentId) { AuthUser.ForgetAll(); }
             await this.Note("编辑部门", name, n > 0, "");
             this.Saved("部门已保存");
@@ -529,7 +529,7 @@ public class DepartmentsController : AdminController {
         dept.leaderUserId = 0;
         dept.createdAt = WebApp.NowSeconds();
         dept.updatedAt = dept.createdAt;
-        int newId = await this.SysDepartment.Insert(dept).ExecuteIdentityAsync();
+        int newId = await new SysDepartmentDao(this.Held()).Insert(dept).ExecuteIdentityAsync();
         if (newId > 0) { AuthUser.ForgetAll(); }
         await this.Note("新增部门", name, newId > 0, "");
         this.Saved("部门已创建");
@@ -545,8 +545,8 @@ public class DepartmentsController : AdminController {
         SysUser me = await this.Admin();
         string picked = this.In("roleIds");
         int inheritChildren = this.InInt("inheritChildren", 1) == 0 ? 0 : 1;
-        List<SysRole> roles = await this.SysRole.AllInTenant(tenantId);
-        List<SysDepartmentRole> current = await this.SysDepartmentRole
+        List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(tenantId);
+        List<SysDepartmentRole> current = await new SysDepartmentRoleDao(this.Held())
             .Where(a => a.departmentId == id).ToListAsync();
         if (me.isSuper != 1) {
             DataScope callerScope = await this.Scope();
@@ -565,7 +565,7 @@ public class DepartmentsController : AdminController {
             }
         }
         if (!await this.Begin()) { this.Fail(503, "2001", "数据库不可用"); return; }
-        int _cleared = await this.SysDepartmentRole.Delete()
+        int _cleared = await new SysDepartmentRoleDao(this.Held()).Delete()
             .Where(a => a.departmentId == id).ExecuteAffrowsAsync();
         int granted = 0;
         for (int i = 0; i < roles.Count; i = i + 1) {
@@ -574,7 +574,7 @@ public class DepartmentsController : AdminController {
             link.departmentId = id;
             link.roleId = roles[i].id;
             link.inheritChildren = inheritChildren;
-            int inserted = await this.SysDepartmentRole.Insert(link).ExecuteAffrowsAsync();
+            int inserted = await new SysDepartmentRoleDao(this.Held()).Insert(link).ExecuteAffrowsAsync();
             if (inserted != 1) { throw new Exception("department role was not saved"); }
             granted = granted + 1;
         }
@@ -593,21 +593,21 @@ public class DepartmentsController : AdminController {
         int id = this.InInt("id", 0);
         int tenantId = this.TenantId();
         SysDepartment dept = await this.Reach(id);
-        int kids = await this.SysDepartment
+        int kids = await new SysDepartmentDao(this.Held())
             .Where(a => a.parentId == id && a.tenantId == tenantId)
             .CountAsync();
         if (kids > 0) {
             this.Fail(400, "0004", "请先删除下级部门");
             return;
         }
-        int members = await this.SysUser.Where(a => a.departmentId == id && a.tenantId == tenantId).CountAsync();
+        int members = await new SysUserDao(this.Held()).Where(a => a.departmentId == id && a.tenantId == tenantId).CountAsync();
         if (members > 0) {
             this.Fail(400, "0004", "还有 " + Convert.ToString(members)
                 + " 个账号属于该部门");
             return;
         }
-        int n = await this.SysDepartment.Delete().Where(a => a.id == id && a.tenantId == tenantId).ExecuteAffrowsAsync();
-        int _r = await this.SysDepartmentRole.Delete().Where(a => a.departmentId == id)
+        int n = await new SysDepartmentDao(this.Held()).Delete().Where(a => a.id == id && a.tenantId == tenantId).ExecuteAffrowsAsync();
+        int _r = await new SysDepartmentRoleDao(this.Held()).Delete().Where(a => a.departmentId == id)
             .ExecuteAffrowsAsync();
         AuthUser.ForgetAll();
         await this.Note("删除部门", dept.name, n > 0, "");
@@ -627,7 +627,7 @@ public class DepartmentsController : AdminController {
         List<int> scoped = sc.Depts();
         int mine = sc.UserId();
 
-        List<SysDepartment> allDepts = await this.SysDepartment
+        List<SysDepartment> allDepts = await new SysDepartmentDao(this.Held())
             .Where(a => a.tenantId == tenantId)
             .OrderBy(a => a.sortOrder).ToListAsync();
         Dictionary<int, string> deptNames = new Dictionary<int, string>();
@@ -635,7 +635,7 @@ public class DepartmentsController : AdminController {
             deptNames[allDepts[i].id] = allDepts[i].name;
         }
 
-        List<SysUser> users = await this.SysUser
+        List<SysUser> users = await new SysUserDao(this.Held())
             .Where(a => a.tenantId == tenantId)
             .WhereIf(sc.ByDept(), a => scoped.Contains(a.departmentId) || a.departmentId == 0)
             .WhereIf(sc.Mine(), a => a.id == mine)
@@ -698,7 +698,7 @@ public class DepartmentsController : AdminController {
             if (!sc.Any() && u.departmentId > 0 && !sc.Covers(u.id, u.departmentId)) { continue; }
             if (sc.Mine() && u.id != sc.UserId()) { continue; }
             if (u.departmentId == dept.id) { continue; }
-            int n = await this.SysUser.UpdateProfile(
+            int n = await new SysUserDao(this.Held()).UpdateProfile(
                 u.id, u.username, u.nickname, u.email, u.mobile, dept.id, u.status, now);
             if (n > 0) {
                 AuthUser.Forget(Convert.ToString(u.id));
@@ -737,7 +737,7 @@ public class DepartmentsController : AdminController {
         for (int i = 0; i < users.Count; i = i + 1) {
             SysUser u = users[i];
             if (!sc.Any() && !sc.Covers(u.id, u.departmentId)) { continue; }
-            int n = await this.SysUser.UpdateProfile(
+            int n = await new SysUserDao(this.Held()).UpdateProfile(
                 u.id, u.username, u.nickname, u.email, u.mobile, 0, u.status, now);
             if (n > 0) {
                 AuthUser.Forget(Convert.ToString(u.id));
@@ -789,7 +789,7 @@ public class DepartmentsController : AdminController {
 
     /* 请求可操作的部门：跨租户或超范围的读作"不存在"，与列表上同。 */
     private async SysDepartment Reach(int id) {
-        SysDepartment dept = await this.SysDepartment.ById(id);
+        SysDepartment dept = await new SysDepartmentDao(this.Held()).ById(id);
         if (dept == null || dept.tenantId != this.TenantId()) { this.Fail(404, "0404", "部门不存在"); }
         DataScope sc = await this.Scope();
         if (sc.Any()) { return dept; }

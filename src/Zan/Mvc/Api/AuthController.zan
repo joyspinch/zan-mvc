@@ -5,6 +5,8 @@ using Zan.Mvc.Security;
 using Zan.Mvc;
 using Zan.Web;
 
+using Zan.Mvc.Dao;
+
 namespace Zan.Mvc.Api;
 
 /* 认证端点；路由 /api/auth/login、/api/auth/me、/api/auth/logout。 */
@@ -158,7 +160,7 @@ public class AuthController : ApiController {
             if (uidInt > 0 && this.DbReady()) {
                 bool revoked = false;
                 try {
-                    int _n = await this.SysUser.BumpTokenVersion(uidInt);
+                    int _n = await new SysUserDao(this.Held()).BumpTokenVersion(uidInt);
                     revoked = true;
                 } catch (Exception _ex) {
                     MvcFailure.Report(this.BoundTrace(), "mvc.auth.logout_revoke", _ex);

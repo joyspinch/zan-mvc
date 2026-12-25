@@ -4,7 +4,6 @@ using System.Text;
 using Zan.Data.Orm;
 using Zan.Web;
 using Zan.Mvc.Model;
-using Zan.Mvc.Dao;
 using Zan.Mvc.Core;
 using Zan.Mvc.Security;
 using Zan.Mvc.Services;
@@ -15,22 +14,6 @@ namespace Zan.Mvc;
    授权由 [Custom(Authorization=Grant)] 由调度器在到达前拦截；所有管理屏均由 AdminUI SPA
    通过 JSON 协议驱动，不再保留旧服务端 HTML 视图渲染层。 */
 public abstract class AdminController : AppController {
-    public SysDepartmentDao SysDepartment { get { return new SysDepartmentDao(this.Held()); } }
-    public SysDepartmentRoleDao SysDepartmentRole { get { return new SysDepartmentRoleDao(this.Held()); } }
-    public SysDictItemDao SysDictItem { get { return new SysDictItemDao(this.Held()); } }
-    public SysDictTypeDao SysDictType { get { return new SysDictTypeDao(this.Held()); } }
-    public SysJobDao SysJob { get { return new SysJobDao(this.Held()); } }
-    public SysJobLogDao SysJobLog { get { return new SysJobLogDao(this.Held()); } }
-    public BaseRepository<SysMediaFile> SysMediaFile { get { return this.Repo<SysMediaFile>(); } }
-    public SysOperationLogDao SysOperationLog { get { return new SysOperationLogDao(this.Held()); } }
-    public SysRoleDao SysRole { get { return new SysRoleDao(this.Held()); } }
-    public SysRoleGrantDao SysRoleGrant { get { return new SysRoleGrantDao(this.Held()); } }
-    public SysSiteSettingDao SysSiteSetting { get { return new SysSiteSettingDao(this.Held()); } }
-    public SysUserRoleDao SysUserRole { get { return new SysUserRoleDao(this.Held()); } }
-    public SysWikiDocDao SysWikiDoc { get { return new SysWikiDocDao(this.Held()); } }
-    public SysWikiRevisionDao SysWikiRevision { get { return new SysWikiRevisionDao(this.Held()); } }
-    public SysWikiSpaceDao SysWikiSpace { get { return new SysWikiSpaceDao(this.Held()); } }
-
     private AdminSession adminSession;
 
     /* 本次请求所属账号，由 Admin() 解析一次（保留字段供现有子类直接读取）。 */

@@ -1,6 +1,6 @@
 using System;
 
-namespace Zan.Mvc.Modules.Crud.Engine;
+namespace Zan.Mvc.View;
 
 public class ListFilter {
     public string type;

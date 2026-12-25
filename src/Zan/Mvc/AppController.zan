@@ -186,7 +186,7 @@ public abstract class AppController : Controller {
         return this.Held();
     }
 
-    /* 表访问器运行其上的连接：this.SysUser、this.Post 编译为在此连接上的类型化查询。访问器是普通成员无法 await，故这里给的是惰性代理，首条（异步）语句才借出。不构造 DAO、不借还、字段名在编译期校验。
+    /* 表访问器运行其上的连接：new SysUserDao(this.Held())、this.Post 编译为在此连接上的类型化查询。访问器是普通成员无法 await，故这里给的是惰性代理，首条（异步）语句才借出。不构造 DAO、不借还、字段名在编译期校验。
      * 复杂实体方法也由编译器使用同一请求连接派发，业务调用处不构造 DAO 或传递控制器。 */
     public IDbConnection __Conn() {
         return this.Lease();
@@ -525,9 +525,6 @@ public abstract class AppController : Controller {
         return this.Paged(defaultSort, defaultLimit);
     }
 
-    public SysUserDao SysUser { get { return new SysUserDao(this.Held()); } }
-    public SysLoginLogDao SysLoginLog { get { return new SysLoginLogDao(this.Held()); } }
-
     /* 提取本次请求承载的认证令牌（优先 Bearer 请求头，其次会话 Cookie）。 */
     public string RequestAuthToken() {
         HttpContext c = this.Ctx();
@@ -571,7 +568,7 @@ public abstract class AppController : Controller {
         if (id <= 0) { return ""; }
         int ver = -1;
         if (this.Held() != null) {
-            SysUser u = await this.SysUser.ById(id);
+            SysUser u = await new SysUserDao(this.Held()).ById(id);
             if (u != null && u.status == AuthUser.Active) { ver = u.tokenVersion; }
         } else {
             ver = await AuthUser.TokenVersion(this.uid);

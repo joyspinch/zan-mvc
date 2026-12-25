@@ -71,7 +71,7 @@ public class MediaController : AdminController {
     public async void List() {
         if (!this.DataReady()) { return; }
         int tid = this.TenantId();
-        List<SysMediaFile> rows = await this.SysMediaFile
+        List<SysMediaFile> rows = await this.Repo<SysMediaFile>()
             .Where(a => a.tenantId == tid)
             .OrderByDescending(a => a.id)
             .Take(200).ToListAsync();
@@ -109,7 +109,7 @@ public class MediaController : AdminController {
         if (!this.DbReady()) { this.Fail(503, "2001", "数据库不可用"); return; }
         int id = this.InInt("id", 0);
         int tid = this.TenantId();
-        SysMediaFile m = await this.SysMediaFile
+        SysMediaFile m = await this.Repo<SysMediaFile>()
             .Where(a => a.id == id && a.tenantId == tid)
             .FirstAsync();
         if (m == null) { this.Fail(404, "0404", "文件不存在"); return; }
@@ -208,7 +208,7 @@ public class MediaController : AdminController {
                 this.Fail(503, "2001", "数据库不可用");
                 return;
             }
-            if (await this.SysMediaFile.Where(a => a.tenantId == tid && a.path == storedPath).AnyAsync()) {
+            if (await this.Repo<SysMediaFile>().Where(a => a.tenantId == tid && a.path == storedPath).AnyAsync()) {
                 throw new IOException("媒体路径已分配 " + dest);
             }
             long gate = this.LockMedia();
@@ -218,7 +218,7 @@ public class MediaController : AdminController {
             } finally {
                 File.Unlock(gate);
             }
-            int inserted = await this.SysMediaFile.InsertAsync(m);
+            int inserted = await this.Repo<SysMediaFile>().InsertAsync(m);
             if (inserted != 1) { throw new Exception("媒体记录未写入"); }
             committing = true;
             await this.Commit();
@@ -258,7 +258,7 @@ public class MediaController : AdminController {
         bool committing = false;
         int tid = this.TenantId();
         try {
-            SysMediaFile m = await this.SysMediaFile
+            SysMediaFile m = await this.Repo<SysMediaFile>()
                 .Where(a => a.id == id && a.tenantId == tid)
                 .FirstAsync();
             if (m == null) { this.Fail(404, "0404", "文件不存在"); return; }
@@ -273,10 +273,10 @@ public class MediaController : AdminController {
             }
             // 旧记录可能共用原文件名。最后一条引用删除时才移动文件。
             foldedPath = storedPath.ToLower();
-            bool shared = await this.SysMediaFile.Where(a => a.id != id && a.tenantId == tid)
+            bool shared = await this.Repo<SysMediaFile>().Where(a => a.id != id && a.tenantId == tid)
                 .Where(a => a.path.ToLower() == foldedPath).AnyAsync();
             if (!await this.Begin()) { this.Fail(503, "2001", "数据库不可用"); return; }
-            int deleted = await this.SysMediaFile.Delete()
+            int deleted = await this.Repo<SysMediaFile>().Delete()
                 .Where(a => a.id == id && a.tenantId == tid)
                 .Where(a => a.path == storedPath).ExecuteAffrowsAsync();
             if (deleted == 0) { await this.Rollback(); this.Fail(409, "1005", "媒体记录已变更，请刷新后重试"); return; }
@@ -487,7 +487,7 @@ public class MediaController : AdminController {
                 ReportMediaIssue("delete verification unavailable, retained " + staged);
                 return;
             }
-            bool referenced = await this.SysMediaFile.Where(a => a.tenantId == tid && a.path.ToLower() == foldedPath).AnyAsync();
+            bool referenced = await this.Repo<SysMediaFile>().Where(a => a.tenantId == tid && a.path.ToLower() == foldedPath).AnyAsync();
             if (referenced) { RestoreFile(disk, staged); }
             else { RemoveFile(staged); }
         } catch (Exception ex) {

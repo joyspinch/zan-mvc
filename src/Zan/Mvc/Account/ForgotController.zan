@@ -82,11 +82,11 @@ public class ForgotController : AppController {
             return;
         }
         bool done = false;
-        SysUser u = await this.SysUser.ByTenantEmail(tenantId, email);
+        SysUser u = await new SysUserDao(this.Held()).ByTenantEmail(tenantId, email);
         if (u != null) {
             int id = u.id;
             /* 改密码须同时让旧密码开启的会话失效，否则找回的账号仍处于共享状态。 */
-            int n = await this.SysUser.ResetPassword(id, AuthUser.NewHash(pass),
+            int n = await new SysUserDao(this.Held()).ResetPassword(id, AuthUser.NewHash(pass),
                 WebApp.NowSeconds());
             done = n > 0;
             if (done) { AuthUser.Forget(Convert.ToString(id)); }

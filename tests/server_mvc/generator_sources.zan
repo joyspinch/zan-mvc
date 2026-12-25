@@ -172,8 +172,8 @@ class Program {
             "admin controller uses repository and CRUD operations");
         Program.Check(sources[2].Contains("BaseRepository<GenSample>")
             && sources[2].Contains("Select<GenSample>()"), "dao uses ORM API surface");
-        Program.Check(sources[1].Contains("this.SysDictItem.ByTypeCodeActive(")
-            && !sources[1].Contains("new SysDictItemDao("), "dictionary DAO uses inherited property");
+        Program.Check(sources[1].Contains("new SysDictItemDao(this.Held()).ByTypeCodeActive(")
+            && !sources[1].Contains("this.SysDictItem"), "dictionary DAO constructs SysDictItemDao on demand");
         /* 纯 AdminUI JSON 控制器：Index 委托 Conf，绝不生成旧 SSR Layout/Page/Dialog。 */
         Program.Check(sources[1].Contains("public async void Index() {\n        await this.Conf();")
             && sources[1].Contains("public async void Conf()")

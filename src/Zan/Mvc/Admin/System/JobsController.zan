@@ -12,6 +12,8 @@ using Zan.Mvc.Security;
 using Zan.Mvc.Services;
 using Zan.Mvc;
 
+using Zan.Mvc.Dao;
+
 namespace Zan.Mvc.Admin.System;
 
 /* /admin/system/jobs 定时任务——配置驱动屏 + 三个特有动作（执行/
@@ -117,7 +119,7 @@ public class JobsController : CrudScreenController {
 
     /* 删除连带清运行历史，单行和批量删除共用此钩子。 */
     protected override async Task OnDeleted(long id) {
-        int _l = await this.SysJobLog.Delete().Where(a => a.jobId == id)
+        int _l = await new SysJobLogDao(this.Held()).Delete().Where(a => a.jobId == id)
             .ExecuteAffrowsAsync();
         JobHost.Touch();
     }
@@ -132,7 +134,7 @@ public class JobsController : CrudScreenController {
         int id = this.InInt("id", 0);
         IDbConnection db = await this.Conn();
         if (db == null) { this.Fail(503, "2001", "数据库不可用"); return; }
-        SysJob j = await this.SysJob.ById(id);
+        SysJob j = await new SysJobDao(this.Held()).ById(id);
         if (j == null) { this.Fail(404, "0404", "任务不存在"); return; }
         JobRunResult result = null;
         try {
@@ -230,12 +232,12 @@ public class JobsController : CrudScreenController {
         int id = this.InInt("id", 0);
         ListQuery q = this.PagedAny("id", 20);
         int total = id > 0
-            ? await this.SysJobLog.Where(a => a.jobId == id).CountAsync()
-            : await this.SysJobLog.CountAsync();
+            ? await new SysJobLogDao(this.Held()).Where(a => a.jobId == id).CountAsync()
+            : await new SysJobLogDao(this.Held()).CountAsync();
         List<SysJobLog> rows = id > 0
-            ? await this.SysJobLog.Where(a => a.jobId == id)
+            ? await new SysJobLogDao(this.Held()).Where(a => a.jobId == id)
                 .OrderByDescending(a => a.id).Skip(q.Skip()).Take(q.Limit()).ToListAsync()
-            : await this.SysJobLog.OrderByDescending(a => a.id)
+            : await new SysJobLogDao(this.Held()).OrderByDescending(a => a.id)
                 .Skip(q.Skip()).Take(q.Limit()).ToListAsync();
 
         JsonWriter w = new JsonWriter();
@@ -261,9 +263,9 @@ public class JobsController : CrudScreenController {
     [Description("清空运行历史")]
     public async void Clear() {
         int id = this.InInt("id", 0);
-        SysJob j = await this.SysJob.ById(id);
+        SysJob j = await new SysJobDao(this.Held()).ById(id);
         if (j == null) { this.Fail(404, "0404", "任务不存在"); return; }
-        int n = await this.SysJobLog.Delete()
+        int n = await new SysJobLogDao(this.Held()).Delete()
             .Where(a => a.jobId == id).ExecuteAffrowsAsync();
         await this.Note("清空运行历史", j.name, n >= 0,
             Convert.ToString(n) + " 条");

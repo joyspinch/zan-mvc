@@ -11,7 +11,6 @@ using Zan.Mvc.Ai;
 using Zan.Mvc.Core;
 using Zan.Mvc.Dao;
 using Zan.Mvc.Model;
-using Zan.Mvc.Modules.Crud.Controller.Admin.Dev;
 using Zan.Mvc.Security;
 using Zan.Mvc.Services;
 using Zan.Mvc;
@@ -41,7 +40,7 @@ public class CoderController : AdminController {
         bool canCreate = await this.Can((int)PermBit.Create);
         bool canUpdate = await this.Can((int)PermBit.Update);
         bool canDelete = await this.Can((int)PermBit.Delete);
-        List<SysDictType> dicts = await this.SysDictType.Where(a => a.status == 1).ToListAsync();
+        List<SysDictType> dicts = await new SysDictTypeDao(this.Held()).Where(a => a.status == 1).ToListAsync();
 
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
@@ -578,7 +577,7 @@ public class CoderController : AdminController {
         List<SysGenColumn> cols = await this.SysGenColumn
             .Where(a => a.tableId == tableId).OrderBy(a => a.sortOrder)
             .ToListAsync();
-        List<SysDictType> dicts = await this.SysDictType
+        List<SysDictType> dicts = await new SysDictTypeDao(this.Held())
             .Where(a => a.status == 1).ToListAsync();
         List<SysGenTable> tables = await this.SysGenTable.OrderBy(a => a.id)
             .ToListAsync();

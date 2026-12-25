@@ -146,10 +146,10 @@ public class LoginController : AppController {
            登录记账不可用时照旧静默跳过，不把登录结果页变成 503。 */
         try {
             if (user != null && user.Length > 0) {
-                SysUser matched = await c.SysUser.ByTenantUsername(tenantId, user);
+                SysUser matched = await new SysUserDao(c.Held()).ByTenantUsername(tenantId, user);
                 if (matched != null) { row.userId = matched.id; }
             }
-            int _id = await c.SysLoginLog.Insert(row).ExecuteIdentityAsync();
+            int _id = await new SysLoginLogDao(c.Held()).Insert(row).ExecuteIdentityAsync();
         } catch (ApiError dbDown) {
             if (dbDown.Status() != 503) { throw; }
         }

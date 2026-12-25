@@ -2,7 +2,7 @@ using System.Text;
 using System;
 using Zan.Json;
 
-namespace Zan.Mvc.Modules.Crud.Controller.Admin.Dev;
+namespace Zan.Mvc.Admin.Dev;
 
 /* 清洗结果：有效列 + 被丢弃数。 */
 public class ColumnDraft {

@@ -113,7 +113,7 @@ public class DictsController : AdminController {
     [Description("字典类型列表")]
     public async void Types() {
         if (!this.DataReady()) { return; }
-        List<SysDictType> types = await this.SysDictType.All();
+        List<SysDictType> types = await new SysDictTypeDao(this.Held()).All();
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
         for (int i = 0; i < types.Count; i = i + 1) {
@@ -135,11 +135,11 @@ public class DictsController : AdminController {
     [Description("字典条目列表")]
     public async void List() {
         if (!this.DataReady()) { return; }
-        List<SysDictType> types = await this.SysDictType.All();
+        List<SysDictType> types = await new SysDictTypeDao(this.Held()).All();
         string current = this.In("type").Trim();
         if (current.Length == 0 && types.Count > 0) { current = types[0].code; }
         List<SysDictItem> items = current.Length > 0
-            ? await this.SysDictItem.ByTypeCode(current)
+            ? await new SysDictItemDao(this.Held()).ByTypeCode(current)
             : new List<SysDictItem>();
 
         JsonWriter w = new JsonWriter();
@@ -195,7 +195,7 @@ public class DictsController : AdminController {
     [Description("字典类型编辑回显")]
     public async void TypeEdit() {
         int id = this.InInt("id", 0);
-        SysDictType t = await this.SysDictType.ById(id);
+        SysDictType t = await new SysDictTypeDao(this.Held()).ById(id);
         if (t == null) { this.Fail(404, "0404", "字典类型不存在"); }
         AdminUiProtocol.Ok(this,
             "id", t.id, "code", t.code, "name", t.name,
@@ -246,7 +246,7 @@ public class DictsController : AdminController {
     [Description("字典条目编辑回显")]
     public async void Edit() {
         int id = this.InInt("id", 0);
-        SysDictItem it = await this.SysDictItem.ById(id);
+        SysDictItem it = await new SysDictItemDao(this.Held()).ById(id);
         if (it == null) { this.Fail(404, "0404", "字典条目不存在"); }
         AdminUiProtocol.Ok(this,
             "id", it.id, "typeCode", it.typeCode, "label", it.label,
@@ -273,13 +273,13 @@ public class DictsController : AdminController {
         string description = this.In("description");
         int status = this.InInt("status", 1);
         if (status != 1) { status = 0; }
-        SysDictType clash = await this.SysDictType.ByCode(code);
+        SysDictType clash = await new SysDictTypeDao(this.Held()).ByCode(code);
         if (clash != null && clash.id != id) {
             this.Fail(400, "0004", "类型标识 " + code + " 已存在");
             return;
         }
         if (id > 0) {
-            int n = await this.SysDictType.UpdateFields(id, code, name, description, status, WebApp.NowSeconds());
+            int n = await new SysDictTypeDao(this.Held()).UpdateFields(id, code, name, description, status, WebApp.NowSeconds());
             await this.Note("编辑字典类型", code, n > 0, "");
             this.Saved("字典类型已保存");
             return;
@@ -291,7 +291,7 @@ public class DictsController : AdminController {
         t.status = status;
         t.createdAt = WebApp.NowSeconds();
         t.updatedAt = t.createdAt;
-        int newId = await this.SysDictType.Insert(t).ExecuteIdentityAsync();
+        int newId = await new SysDictTypeDao(this.Held()).Insert(t).ExecuteIdentityAsync();
         await this.Note("新增字典类型", code, newId > 0, "");
         this.Saved("字典类型已创建");
     }
@@ -301,12 +301,12 @@ public class DictsController : AdminController {
     [Description("删除字典类型")]
     public async void TypeDelete() {
         int id = this.InInt("id", 0);
-        SysDictType t = await this.SysDictType.ById(id);
+        SysDictType t = await new SysDictTypeDao(this.Held()).ById(id);
         if (t == null) { this.Fail(404, "0404", "字典类型不存在"); return; }
         string code = t.code;
         if (!await this.Begin()) { this.Fail(503, "2001", "数据库不可用"); return; }
-        int n = await this.SysDictType.Delete().Where(a => a.id == id).ExecuteAffrowsAsync();
-        int _i = await this.SysDictItem.DeleteByTypeCode(code);
+        int n = await new SysDictTypeDao(this.Held()).Delete().Where(a => a.id == id).ExecuteAffrowsAsync();
+        int _i = await new SysDictItemDao(this.Held()).DeleteByTypeCode(code);
         await this.Commit();
         await this.Note("删除字典类型", code, n > 0, "");
         this.Saved("字典类型及其条目已删除");
@@ -327,7 +327,7 @@ public class DictsController : AdminController {
         int status = this.InInt("status", 1);
         if (status != 1) { status = 0; }
         if (id > 0) {
-            int n = await this.SysDictItem.UpdateFields(id, typeCode, label, value, sortOrder, status, WebApp.NowSeconds());
+            int n = await new SysDictItemDao(this.Held()).UpdateFields(id, typeCode, label, value, sortOrder, status, WebApp.NowSeconds());
             await this.Note("编辑字典条目", typeCode + "/" + value,
                 n > 0, "");
             this.Saved("字典条目已保存");
@@ -341,7 +341,7 @@ public class DictsController : AdminController {
         it.status = status;
         it.createdAt = WebApp.NowSeconds();
         it.updatedAt = it.createdAt;
-        int newId = await this.SysDictItem.Insert(it).ExecuteIdentityAsync();
+        int newId = await new SysDictItemDao(this.Held()).Insert(it).ExecuteIdentityAsync();
         await this.Note("新增字典条目", typeCode + "/" + value,
             newId > 0, "");
         this.Saved("字典条目已创建");
@@ -352,9 +352,9 @@ public class DictsController : AdminController {
     [Description("删除字典条目")]
     public async void ItemDelete() {
         int id = this.InInt("id", 0);
-        SysDictItem it = await this.SysDictItem.ById(id);
+        SysDictItem it = await new SysDictItemDao(this.Held()).ById(id);
         if (it == null) { this.Fail(404, "0404", "字典条目不存在"); }
-        int n = await this.SysDictItem.Delete().Where(a => a.id == id).ExecuteAffrowsAsync();
+        int n = await new SysDictItemDao(this.Held()).Delete().Where(a => a.id == id).ExecuteAffrowsAsync();
         await this.Note("删除字典条目",
             it.typeCode + "/" + it.value, n > 0, "");
         this.Saved("字典条目已删除");
@@ -379,13 +379,13 @@ public class DictsController : AdminController {
         }
         string field = this.Need("field", "属性");
         string value = this.In("value");
-        SysDictItem it = await this.SysDictItem.ById(id);
+        SysDictItem it = await new SysDictItemDao(this.Held()).ById(id);
         if (it == null) { this.Fail(404, "0404", "字典条目不存在"); }
 
         if (field == "label") {
             if (value.Length == 0) { this.Fail(400, "0004", "显示名不能为空"); }
             if (value.Length > 64) { value = value.Substring(0, 64); }
-            int n = await this.SysDictItem.UpdateLabel(id, value, WebApp.NowSeconds());
+            int n = await new SysDictItemDao(this.Held()).UpdateLabel(id, value, WebApp.NowSeconds());
             await this.Note("编辑字典条目", it.typeCode + "/" + it.value,
                 n > 0, "行内");
             this.Ok("{}");
@@ -395,7 +395,7 @@ public class DictsController : AdminController {
             int sort = this.InInt("value", it.sortOrder);
             if (sort < 0) { sort = 0; }
             if (sort > 9999999) { sort = 9999999; }
-            int n = await this.SysDictItem.UpdateSortOrder(id, sort, WebApp.NowSeconds());
+            int n = await new SysDictItemDao(this.Held()).UpdateSortOrder(id, sort, WebApp.NowSeconds());
             await this.Note("编辑字典条目", it.typeCode + "/" + it.value,
                 n > 0, "行内排序");
             this.Ok("{}");
@@ -404,7 +404,7 @@ public class DictsController : AdminController {
         if (field == "status") {
             int v = 0;
             if (value == "1") { v = 1; }
-            int n = await this.SysDictItem.UpdateStatus(id, v, WebApp.NowSeconds());
+            int n = await new SysDictItemDao(this.Held()).UpdateStatus(id, v, WebApp.NowSeconds());
             await this.Note("编辑字典条目", it.typeCode + "/" + it.value,
                 n > 0, v == 1 ? "启用" : "停用");
             this.Ok("{}");

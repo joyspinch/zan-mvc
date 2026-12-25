@@ -138,7 +138,7 @@ public partial class Gen {
             if (c.dictType.Length > 0 && Safe(c.dictType)) {
                 b.Append("        string " + c.name + "Opts = \"\";\n");
                 b.Append("        List<SysDictItem> " + c.name
-                    + "Items = await this.SysDictItem.ByTypeCodeActive(\""
+                    + "Items = await new SysDictItemDao(this.Held()).ByTypeCodeActive(\""
                     + Literal(c.dictType) + "\");\n");
                 b.Append("        for (int i = 0; i < " + c.name
                     + "Items.Count; i = i + 1) {\n");
@@ -248,7 +248,7 @@ public partial class Gen {
                 b.Append("        lp.Tab(\"是\", \"" + tabCol + "\", \"1\");\n");
                 b.Append("        lp.Tab(\"否\", \"" + tabCol + "\", \"0\");\n");
             } else {
-                b.Append("        List<SysDictItem> tabDict = await this.SysDictItem.ByTypeCodeActive(\""
+                b.Append("        List<SysDictItem> tabDict = await new SysDictItemDao(this.Held()).ByTypeCodeActive(\""
                     + Literal(tabC.dictType) + "\");\n");
                 b.Append("        for (int i = 0; i < tabDict.Count; i = i + 1) {\n");
                 b.Append("            lp.Tab(tabDict[i].label, \"" + tabCol
@@ -307,7 +307,7 @@ public partial class Gen {
             b.Append("\n    /* 字典值合法性：空值看必填，非空必须命中该字典类型的活动项。 */\n");
             b.Append("    async string CheckDict(string typeCode, string label, string value, bool required) {\n");
             b.Append("        if (value.Length == 0) { return required ? \"请选择\" + label : \"\"; }\n");
-            b.Append("        List<SysDictItem> items = await this.SysDictItem.ByTypeCodeActive(typeCode);\n");
+            b.Append("        List<SysDictItem> items = await new SysDictItemDao(this.Held()).ByTypeCodeActive(typeCode);\n");
             b.Append("        for (int i = 0; i < items.Count; i = i + 1) {\n");
             b.Append("            if (items[i].value == value) { return \"\"; }\n");
             b.Append("        }\n");
@@ -333,7 +333,7 @@ public partial class Gen {
             if (c.dictType.Length > 0 && Safe(c.dictType)) {
                 b.Append("        StrMap " + c.name + "Map = new StrMap();\n");
                 b.Append("        List<SysDictItem> " + c.name
-                    + "Items = await this.SysDictItem.ByTypeCodeActive(\""
+                    + "Items = await new SysDictItemDao(this.Held()).ByTypeCodeActive(\""
                     + Literal(c.dictType) + "\");\n");
                 b.Append("        for (int i = 0; i < " + c.name
                     + "Items.Count; i = i + 1) {\n");
@@ -497,7 +497,7 @@ public partial class Gen {
             } else if (dictFed) {
                 b.Append("        w.WritePropertyName(\"options\");\n");
                 b.Append("        w.WriteStartArray();\n");
-                b.Append("        List<SysDictItem> " + c.name + "FItems = await this.SysDictItem.ByTypeCodeActive(\"" + Literal(c.dictType) + "\");\n");
+                b.Append("        List<SysDictItem> " + c.name + "FItems = await new SysDictItemDao(this.Held()).ByTypeCodeActive(\"" + Literal(c.dictType) + "\");\n");
                 b.Append("        for (int i = 0; i < " + c.name + "FItems.Count; i = i + 1) {\n");
                 b.Append("            w.WriteStartObject();\n");
                 b.Append("            w.WriteProperty(\"value\", " + c.name + "FItems[i].value);\n");
