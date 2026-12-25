@@ -1,0 +1,125 @@
+using System;
+using System.Collections.Generic;
+using Zan.Net.External;
+using Zan.Net.Http.Client;
+
+namespace Zan.Mvc.Services;
+
+/* 外部 HTTP/HTTPS 端点客户端独占借还池（挂载于 AppServices 生命周期）：
+   - 按 (tls, host, port, policyTag) 分桶复用已建立 TLS 上下文与 Keep-Alive 连接池的 HttpClient；
+   - 严格遵守 HttpClient 安全冻结契约：UseTls() 与 SetCallPolicy() 仅在新建实例时设置一次，
+     归还时仅执行 ClearHeaders() 与 SetCancelProbe(null)；
+   - 无 AppServices 作用域（独立脚本/单测）时自动退化为单次新建与即时 Dispose，保证零全局静态残留与零 ARC 泄漏。 */
+public class EndpointHttpPool {
+    private static const int MaxEndpoints = 64;
+    private static const int MaxIdlePerEndpoint = 8;
+    private object gate;
+    private Dictionary<string, List<HttpClient>> buckets;
+
+    public EndpointHttpPool() {
+        this.gate = new object();
+        this.buckets = null;
+    }
+
+    public static string KeyOf(bool tls, string host, int port, string tag) {
+        return (tls ? "https://" : "http://")
+            + (host != null ? host : "")
+            + ":" + Convert.ToString(port)
+            + "|" + (tag != null ? tag : "");
+    }
+
+    public HttpClient RentInstance(string key, string host, int port, bool tls, ExternalCallPolicy policy) {
+        lock (this.gate) {
+            if (this.buckets != null) {
+                List<HttpClient> list = null;
+                if (this.buckets.TryGetValue(key, out list) && list != null && list.Count > 0) {
+                    int last = list.Count - 1;
+                    HttpClient hit = list[last];
+                    list.RemoveAt(last);
+                    hit.ClearHeaders();
+                    hit.SetCancelProbe(null);
+                    return hit;
+                }
+            }
+        }
+        HttpClient client = tls ? HttpClient.CreateHttps(host, port) : new HttpClient(host, port);
+        if (policy != null) {
+            client.SetCallPolicy(policy);
+        }
+        return client;
+    }
+
+    public void ReturnInstance(string key, HttpClient client, bool healthy) {
+        if (client == null) { return; }
+        if (!healthy || key == null || key.Length == 0) {
+            client.Dispose();
+            return;
+        }
+        client.ClearHeaders();
+        client.SetCancelProbe(null);
+        bool stored = false;
+        lock (this.gate) {
+            if (this.buckets == null) {
+                this.buckets = new Dictionary<string, List<HttpClient>>();
+            }
+            List<HttpClient> list = null;
+            if (!this.buckets.TryGetValue(key, out list) || list == null) {
+                if (this.buckets.Count < EndpointHttpPool.MaxEndpoints) {
+                    list = new List<HttpClient>();
+                    this.buckets[key] = list;
+                }
+            }
+            if (list != null && list.Count < EndpointHttpPool.MaxIdlePerEndpoint) {
+                list.Add(client);
+                stored = true;
+            }
+        }
+        if (!stored) {
+            client.Dispose();
+        }
+    }
+
+    public void Close() {
+        List<HttpClient> toClose = new List<HttpClient>();
+        lock (this.gate) {
+            if (this.buckets != null) {
+                foreach (string k in this.buckets) {
+                    List<HttpClient> list = null;
+                    if (this.buckets.TryGetValue(k, out list) && list != null) {
+                        for (int i = 0; i < list.Count; i = i + 1) {
+                            if (list[i] != null) { toClose.Add(list[i]); }
+                        }
+                        list.Clear();
+                    }
+                }
+                this.buckets.Clear();
+                this.buckets = null;
+            }
+        }
+        for (int i = 0; i < toClose.Count; i = i + 1) {
+            toClose[i].Dispose();
+        }
+    }
+
+    public static HttpClient RentCurrent(string key, string host, int port, bool tls, ExternalCallPolicy policy) {
+        AppServices s = AppServices.Current();
+        if (s != null && s.HttpPool() != null) {
+            return s.HttpPool().RentInstance(key, host, port, tls, policy);
+        }
+        HttpClient client = tls ? HttpClient.CreateHttps(host, port) : new HttpClient(host, port);
+        if (policy != null) {
+            client.SetCallPolicy(policy);
+        }
+        return client;
+    }
+
+    public static void ReturnCurrent(string key, HttpClient client, bool healthy) {
+        if (client == null) { return; }
+        AppServices s = AppServices.Current();
+        if (s != null && s.HttpPool() != null) {
+            s.HttpPool().ReturnInstance(key, client, healthy);
+            return;
+        }
+        client.Dispose();
+    }
+}

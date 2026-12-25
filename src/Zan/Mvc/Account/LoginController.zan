@@ -3,14 +3,17 @@ using Zan.Data;
 using Zan.Data.Orm;
 using System.Text;
 using Zan.Web;
+
+
+
+using Zan.Mvc;
 using Zan.Mvc.Admin;
 using Zan.Mvc.Core;
 using Zan.Mvc.Dao;
-using Zan.Mvc.Index;
 using Zan.Mvc.Model;
 using Zan.Mvc.Security;
 using Zan.Mvc.Services;
-using Zan.Mvc;
+using Zan.Mvc.View;
 
 namespace Zan.Mvc.Account;
 
@@ -34,7 +37,7 @@ public class LoginController : AppController {
                 this.Ctx().Redirect(OemBrand.WithCompanyQuery(land, OemBrand.LoopbackCompany(ts, comp)));
                 return;
             }
-            string homePath = Routes.PathOf(typeof(Zan.Mvc.Index.IndexController), "Index", Routes.Home);
+            string homePath = Routes.PathOfName("Zan.Mvc.Index.IndexController", "Index", Routes.Home);
             this.Ctx().Redirect(OemBrand.MerchantUrl(ts, homePath, comp));
             return;
         }
@@ -58,7 +61,7 @@ public class LoginController : AppController {
         }
         string homePath = OemBrand.MerchantUrl(
             this.Tenant(),
-            Routes.PathOf(typeof(Zan.Mvc.Index.IndexController), "Index", Routes.Home),
+            Routes.PathOfName("Zan.Mvc.Index.IndexController", "Index", Routes.Home),
             comp);
         await Attempt(this, submitPath, "登录", false, true, homePath);
     }

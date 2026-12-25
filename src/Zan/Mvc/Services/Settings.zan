@@ -2,10 +2,12 @@ using System;
 using Zan.Data;
 using Zan.Data.Orm;
 using Zan.Web;
-using Zan.Mvc.Model;
+
+
+
 using Zan.Mvc.Core;
-using Zan.Mvc.Security;
-using Zan.Mvc;
+using Zan.Mvc.Model;
+using Zan.Mvc.View;
 
 namespace Zan.Mvc.Services;
 
@@ -110,7 +112,7 @@ public class Settings {
             }
         }
         IDbConnection db = connection;
-        if (db == null) { db = await AuthUser.Lease(); }
+        if (db == null) { db = await LeaseDbAsync(); }
         if (db == null) {
             /* 数据库不可用时返回旧缓存，下次读取时重试。 */
             lock (cacheLock) {
@@ -140,7 +142,7 @@ public class Settings {
                 }
             }
         } finally {
-            if (connection == null) { AuthUser.Give(db); }
+            if (connection == null) { GiveDb(db); }
         }
         if (tenantId == 0) {
             Fmt.SetOffsetMinutes(Filter.ToInt(m.Get(SettingKeys.SiteTimezone), 0));
@@ -174,7 +176,7 @@ public class Settings {
             }
         }
         IDbConnection db = connection;
-        if (db == null) { db = await AuthUser.Lease(); }
+        if (db == null) { db = await LeaseDbAsync(); }
         if (db == null) {
             lock (cacheLock) {
                 if (ownCacheByTenant.TryGetValue(tenantId, out cached) && cached != null) { return cached; }
@@ -190,7 +192,7 @@ public class Settings {
                 m.Set(rows[i].name, SettingsCrypto.Decrypt(rows[i].value));
             }
         } finally {
-            if (connection == null) { AuthUser.Give(db); }
+            if (connection == null) { GiveDb(db); }
         }
         lock (cacheLock) {
             ownCacheByTenant[tenantId] = m;
@@ -324,12 +326,12 @@ public class Settings {
         for (int i = 0; i < dkeys.Length; i = i + 1) {
             string val = m.Get(skeys[i]);
             if (tenantId > 0 && skeys[i] == SettingKeys.SiteAnalytics) { val = ""; }
-            if (skeys[i] == SettingKeys.SiteTitle && val.Length == 0) { val = Boot.DefaultSiteTitle(); }
-            else if (skeys[i] == SettingKeys.SiteBrandBadge && val.Length == 0) { val = Boot.DefaultBrandBadge(); }
+            if (skeys[i] == SettingKeys.SiteTitle && val.Length == 0) { val = Cfg.DefaultSiteTitle(); }
+            else if (skeys[i] == SettingKeys.SiteBrandBadge && val.Length == 0) { val = Cfg.DefaultBrandBadge(); }
             else if (skeys[i] == SettingKeys.SiteCtaText && val.Length == 0) { val = "进入控制台"; }
             d.Set(dkeys[i], val);
         }
-        string title = m.GetOr(SettingKeys.SiteTitle, Boot.DefaultSiteTitle());
+        string title = m.GetOr(SettingKeys.SiteTitle, Cfg.DefaultSiteTitle());
         d.Set("brandInitial", Fmt.FirstChar(title));
         string logo = SafeBrandAssetUrl(m.Get(SettingKeys.SiteLogoUrl), true);
         if (logo.Length > 0) { d.Set("brandLogoUrl", logo); }
@@ -340,5 +342,16 @@ public class Settings {
         if (await OnFor(tenantId, SettingKeys.ResetEnabled, true)) {
             d.Set("canReset", "1");
         }
+    }
+
+    private static async IDbConnection LeaseDbAsync() {
+        AppServices s = AppServices.Current();
+        if (s == null || s.Db() == null) { return null; }
+        return await s.Db().Acquire();
+    }
+
+    private static void GiveDb(IDbConnection db) {
+        AppServices s = AppServices.Current();
+        if (s != null && s.Db() != null && db != null) { s.Db().Release(db); }
     }
 }

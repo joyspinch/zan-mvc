@@ -6,14 +6,16 @@ using Zan.Json;
 using Zan.Security.Cryptography;
 using System.Text;
 using Zan.Web;
+
+
+
+using Zan.Mvc;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Ai;
-using Zan.Mvc.Core;
 using Zan.Mvc.Dao;
 using Zan.Mvc.Model;
 using Zan.Mvc.Security;
 using Zan.Mvc.Services;
-using Zan.Mvc;
 
 namespace Zan.Mvc.Admin.Dev;
 
@@ -59,7 +61,7 @@ public class CoderController : AdminController {
         w.WriteProperty("buildUrl", "build");
         w.WriteProperty("previewUrl", "preview");
         w.WriteProperty("ownUrl", "own");
-        w.WriteProperty("dataBaseUrl", Routes.PathOf(typeof(Zan.Mvc.Admin.Monitor.DataController), "Index", Routes.Data));
+        w.WriteProperty("dataBaseUrl", Routes.PathOfName("Zan.Mvc.Admin.Monitor.DataController", "Index", Routes.Data));
         w.WriteProperty("aiReady", aiOn);
         w.WriteProperty("canCreate", canCreate);
         w.WriteProperty("canUpdate", canUpdate);

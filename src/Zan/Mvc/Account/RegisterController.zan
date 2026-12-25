@@ -3,13 +3,16 @@ using Zan.Data.Orm;
 using Zan.Net.Http;
 using Zan.Security.Cryptography;
 using Zan.Web;
+
+
+
+using Zan.Mvc;
 using Zan.Mvc.Core;
 using Zan.Mvc.Dao;
-using Zan.Mvc.Index;
 using Zan.Mvc.Model;
 using Zan.Mvc.Security;
 using Zan.Mvc.Services;
-using Zan.Mvc;
+using Zan.Mvc.View;
 
 namespace Zan.Mvc.Account;
 
@@ -130,7 +133,7 @@ public class RegisterController : AppController {
         string token = await AuthUser.LoginInTenant(tenantId, user, pass);
         if (token.Length > 0) {
             this.Ctx().SetCookie(Cfg.Auth.cookieName, token, Cfg.Auth.ttlSeconds);
-            string homePath = Routes.PathOf(typeof(Zan.Mvc.Index.IndexController), "Index", Routes.Home);
+            string homePath = Routes.PathOfName("Zan.Mvc.Index.IndexController", "Index", Routes.Home);
             this.Ctx().Redirect(OemBrand.MerchantUrl(ts, homePath, this.In("company")));
             return;
         }

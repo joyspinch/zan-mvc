@@ -7,7 +7,6 @@ using Zan.Data.Postgres;
 using Zan.Data.Redis;
 using Zan.Data.Sqlite;
 using Zan.Data.SqlServer;
-using Zan.Mvc.Services;
 
 namespace Zan.Mvc.Core;
 

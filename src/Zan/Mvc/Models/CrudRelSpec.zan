@@ -1,0 +1,14 @@
+using System;
+
+namespace Zan.Mvc;
+
+/* 声明式关联表批量回填描述（禁止 SQL JOIN，统一走单表 WhereIn + 内存键控缝合）。 */
+public class CrudRelSpec {
+    public string fkCol = "";
+    public string targetTable = "";
+    public string targetKeyCol = "id";
+    public string labelCol = "";
+    public string intoCol = "";
+    public string fallback = "";
+    public string scopeCol = "";
+}

@@ -7,6 +7,7 @@ using Zan.Mvc.Core;
 using Zan.Mvc.Model;
 using Zan.Mvc.Dao;
 using Zan.Mvc.Security;
+using Zan.Mvc;
 
 class Program {
     static int failures;

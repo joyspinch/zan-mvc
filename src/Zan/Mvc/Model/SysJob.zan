@@ -1,7 +1,9 @@
 using System;
 using Zan.Data.Orm;
-using Zan.Mvc.Services;
-using Zan.Mvc;
+
+
+
+using Zan.Mvc.View;
 
 namespace Zan.Mvc.Model;
 
@@ -47,9 +49,9 @@ public class SysJob : RowView {
         row.Set("id", Convert.ToString(this.id));
         row.Set("name", this.name);
         row.Set("kind", this.kind);
-        row.Set("kindText", JobHost.KindName(this.kind));
+        row.Set("kindText", SysJob.KindName(this.kind));
         row.Set("intervalSec", Convert.ToString(this.intervalSec));
-        row.Set("intervalText", JobHost.IntervalText(this.intervalSec));
+        row.Set("intervalText", SysJob.IntervalText(this.intervalSec));
         row.Set("paramText", this.ParamText());
         row.Set("runCount", Convert.ToString(this.runCount));
         if (this.enabled == 1) { row.Set("enabledChecked", "checked"); }
@@ -68,8 +70,35 @@ public class SysJob : RowView {
 
     public string ParamText() {
         if (this.kind == "log.cleanup") {
-            return "保留 " + JobHost.NormalizeParam(this.kind, this.param) + " 天";
+            return "保留 " + SysJob.NormalizeParam(this.kind, this.param) + " 天";
         }
         return "—";
+    }
+
+    public static string KindName(string kind) {
+        if (kind == "ping") { return "存活心跳"; }
+        if (kind == "log.cleanup") { return "日志清理"; }
+        return kind;
+    }
+
+    public static string NormalizeParam(string kind, string param) {
+        if (kind == "log.cleanup") {
+            int days = 30;
+            if (param != null && param.Length > 0) {
+                int parsed = 0;
+                if (int.TryParse(param.Trim(), out parsed)) { days = parsed; }
+            }
+            if (days < 1) { days = 1; }
+            if (days > 365) { days = 365; }
+            return Convert.ToString(days);
+        }
+        return "";
+    }
+
+    public static string IntervalText(int sec) {
+        if (sec % 86400 == 0) { return "每 " + Convert.ToString(sec / 86400) + " 天"; }
+        if (sec % 3600 == 0) { return "每 " + Convert.ToString(sec / 3600) + " 小时"; }
+        if (sec % 60 == 0) { return "每 " + Convert.ToString(sec / 60) + " 分钟"; }
+        return "每 " + Convert.ToString(sec) + " 秒";
     }
 }

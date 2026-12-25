@@ -1,6 +1,5 @@
 using Zan.Data;
 using Zan.Data.Orm;
-using Zan.Mvc.Core;
 
 namespace Zan.Mvc.Model;
 

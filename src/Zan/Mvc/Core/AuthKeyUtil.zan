@@ -1,0 +1,66 @@
+using System;
+using System.Collections.Generic;
+using Zan.Security.Cryptography;
+
+namespace Zan.Mvc.Core;
+
+/* 对称加密密钥派生与 Base64Url 编解码共享原语（供 AuthToken 与 SettingsCrypto 共用，避免跨层循环）。 */
+public class AuthKeyUtil {
+    private static object keyLock = new object();
+    private static string cachedSecret = "";
+    private static byte[] cachedKey = null;
+
+    public static bool Ready() {
+        return Cfg.Auth.secret != null && Cfg.Auth.secret.Length >= 32;
+    }
+
+    public static byte[] Key() {
+        string secret = Cfg.Auth.secret != null ? Cfg.Auth.secret : "";
+        lock (AuthKeyUtil.keyLock) {
+            if (AuthKeyUtil.cachedKey != null && AuthKeyUtil.cachedSecret == secret) {
+                return AuthKeyUtil.cachedKey;
+            }
+            byte[] derived = Sha256.Hash(secret, secret.Length);
+            AuthKeyUtil.cachedSecret = secret;
+            AuthKeyUtil.cachedKey = derived;
+            return derived;
+        }
+    }
+
+    public static string EncodeUrl(string raw, int len) {
+        string b64 = Base64.Encode(raw, len);
+        int end = b64.Length;
+        while (end > 0 && (b64[end - 1] & 255) == 61) {
+            end = end - 1;
+        }
+        byte[] buf = new byte[end];
+        for (int i = 0; i < end; i = i + 1) {
+            int c = b64[i] & 255;
+            if (c == 43) { c = 45; }
+            else if (c == 47) { c = 95; }
+            buf[i] = (byte)c;
+        }
+        return buf.ToStr(0, end);
+    }
+
+    public static byte[] DecodeUrl(string text, List<int> outLen) {
+        int n = text.Length;
+        int rem = n & 3;
+        if (rem == 1) { outLen[0] = -1; return new byte[0]; }
+        int pad = rem == 0 ? 0 : (4 - rem);
+        byte[] buf = new byte[n + pad];
+        for (int i = 0; i < n; i = i + 1) {
+            int c = text[i] & 255;
+            if (c == 45) { buf[i] = (byte)43; }
+            else if (c == 95) { buf[i] = (byte)47; }
+            else if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+                buf[i] = (byte)c;
+            } else {
+                outLen[0] = -1;
+                return new byte[0];
+            }
+        }
+        for (int p = 0; p < pad; p = p + 1) { buf[n + p] = (byte)61; }
+        return Base64.Decode(buf.ToStr(0, n + pad), outLen);
+    }
+}

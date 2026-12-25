@@ -6,18 +6,16 @@ using System.Diagnostics;
 using Zan.Security.Cryptography;
 using System.Text;
 using Zan.Web;
-using Zan.Mvc.Model;
-using Zan.Mvc.Dao;
+
+
+
 using Zan.Mvc.Core;
-using Zan.Mvc.Services;
-using Zan.Mvc;
 
 namespace Zan.Mvc.Security;
 
 // 强类型 Token 版本缓存条目实体：将 uid、版本号与到期时间绑定，消除平行列表反模式。
 public class AuthToken {
-    private static string Secret() { return Cfg.Auth.secret; }
-    public static bool Ready() { return Secret().Length >= 32; }
+    public static bool Ready() { return AuthKeyUtil.Ready(); }
 
     public static bool Equal(string actual, string expected) {
         if (actual == null || expected == null) { return false; }
@@ -33,59 +31,11 @@ public class AuthToken {
         return diff == 0;
     }
 
-    private static object keyLock = new object();
-    private static string cachedSecret = "";
-    private static byte[] cachedKey = null;
+    public static string EncodeUrl(string raw, int len) { return AuthKeyUtil.EncodeUrl(raw, len); }
 
-    public static string EncodeUrl(string raw, int len) {
-        string b64 = Base64.Encode(raw, len);
-        int end = b64.Length;
-        while (end > 0 && (b64[end - 1] & 255) == 61) {
-            end = end - 1;
-        }
-        byte[] buf = new byte[end];
-        for (int i = 0; i < end; i = i + 1) {
-            int c = b64[i] & 255;
-            if (c == 43) { c = 45; }       // '+' -> '-'
-            else if (c == 47) { c = 95; }  // '/' -> '_'
-            buf[i] = (byte)c;
-        }
-        return buf.ToStr(0, end);
-    }
+    public static byte[] DecodeUrl(string text, List<int> outLen) { return AuthKeyUtil.DecodeUrl(text, outLen); }
 
-    public static byte[] DecodeUrl(string text, List<int> outLen) {
-        int n = text.Length;
-        int rem = n & 3;
-        if (rem == 1) { outLen[0] = -1; return new byte[0]; }
-        int pad = rem == 0 ? 0 : (4 - rem);
-        byte[] buf = new byte[n + pad];
-        for (int i = 0; i < n; i = i + 1) {
-            int c = text[i] & 255;
-            if (c == 45) { buf[i] = (byte)43; }       // '-' -> '+'
-            else if (c == 95) { buf[i] = (byte)47; }  // '_' -> '/'
-            else if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
-                buf[i] = (byte)c;
-            } else {
-                outLen[0] = -1;
-                return new byte[0];
-            }
-        }
-        for (int p = 0; p < pad; p = p + 1) { buf[n + p] = (byte)61; }
-        return Base64.Decode(buf.ToStr(0, n + pad), outLen);
-    }
-
-    public static byte[] Key() {
-        string secret = Secret();
-        lock (AuthToken.keyLock) {
-            if (AuthToken.cachedKey != null && AuthToken.cachedSecret == secret) {
-                return AuthToken.cachedKey;
-            }
-            byte[] derived = Sha256.Hash(secret, secret.Length);
-            AuthToken.cachedSecret = secret;
-            AuthToken.cachedKey = derived;
-            return derived;
-        }
-    }
+    public static byte[] Key() { return AuthKeyUtil.Key(); }
 
     /* 用 AES-GCM 加密签发 Cookie：版本标记 + uid + 签发时间 + tokenVersion（可选签名 Claims）。不含密码材料，强制登出只需 bump 整数。*/
     public static string Issue(string uid, int tokenVersion, int now) {

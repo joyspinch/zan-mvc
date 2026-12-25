@@ -2,6 +2,9 @@ using System;
 using Zan.Security.Cryptography;
 using System.Text;
 using Zan.Web;
+
+
+
 using Zan.Mvc.Core;
 
 namespace Zan.Mvc.Security;
@@ -114,7 +117,7 @@ public class Totp {
     }
 
     public static string BuildOtpAuthUri(string issuer, string accountName, string base32Secret) {
-        string iss = (issuer != null && issuer.Length > 0) ? issuer : Boot.DefaultSiteTitle();
+        string iss = (issuer != null && issuer.Length > 0) ? issuer : Cfg.DefaultSiteTitle();
         string acc = (accountName != null && accountName.Length > 0) ? accountName : "user";
         return "otpauth://totp/" + Encoding.UrlEncode(iss) + ":" + Encoding.UrlEncode(acc)
             + "?secret=" + base32Secret

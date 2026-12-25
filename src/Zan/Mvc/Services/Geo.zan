@@ -2,9 +2,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System;
 using Zan.Diagnostics;
-using Zan.Mvc.Core;
-using Zan.Mvc.Security;
+
 using Zan.Web;
+
+
+
+using Zan.Mvc.Core;
 
 namespace Zan.Mvc.Services;
 
@@ -32,7 +35,7 @@ public class Geo {
        片段一律拒绝（归因来源须唯一）。 */
     public static string CanonicalUrl(string configured) {
         configured = configured.Trim();
-        if (Boot.HttpOrigin(configured).Length == 0
+        if (Cfg.HttpOrigin(configured).Length == 0
                 || configured.Contains("?") || configured.Contains("#")) { return ""; }
         while (configured.Length > 0 && configured.EndsWith("/")) {
             configured = configured.Substring(0, configured.Length - 1);

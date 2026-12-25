@@ -1,8 +1,7 @@
 using System;
 using Zan.Web;
-using Zan.Mvc.Core;
 
-namespace Zan.Mvc;
+namespace Zan.Mvc.View;
 
 /* 值按界面呈现格式转换：时间戳转日期、字节转 MB、空单元格转破折号等静态函数。不依赖请求上下文。*/
 public class Fmt {

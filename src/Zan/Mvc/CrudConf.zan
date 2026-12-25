@@ -1,0 +1,855 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using Zan.Web;
+
+
+
+using Zan.Mvc.View;
+
+namespace Zan.Mvc;
+
+/* 配置驱动的管理屏声明（Modules/Crud）。
+ *
+ * 一个字段只在一份声明里出现一次：Col(列名, 显示名) 起头，类型与
+ * 约束跟在后面，一列一行。列表列、搜索、表单、写白名单、行内子集、
+ * 唯一约束、关联表批量回填、状态动作插槽、汇总卡片与导出规则全部从
+ * 这份单一声明派生——同一列不再在四处各写一遍。
+ */
+public class CrudConf {
+    public string table;
+    public string title;
+    public string path;
+    public string orderCol;
+    public bool orderDesc;
+    public string labelCol;
+    public string toggleField;
+    public string stampCreated;
+    public string stampUpdated;
+    public List<ListFilter> fs;
+    public List<ListButton> bs;
+    public List<ListCol> cols;
+    public List<ListOps> ops;
+    public List<StrMap> uniques;
+    public List<FormField> forms;
+    public List<string> vcols;
+    public List<CrudRelSpec> rels;
+    public List<CrudStatusRule> statusRules;
+    public List<CrudSummarySpec> summaries;
+    public List<StrMap> tabs;
+    public List<StrMap> initDefaults;
+    public string editDefs;
+    public string inlineDefs;
+
+    /* 数据域声明：非空时本屏所有取数/写入都按 DataGrant 的白名单过滤。
+       scopeKey 是业务注册的域键（"shop"），scopeCol 是行上的资源列
+       （"shopId"）。空 = 不启用，行为与旧版完全一致。 */
+    public string scopeKey;
+    public string scopeCol;
+    public string tenantCol;
+    public bool requirePositiveTenant;
+    public string formWidth;
+    public bool wide;
+
+    /* 删除门禁与导出预算配置。 */
+    public bool noDelete;
+    public string noDeleteMsg;
+    public bool allowExport;
+    public int maxExportRows;
+    public bool strictExportPerm;
+
+    /* 收集中的字段（Col 起、下一个屏级声明止）。 */
+    public string fName;
+    public string fLabel;
+    public string fKind;
+    public string fOpts;
+    public string fDict;
+    public string fLookupTable;
+    public string fLookupKey;
+    public string fLookupLabel;
+    public string fLookupBlank;
+    public string fLookupScope;
+    public string fW;
+    public bool fMuted;
+    public bool fRo;
+    public bool fVir;
+    public bool fInline;
+    public string fSearch;
+    public string fPick;
+    public string fPattern;
+    public bool fReq;
+    public int fMax;
+    public int fMin;
+    public bool fHasMax;
+    public bool fHasMin;
+    public string fPh;
+    public string fDef;
+    public bool fSpan;
+    public int fRows;
+    public string fUnique;
+    public string fShowField;
+    public string fShowValues;
+    public bool fOnlyNew;
+    public bool fOnlyEdit;
+
+    public CrudConf() {
+        this.fs = new List<ListFilter>();
+        this.bs = new List<ListButton>();
+        this.cols = new List<ListCol>();
+        this.ops = new List<ListOps>();
+        this.uniques = new List<StrMap>();
+        this.forms = new List<FormField>();
+        this.vcols = new List<string>();
+        this.rels = new List<CrudRelSpec>();
+        this.statusRules = new List<CrudStatusRule>();
+        this.summaries = new List<CrudSummarySpec>();
+        this.tabs = new List<StrMap>();
+        this.initDefaults = new List<StrMap>();
+        this.orderCol = "id";
+        this.orderDesc = true;
+        this.labelCol = "";
+        this.toggleField = "status";
+        this.stampCreated = "";
+        this.stampUpdated = "";
+        this.editDefs = "";
+        this.inlineDefs = "";
+        this.fName = "";
+        this.scopeKey = "";
+        this.scopeCol = "";
+        this.tenantCol = "";
+        this.requirePositiveTenant = false;
+        this.formWidth = "600px";
+        this.wide = false;
+        this.noDelete = false;
+        this.noDeleteMsg = "当前记录不允许删除";
+        this.allowExport = true;
+        this.maxExportRows = 5000;
+        this.strictExportPerm = false;
+        this.fDict = "";
+        this.fLookupTable = "";
+        this.fLookupKey = "";
+        this.fLookupLabel = "";
+        this.fLookupBlank = "";
+        this.fLookupScope = "";
+        this.fShowField = "";
+        this.fShowValues = "";
+        this.fOnlyNew = false;
+        this.fOnlyEdit = false;
+    }
+
+    /* 每屏一个实例：Of(物理表, 屏标题, URL 基路径) 后逐列声明。 */
+    public static CrudConf Of(string table, string title, string path) {
+        CrudConf c = new CrudConf();
+        c.table = table;
+        c.title = title;
+        c.path = path;
+        return c;
+    }
+
+    /* ---- 字段声明：一列一行，修饰跟在后面 ------------------------ */
+
+    public CrudConf Col(string name, string label) {
+        this.Seal();
+        this.fName = name;
+        this.fLabel = label;
+        this.fKind = "text";
+        this.fOpts = "";
+        this.fDict = "";
+        this.fLookupTable = "";
+        this.fLookupKey = "";
+        this.fLookupLabel = "";
+        this.fLookupBlank = "";
+        this.fLookupScope = "";
+        this.fW = "";
+        this.fMuted = false;
+        this.fRo = false;
+        this.fVir = false;
+        this.fInline = false;
+        this.fSearch = "";
+        this.fPick = "";
+        this.fPattern = "";
+        this.fReq = false;
+        this.fMax = 0;
+        this.fMin = 0;
+        this.fHasMax = false;
+        this.fHasMin = false;
+        this.fPh = "";
+        this.fDef = "";
+        this.fSpan = false;
+        this.fRows = 0;
+        this.fUnique = "";
+        this.fShowField = "";
+        this.fShowValues = "";
+        this.fOnlyNew = false;
+        this.fOnlyEdit = false;
+        return this;
+    }
+
+    /* 类型：整数（列表右对齐、表单文本框、按整型绑定）。 */
+    public CrudConf Int() { this.fKind = "int"; return this; }
+
+    /* 类型：多行文本。 */
+    public CrudConf Area() { this.fKind = "area"; return this; }
+
+    /* 类型：密码（渲染 type=password，编辑留空=不修改，恒不回显）。 */
+    public CrudConf Pass() { this.fKind = "pass"; return this; }
+
+    /* 类型：状态类（"1=显示|ok,0=隐藏|off"）——列表徽章、表单下拉、
+       按整型绑定；下拉选项自动去掉 "|样式" 段。 */
+    public CrudConf Opts(string opts) { this.fKind = "opts"; this.fOpts = opts; this.fDict = ""; return this; }
+
+    /* 类型：绑定数据字典（sys_dict_type.code）——由 CrudScreenController 自动加载活动条目。 */
+    public CrudConf Dict(string dictCode) { this.fKind = "opts"; this.fDict = dictCode; this.fOpts = ""; return this; }
+
+    /* 外键关联下拉：表单（及配合 Search 时的筛选栏）自动从 targetTable 加载 key->label 选项，
+       scopeCol 非空时自动套用本屏 RowScope 数据域隔离（如本店计划/本店分组）。 */
+    public CrudConf Lookup(string targetTable, string labelCol, string targetKeyCol = "id",
+                           string blankLabel = "", string scopeCol = "") {
+        this.fLookupTable = targetTable != null ? targetTable : "";
+        this.fLookupLabel = labelCol != null ? labelCol : "";
+        this.fLookupKey = (targetKeyCol != null && targetKeyCol.Length > 0) ? targetKeyCol : "id";
+        this.fLookupBlank = blankLabel != null ? blankLabel : "";
+        this.fLookupScope = scopeCol != null ? scopeCol : "";
+        return this;
+    }
+
+    /* 在当前外键列上顺手声明列表/导出关联显示名批量回填（单次 WhereIn 投影到 intoCol 虚拟列）。 */
+    public CrudConf RelTo(string targetTable, string labelCol, string intoCol,
+                          string targetKeyCol = "id", string fallback = "", string scopeCol = "") {
+        if (this.fName.Length > 0) {
+            this.AddRelSpec(this.fName, targetTable, labelCol, intoCol, targetKeyCol, fallback, scopeCol);
+        }
+        return this;
+    }
+
+    /* ---- 字段修饰：展示 ------------------------------------------ */
+
+    public CrudConf W(string width) { this.fW = width; return this; }
+
+    public CrudConf Muted() { this.fMuted = true; return this; }
+
+    /* 时间列：行值是 Unix 秒，渲染为日期（配 Ro()，时间由引擎盖戳）。 */
+    public CrudConf Time() { this.fKind = "time"; return this; }
+
+    /* ---- 字段修饰：可写性与行为 ---------------------------------- */
+
+    /* 只读列：进列表、不进表单与白名单（id、时间戳、外关显示名）。 */
+    public CrudConf Ro() { this.fRo = true; return this; }
+
+    /* 虚拟列：值由 Rel 批量回填或 OnRows 投影（计数、关联名），隐含只读。 */
+    public CrudConf V() { this.fVir = true; return this; }
+
+    /* 可行内修改（含批量启停与状态动作子集）。 */
+    public CrudConf Inline() { this.fInline = true; return this; }
+
+    /* 可搜索：文本列 LIKE，Opts/Dict/Lookup 列下拉等值。参数名即列名本身。 */
+    public CrudConf Search(string ph) { this.fSearch = ph; return this; }
+
+    /* 远程搜索单选筛选（外键列用）：url 通常指向另一张 Crud 屏的
+       options 端点（?kw= 列表、?id= 回显）。与 Search 互斥，声明时
+       后者生效。 */
+    public CrudConf Pick(string url) { this.fPick = url; return this; }
+
+    /* 正则校验（服务端单一来源，FormPage.Validate 执行）。 */
+    public CrudConf Pattern(string re) { this.fPattern = re; return this; }
+
+    /* 唯一约束：保存写前检查、排除自身行，冲突时以此文案拒绝。 */
+    public CrudConf Unique(string msg) { this.fUnique = msg; return this; }
+
+    /* ---- 字段修饰：表单与校验 ------------------------------------ */
+
+    public CrudConf Req() { this.fReq = true; return this; }
+
+    public CrudConf Max(int n) { this.fMax = n; this.fHasMax = true; return this; }
+
+    public CrudConf Min(int n) { this.fMin = n; this.fHasMin = true; return this; }
+
+    public CrudConf Ph(string p) { this.fPh = p; return this; }
+
+    /* 新增时的默认值（渲染进表单，保存时随表单提交）。 */
+    public CrudConf Def(string v) { this.fDef = v; return this; }
+
+    public CrudConf Span() { this.fSpan = true; return this; }
+
+    public CrudConf Rows(int n) { this.fRows = n; return this; }
+
+    public CrudConf OnlyNew() { this.fOnlyNew = true; return this; }
+
+    public CrudConf OnlyEdit() { this.fOnlyEdit = true; return this; }
+
+    /* 表单字段联动：当 field 字段取值命中 values（逗号分隔）时展示本字段。 */
+    public CrudConf ShowWhen(string field, string values) {
+        this.fShowField = field;
+        this.fShowValues = values;
+        return this;
+    }
+
+    /* ---- 屏级声明：关联回填、筛选页签、状态流转、汇总与导出 ------ */
+
+    /* 声明式关联表批量回填：列表与导出自动收集本页非空 fkCol，单条参数化
+       WhereIn 查询 targetTable(targetKeyCol, labelCol) 并内存键控回填 intoCol（零 JOIN、零 N+1）。 */
+    public CrudConf Rel(string fkCol, string targetTable, string labelCol, string intoCol,
+                        string targetKeyCol = "id", string fallback = "", string scopeCol = "") {
+        this.Seal();
+        this.AddRelSpec(fkCol, targetTable, labelCol, intoCol, targetKeyCol, fallback, scopeCol);
+        return this;
+    }
+
+    private void AddRelSpec(string fkCol, string targetTable, string labelCol, string intoCol,
+                            string targetKeyCol, string fallback, string scopeCol) {
+        if (fkCol == null || fkCol.Length == 0 || targetTable == null || targetTable.Length == 0
+            || labelCol == null || labelCol.Length == 0 || intoCol == null || intoCol.Length == 0) {
+            return;
+        }
+        CrudRelSpec spec = new CrudRelSpec();
+        spec.fkCol = fkCol;
+        spec.targetTable = targetTable;
+        spec.targetKeyCol = (targetKeyCol != null && targetKeyCol.Length > 0) ? targetKeyCol : "id";
+        spec.labelCol = labelCol;
+        spec.intoCol = intoCol;
+        spec.fallback = fallback != null ? fallback : "";
+        spec.scopeCol = scopeCol != null ? scopeCol : "";
+        this.rels.Add(spec);
+        bool exists = false;
+        for (int i = 0; i < this.vcols.Count; i = i + 1) {
+            if (this.vcols[i] == intoCol) { exists = true; break; }
+        }
+        if (!exists) { this.vcols.Add(intoCol); }
+    }
+
+    /* 多列联合关键词模糊筛选：colsPipeSeparated 形如 "ruleName|campaignId"，底层走参数化 WhereAnyLike。 */
+    public CrudConf FilterText(string name, string title, string colsPipeSeparated, string ph) {
+        this.Seal();
+        ListFilter sf = new ListFilter();
+        sf.type = "text";
+        sf.name = name;
+        sf.title = title;
+        sf.col = colsPipeSeparated;
+        sf.ph = ph != null ? ph : "";
+        sf.options = "";
+        sf.dictCode = "";
+        sf.url = "";
+        this.fs.Add(sf);
+        return this;
+    }
+
+    /* 附加下拉等值筛选（不额外占用表格显示列时使用）。 */
+    public CrudConf FilterSelect(string name, string title, string col, string opts) {
+        this.Seal();
+        ListFilter sf = new ListFilter();
+        sf.type = "select";
+        sf.name = name;
+        sf.title = title;
+        sf.col = col;
+        sf.ph = "";
+        sf.options = SelectOpts(opts != null ? opts : "");
+        sf.dictCode = "";
+        sf.url = "";
+        this.fs.Add(sf);
+        return this;
+    }
+
+    /* 顶栏状态页签（AdminUI Tabs）。 */
+    public CrudConf Tab(string name, string field, string value) {
+        this.Seal();
+        StrMap t = new StrMap();
+        t.Set("name", name);
+        t.Set("field", field);
+        t.Set("value", value);
+        this.tabs.Add(t);
+        return this;
+    }
+
+    /* 审计/流水屏禁止删除门禁（同时拦截单行 DoDelete 与批量 DoBatch 删除分支）。 */
+    public CrudConf NoDelete(string rejectMsg = "当前记录不允许删除") {
+        this.Seal();
+        this.noDelete = true;
+        if (rejectMsg != null && rejectMsg.Length > 0) { this.noDeleteMsg = rejectMsg; }
+        return this;
+    }
+
+    /* 状态流转前置条件守卫：当修改 field（toValue 空串表示任意目标状态，非空表示特定目标状态）时，
+       要求记录当前值必须属于 allowedFromCsv（逗号分隔，如 "0"），否则以 rejectMsg 整批拒绝。 */
+    public CrudConf StatusFrom(string field, string allowedFromCsv, string rejectMsg, string toValue = "") {
+        this.Seal();
+        CrudStatusRule r = new CrudStatusRule();
+        r.field = field != null ? field : "";
+        r.allowedFromCsv = allowedFromCsv != null ? allowedFromCsv : "";
+        r.toValue = toValue != null ? toValue : "";
+        r.rejectMsg = (rejectMsg != null && rejectMsg.Length > 0) ? rejectMsg : "当前状态不允许执行此流转";
+        this.statusRules.Add(r);
+        return this;
+    }
+
+    /* 汇总卡片：当前筛选总行数（复用列表分页计数结果，零额外 SQL）。 */
+    public CrudConf SummaryTotal(string label, string suffix = "", string tone = "info") {
+        this.Seal();
+        CrudSummarySpec s = new CrudSummarySpec();
+        s.kind = "total";
+        s.label = label;
+        s.suffix = suffix != null ? suffix : "";
+        s.tone = tone != null ? tone : "info";
+        this.summaries.Add(s);
+        return this;
+    }
+
+    /* 汇总卡片：当前筛选与数据域下满足 col = eqValue 的记录数。 */
+    public CrudConf SummaryCountEq(string label, string col, string eqValue,
+                                   string suffix = "", string tone = "info") {
+        this.Seal();
+        CrudSummarySpec s = new CrudSummarySpec();
+        s.kind = "count_eq";
+        s.label = label;
+        s.col = col;
+        s.eqValue = eqValue != null ? eqValue : "";
+        s.suffix = suffix != null ? suffix : "";
+        s.tone = tone != null ? tone : "info";
+        this.summaries.Add(s);
+        return this;
+    }
+
+    /* 汇总卡片：当前筛选与数据域下对整型/金额列求和（scaleDiv=100 时自动按 64 位定标输出两位小数元）。 */
+    public CrudConf SummarySum(string label, string col, int scaleDiv = 1,
+                               string prefix = "", string suffix = "", string tone = "primary") {
+        this.Seal();
+        CrudSummarySpec s = new CrudSummarySpec();
+        s.kind = "sum";
+        s.label = label;
+        s.col = col;
+        s.scaleDiv = scaleDiv > 1 ? scaleDiv : 1;
+        s.prefix = prefix != null ? prefix : "";
+        s.suffix = suffix != null ? suffix : "";
+        s.tone = tone != null ? tone : "primary";
+        this.summaries.Add(s);
+        return this;
+    }
+
+    /* 导出开关与行数预算（默认允许导出、上限 5000 行，strictExportPerm=true 时强制校验 PermBit.Export）。 */
+    public CrudConf Exportable(bool allow = true, int maxRows = 5000, bool strictExportPerm = false) {
+        this.Seal();
+        this.allowExport = allow;
+        if (maxRows > 0) { this.maxExportRows = maxRows <= 50000 ? maxRows : 50000; }
+        this.strictExportPerm = strictExportPerm;
+        return this;
+    }
+
+    /* 工具栏导出下载按钮（默认直连 DoExport CSV，亦可传自定义相对动作如 "export?xlsx=1"）。 */
+    public CrudConf TbarExport(string name = "导出 CSV", string action = "export") {
+        this.Seal();
+        this.allowExport = true;
+        string target = (action != null && action.Length > 0) ? action : "export";
+        return this.Btn("download", (name != null && name.Length > 0) ? name : "导出 CSV", target, "", "");
+    }
+
+    /* ---- 屏级声明：表单与常规工具栏 ------------------------------ */
+
+    /* 表单弹窗宽度（默认 600px），供 FormConf 与前端弹窗尺寸使用。 */
+    public CrudConf FormWidth(string width) {
+        this.Seal();
+        if (width != null && width.Length > 0) { this.formWidth = width; }
+        return this;
+    }
+
+    /* 启用表单双列紧凑布局（.form.wide）。 */
+    public CrudConf Wide() {
+        this.Seal();
+        this.wide = true;
+        return this;
+    }
+
+    /* 列表排序（默认 id 降序）。 */
+    public CrudConf Order(string col, bool desc) {
+        this.Seal();
+        this.orderCol = col;
+        this.orderDesc = desc;
+        return this;
+    }
+
+    /* Options() 选项端点的文案列（data-pick 远程搜索单选的数据源）。 */
+    public CrudConf Label(string col) {
+        this.Seal();
+        this.labelCol = col;
+        return this;
+    }
+
+    /* 数据域：本屏的行归属于哪个资源（店铺/门店/项目…）。声明后基座
+       在列表、计数、详情、写入、批量、关联选项、汇总、导出八处统一按域过滤。 */
+    public CrudConf Scope(string key, string col) {
+        this.Seal();
+        this.scopeKey = key;
+        this.scopeCol = col;
+        return this;
+    }
+
+    /* SaaS 多租户硬边界：声明后基座在列表、计数、详情、写入、批量、外键选项、关联回填、唯一约束、汇总、导出十处统一注入 tenantCol = TenantId() 隔离。 */
+    public CrudConf Tenant(string col = "tenantId", bool requirePositiveOnWrite = false) {
+        this.Seal();
+        this.tenantCol = (col != null && col.Length > 0) ? col : "tenantId";
+        this.requirePositiveTenant = requirePositiveOnWrite;
+        return this;
+    }
+
+    /* 批量启停字段（TbarEnable/TbarDisable/TbarToggle 的默认目标列，默认 status）。 */
+    public CrudConf Toggle(string field) {
+        this.Seal();
+        this.toggleField = field;
+        return this;
+    }
+
+    /* 时间戳维护：保存与状态流转时写入的列名（空串=不维护）。 */
+    public CrudConf Created(string col) {
+        this.Seal();
+        this.stampCreated = col;
+        return this;
+    }
+
+    public CrudConf Updated(string col) {
+        this.Seal();
+        this.stampUpdated = col;
+        return this;
+    }
+
+    public CrudConf TbarAdd(string name) {
+        this.Seal();
+        return this.Btn("add", name, this.Act("form"), "", "");
+    }
+
+    public CrudConf TbarReload() {
+        this.Seal();
+        return this.Btn("reload", "刷新", "", "", "");
+    }
+
+    public CrudConf TbarEnable() {
+        this.Seal();
+        return this.Btn("batch", "启用", this.Act("batch"), "1", "确认启用所选记录吗？");
+    }
+
+    public CrudConf TbarDisable() {
+        this.Seal();
+        return this.Btn("batch", "禁用", this.Act("batch"), "0", "确认禁用所选记录吗？");
+    }
+
+    /* 批量原子翻转 0/1 启停状态（value="~"）。 */
+    public CrudConf TbarToggle(string name = "切换启停", string confirm = "确认切换所选记录的启用状态吗？") {
+        this.Seal();
+        return this.Btn("batch", name, this.Act("batch"), "~", confirm);
+    }
+
+    public CrudConf TbarDelete() {
+        this.Seal();
+        return this.Btn("batch", "删除", this.Act("batch"), "",
+            "删除后不可恢复，确认删除所选记录吗？");
+    }
+
+    /* 自定义批量键：value 区分方向（发布/转草稿），同一 batch 端点（默认写 toggleField）。 */
+    public CrudConf TbarBatch(string name, string value, string confirm) {
+        this.Seal();
+        return this.Btn("batch", name, this.Act("batch"), value, confirm);
+    }
+
+    /* 显式指定目标状态列 field 的批量状态动作插槽。 */
+    public CrudConf TbarStatus(string name, string field, string value, string confirm) {
+        this.Seal();
+        return this.BtnField("batch", name, this.Act("batch"), field, value, confirm);
+    }
+
+    /* 工具栏自定义 POST 动作按钮：如同步路由、清理缓存。 */
+    public CrudConf TbarPost(string name, string action, string confirm) {
+        this.Seal();
+        return this.Btn("post", name, this.Act(action), "", confirm);
+    }
+
+    public CrudConf OpsEdit() {
+        this.Seal();
+        return this.Ops("编辑", this.Act("form"), "", "", "u");
+    }
+
+    public CrudConf OpsDel(string confirm) {
+        this.Seal();
+        return this.Ops("删除", this.Act("delete"), confirm, "id={id}", "d");
+    }
+
+    /* 行级状态流转动作插槽（直连 field 端点，自动触发 StatusFrom 守卫与 OnStatusChanging/OnStatusChanged 钩子）。 */
+    public CrudConf OpsStatus(string name, string field, string value, string confirm) {
+        this.Seal();
+        ListOps o = new ListOps();
+        o.name = name;
+        o.url = this.Act("field");
+        o.field = field != null ? field : "";
+        o.value = value != null ? value : "";
+        o.confirm = confirm;
+        o.args = "id={id}";
+        o.perm = "u";
+        o.newTab = false;
+        this.ops.Add(o);
+        return this;
+    }
+
+    /* 行级 0/1 状态翻转插槽（直连 field 端点，value="~"）。 */
+    public CrudConf OpsToggle(string name = "切换启停", string field = "", string confirm = "确认切换该记录的启用状态吗？") {
+        this.Seal();
+        string target = (field != null && field.Length > 0) ? field : this.toggleField;
+        return this.OpsStatus(name, target, "~", confirm);
+    }
+
+    /* 自定义行内动作：action 为本屏动作名，POST 按钮。 */
+    public CrudConf OpsCustom(string name, string action, string confirm, string args, string perm) {
+        this.Seal();
+        return this.Ops(name, this.Act(action), confirm, args, perm);
+    }
+
+    public CrudConf Ops(string name, string url, string confirm, string args, string perm) {
+        ListOps o = new ListOps();
+        o.name = name;
+        o.url = url;
+        o.field = "";
+        o.value = "";
+        o.confirm = confirm;
+        o.args = args;
+        o.perm = perm;
+        o.newTab = false;
+        this.ops.Add(o);
+        return this;
+    }
+
+    public CrudConf Btn(string type, string name, string url, string value, string confirm) {
+        return this.BtnField(type, name, url, "", value, confirm);
+    }
+
+    public CrudConf BtnField(string type, string name, string url, string field, string value, string confirm) {
+        ListButton b = new ListButton();
+        b.type = type;
+        b.name = name;
+        b.url = url;
+        b.field = field != null ? field : "";
+        b.value = value;
+        b.confirm = confirm;
+        this.bs.Add(b);
+        return this;
+    }
+
+    /* ---- 派生 ---------------------------------------------------- */
+
+    public string Act(string action) {
+        return "/" + this.path + "/" + action;
+    }
+
+    public string Title() {
+        return this.title;
+    }
+
+    /* 把收集中的字段落进各派生列表：列表列、（可写时）白名单与表单、
+       （声明时）搜索与唯一约束。每个屏级声明与 Build/ToFormPage 前调用。 */
+    public void Seal() {
+        if (this.fName.Length == 0) { return; }
+        string name = this.fName;
+        bool hasLookup = this.fLookupTable.Length > 0 && this.fLookupLabel.Length > 0;
+
+        ListCol c = new ListCol();
+        c.field = name;
+        c.title = this.fLabel;
+        c.width = this.fW;
+        c.opts = this.fOpts;
+        c.dictCode = this.fDict;
+        if (this.fKind == "int") { c.kind = "num"; }
+        else if (this.fKind == "opts") { c.kind = "tag"; }
+        else if (this.fKind == "time") { c.kind = "time"; }
+        else if (this.fMuted) { c.kind = "muted"; }
+        else { c.kind = "text"; }
+        this.cols.Add(c);
+
+        /* 虚拟列记录在案：行 JSON（/list、/edit 契约）要带上投影键。 */
+        if (this.fVir) {
+            bool hasV = false;
+            for (int vi = 0; vi < this.vcols.Count; vi = vi + 1) {
+                if (this.vcols[vi] == name) { hasV = true; break; }
+            }
+            if (!hasV) { this.vcols.Add(name); }
+        }
+
+        bool writable = !this.fRo && !this.fVir
+            && (this.fKind == "text" || this.fKind == "area"
+                || this.fKind == "int" || this.fKind == "opts"
+                || this.fKind == "pass");
+        string defType = (this.fKind == "int" || this.fKind == "opts")
+            ? "int" : "text";
+        if (writable) {
+            if (this.editDefs.Length > 0) { this.editDefs = this.editDefs + ","; }
+            this.editDefs = this.editDefs + name + ":" + defType;
+            if (this.fInline) {
+                if (this.inlineDefs.Length > 0) { this.inlineDefs = this.inlineDefs + ","; }
+                this.inlineDefs = this.inlineDefs + name + ":" + defType;
+            }
+            FormField f = new FormField();
+            f.name = name;
+            f.label = this.fLabel;
+            f.type = defType;
+            if (this.fKind == "opts" || hasLookup) { f.kind = "select"; }
+            else if (this.fKind == "int") { f.kind = "text"; }
+            else { f.kind = this.fKind; }
+            f.options = SelectOpts(this.fOpts);
+            f.dictCode = this.fDict;
+            f.lookupTable = this.fLookupTable;
+            f.lookupKey = this.fLookupKey;
+            f.lookupLabel = this.fLookupLabel;
+            f.lookupScopeCol = this.fLookupScope;
+            f.blank = this.fLookupBlank;
+            f.rows = null;
+            f.onlyNew = this.fOnlyNew;
+            f.onlyEdit = this.fOnlyEdit;
+            f.value = this.fDef;
+            f.ph = this.fPh;
+            f.max = this.fMax;
+            f.min = this.fMin;
+            f.hasMax = this.fHasMax;
+            f.hasMin = this.fHasMin;
+            f.required = this.fReq;
+            f.span = this.fSpan;
+            f.areaRows = this.fRows;
+            f.pattern = this.fPattern;
+            f.showWhenField = this.fShowField;
+            f.showWhenValues = this.fShowValues;
+            this.forms.Add(f);
+        } else if (!this.fVir) {
+            if (this.fInline && (this.fKind == "text" || this.fKind == "int" || this.fKind == "opts")) {
+                /* 只读不进新增/编辑弹窗、但允许通过行/批状态动作修改的列（如 WithdrawsController.status）。 */
+                if (this.inlineDefs.Length > 0) { this.inlineDefs = this.inlineDefs + ","; }
+                this.inlineDefs = this.inlineDefs + name + ":" + defType;
+            }
+            if (this.fDef.Length > 0) {
+                StrMap init = new StrMap();
+                init.Set("col", name);
+                init.Set("type", defType);
+                init.Set("val", this.fDef);
+                this.initDefaults.Add(init);
+            }
+        }
+
+        if (this.fPick.Length > 0 || this.fSearch.Length > 0) {
+            ListFilter sf = new ListFilter();
+            sf.name = name;
+            sf.col = name;
+            sf.title = this.fLabel;
+            sf.dictCode = this.fDict;
+            sf.lookupTable = this.fLookupTable;
+            sf.lookupKey = this.fLookupKey;
+            sf.lookupLabel = this.fLookupLabel;
+            sf.lookupScopeCol = this.fLookupScope;
+            if (this.fPick.Length > 0) {
+                sf.type = "pick";
+                sf.ph = "";
+                sf.options = "";
+                sf.url = this.fPick;
+            } else if (this.fKind == "opts" || hasLookup) {
+                sf.type = "select";
+                sf.ph = "";
+                sf.options = SelectOpts(this.fOpts);
+                sf.url = "";
+            } else {
+                sf.type = "text";
+                sf.ph = this.fSearch;
+                sf.options = "";
+                sf.url = "";
+            }
+            this.fs.Add(sf);
+        }
+
+        if (this.fUnique.Length > 0) {
+            StrMap u = new StrMap();
+            u.Set("col", name);
+            u.Set("msg", this.fUnique);
+            this.uniques.Add(u);
+        }
+
+        this.fName = "";
+    }
+
+    /* 逐请求重放：字段表 → ListPage（渲染与取数引擎）。inline=true 时
+       写白名单收窄为行内子集（行内修改/批量启停用），保存动作走全集。 */
+    public ListPage Build(bool inline) {
+        this.Seal();
+        ListPage lp = ListPage.Of();
+        lp.Exportable(this.allowExport);
+        for (int i = 0; i < this.fs.Count; i = i + 1) {
+            ListFilter f = this.fs[i];
+            if (f.type == "text") { lp.Text(f.title, f.name, f.col, f.ph); }
+            else if (f.type == "pick") { lp.Pick(f.title, f.name, f.col, f.url); }
+            else if (f.type == "time") { lp.Time(f.title, f.name, f.col); }
+            else { lp.Select(f.title, f.name, f.col, f.options); }
+        }
+        for (int i = 0; i < this.bs.Count; i = i + 1) {
+            ListButton b = this.bs[i];
+            lp.BtnField(b.type, b.name, b.url, b.field, b.value, b.confirm);
+        }
+        for (int i = 0; i < this.cols.Count; i = i + 1) {
+            ListCol c = this.cols[i];
+            if (c.kind == "tag") { lp.Tag(c.field, c.title, c.opts, c.width); }
+            else { lp.Col(c.field, c.title, c.kind, c.width); }
+        }
+        for (int i = 0; i < this.ops.Count; i = i + 1) {
+            ListOps o = this.ops[i];
+            lp.OpsStatus(o.name, o.url, o.field, o.value, o.confirm, o.args, o.perm);
+        }
+        for (int i = 0; i < this.tabs.Count; i = i + 1) {
+            StrMap t = this.tabs[i];
+            lp.Tab(t.Get("name"), t.Get("field"), t.Get("value"));
+        }
+        lp.Table(this.table);
+        lp.DialogSize(this.wide, this.formWidth);
+        string defs = this.editDefs;
+        if (inline && this.inlineDefs.Length > 0) { defs = this.inlineDefs; }
+        if (defs.Length > 0) { lp.EditFields(defs); }
+        return lp;
+    }
+
+    /* 逐请求重放：字段表 → FormPage（值绑定由引擎按行注入）。 */
+    public FormPage ToFormPage(string idValue) {
+        this.Seal();
+        FormPage fp = FormPage.Of(this.Act("save")).Id(idValue);
+        if (this.wide) { fp.Wide(); }
+        for (int i = 0; i < this.forms.Count; i = i + 1) {
+            FormField f = this.forms[i];
+            if (f.kind == "text" && f.type == "int") { fp.Num(f.label, f.name); }
+            else if (f.kind == "text") { fp.Text(f.label, f.name); }
+            else if (f.kind == "pass") { fp.Pass(f.label, f.name); }
+            else if (f.kind == "area") { fp.Area(f.label, f.name); }
+            else {
+                fp.Select(f.label, f.name, f.options);
+                if (f.lookupTable != null && f.lookupTable.Length > 0) { fp.LookupTable(f.lookupTable); }
+            }
+            if (f.blank != null && f.blank.Length > 0) { fp.Blank(f.blank); }
+            if (f.ph.Length > 0) { fp.Ph(f.ph); }
+            if (f.hasMax || f.max > 0) { fp.Max(f.max); }
+            if (f.hasMin || f.min > 0) { fp.Min(f.min); }
+            if (f.required) { fp.Req(); }
+            if (f.span) { fp.Span(); }
+            if (f.areaRows > 0) { fp.Rows(f.areaRows); }
+            if (f.value.Length > 0) { fp.Val(f.value); }
+            if (f.pattern.Length > 0) { fp.Pattern(f.pattern); }
+            if (f.onlyNew) { fp.OnlyNew(); }
+            if (f.onlyEdit) { fp.OnlyEdit(); }
+            if (f.showWhenField != null && f.showWhenField.Length > 0) {
+                fp.ShowWhen(f.showWhenField, f.showWhenValues);
+            }
+        }
+        return fp;
+    }
+
+    /* "1=显示|ok,0=隐藏|off" → "1=显示,0=隐藏"（表单下拉/搜索下拉用）。 */
+    public static string SelectOpts(string opts) {
+        if (opts.Length == 0) { return ""; }
+        StringBuilder sb = new StringBuilder();
+        string rest = opts;
+        while (rest.Length > 0) {
+            string one = rest;
+            int comma = rest.IndexOf(",");
+            if (comma >= 0) { one = rest.Substring(0, comma); rest = rest.Substring(comma + 1); }
+            else { rest = ""; }
+            int bar = one.IndexOf("|");
+            if (bar > 0) { one = one.Substring(0, bar); }
+            if (sb.Length > 0) { sb.Append(","); }
+            sb.Append(one);
+        }
+        return sb.ToString();
+    }
+}

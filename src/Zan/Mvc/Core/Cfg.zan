@@ -1,7 +1,5 @@
 using System;
 using System.IO;
-using Zan.Mvc.Security;
-using Zan.Mvc.Services;
 
 namespace Zan.Mvc.Core;
 
@@ -21,6 +19,69 @@ public class Cfg {
     public static SaasCfg Saas = SaasCfg.Defaults();
     public static StorageCfg Storage = StorageCfg.Defaults();
     private static bool loaded = false;
+    private static string defaultSiteTitle = "ZanWeb 企业平台";
+    private static string defaultSiteSubtitle = "ZanWeb 企业应用管理与协同工作台";
+    private static string defaultBrandBadge = "ENTERPRISE PLATFORM";
+
+    public static void SetBrandDefaults(string title, string subtitle, string badge) {
+        if (title != null && title.Length > 0) { defaultSiteTitle = title; }
+        if (subtitle != null && subtitle.Length > 0) { defaultSiteSubtitle = subtitle; }
+        if (badge != null && badge.Length > 0) { defaultBrandBadge = badge; }
+    }
+
+    public static string DefaultSiteTitle() { return defaultSiteTitle; }
+    public static string DefaultSiteSubtitle() { return defaultSiteSubtitle; }
+    public static string DefaultBrandBadge() { return defaultBrandBadge; }
+
+    public static string HttpOrigin(string url) {
+        if (url == null) { return ""; }
+        int start = 0;
+        if (url.StartsWith("https://")) { start = 8; }
+        else if (url.StartsWith("http://")) { start = 7; }
+        else { return ""; }
+        for (int i = 0; i < url.Length; i = i + 1) {
+            int c = url[i] & 255;
+            if (c <= 32 || c == 127 || c == 92) { return ""; }
+        }
+        int end = url.Length;
+        int slash = url.IndexOf("/", start);
+        int query = url.IndexOf("?", start);
+        int hash = url.IndexOf("#", start);
+        if (slash >= 0 && slash < end) { end = slash; }
+        if (query >= 0 && query < end) { end = query; }
+        if (hash >= 0 && hash < end) { end = hash; }
+        if (end <= start) { return ""; }
+        string auth = url.Substring(start, end - start);
+        for (int i = 0; i < auth.Length; i = i + 1) {
+            int c = auth[i] & 255;
+            bool ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90)
+                || (c >= 97 && c <= 122) || c == 46 || c == 45
+                || c == 58 || c == 91 || c == 93;
+            if (!ok) { return ""; }
+        }
+        int portAt = auth.IndexOf(":");
+        if (auth.StartsWith("[")) {
+            int close = auth.IndexOf("]");
+            if (close <= 2 || !auth.Substring(1, close - 1).Contains(":")) { return ""; }
+            portAt = close + 1;
+            if (portAt == auth.Length) { portAt = -1; }
+            else if ((auth[portAt] & 255) != 58) { return ""; }
+        } else {
+            if (auth.Contains("[") || auth.Contains("]") || portAt == 0) { return ""; }
+        }
+        if (portAt >= 0) {
+            string port = auth.Substring(portAt + 1);
+            if (port.Length == 0 || port.Length > 5) { return ""; }
+            int number = 0;
+            for (int i = 0; i < port.Length; i = i + 1) {
+                int digit = (port[i] & 255) - 48;
+                if (digit < 0 || digit > 9) { return ""; }
+                number = number * 10 + digit;
+            }
+            if (number > 65535) { return ""; }
+        }
+        return url.Substring(0, end);
+    }
 
     public static bool IsLoaded() { return loaded; }
 

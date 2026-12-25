@@ -1,0 +1,1308 @@
+using System;
+using System.Collections.Generic;
+using Zan.Data;
+using Zan.Data.Orm;
+using System.Text;
+using System.Threading;
+using Zan.Web;
+using Zan.Json;
+
+using Zan.Mvc.AdminUi;
+using Zan.Mvc.Dao;
+using Zan.Mvc.Model;
+using Zan.Mvc.Security;
+using Zan.Mvc.View;
+
+namespace Zan.Mvc;
+
+/* 配置驱动的管理屏基座（Modules/Crud）。
+ *
+ * 子类只做两件事：覆写 Def() 给出 CrudConf 声明；按需注入少量领域钩子：
+ *   - 声明式关联表批量回填（Rel / RelTo / Lookup）：单表分页定位后按外键去重执行
+ *     单条参数化 WhereIn + 内存键控缝合，严禁 SQL JOIN 与 N+1 查询；
+ *   - 行/批状态流转动作插槽（StatusFrom / TbarToggle / TbarStatus / OpsToggle / OpsStatus）：
+ *     单次 WhereIn 预载目标行并完成数据域核验，统一经 OnStatusChanging / OnStatusChanged
+ *     拦截非法状态跃迁与执行状态变更后领域副作用（如驳回退佣、缓存失效）；
+ *   - 汇总聚合与导出闭环（SummaryTotal / SummaryCountEq / SummarySum / OnSummary / DoExport）：
+ *     同源复用筛选条件、数据域隔离、关联回填、字典转义与防公式注入 CSV 导出。
+ */
+public abstract class CrudScreenController : AdminController {
+    /* 最近一次 LoadKeys 的行键集：结果集列名 + 声明的虚拟列（Rel 回填与 OnRows 投影）。 */
+    protected List<string> rowKeys;
+
+    /* 本屏声明的资源数据域：一次请求解析一次，列表 / 计数 / 详情 / 写入 / 汇总 / 导出共用。 */
+    protected RowScope rowScope;
+    protected string rowScopeKey = "";
+
+    /* 子类必覆写：本屏的完整声明。 */
+    protected virtual CrudConf Def() {
+        throw new ApiError(500, "9999", "CrudScreenController 未覆写 Def()");
+    }
+
+    /* 本屏的资源域；未声明 Scope 返回 null（不启用，旧行为）。 */
+    protected async RowScope ScopeRow(CrudConf conf) {
+        if (conf.scopeKey.Length == 0) { return null; }
+        if (this.rowScope != null && this.rowScopeKey == conf.scopeKey) {
+            return this.rowScope;
+        }
+        DataScope dept = await this.Scope();
+        this.rowScope = await DataGrant.Of(
+            this.Held(), Filter.ToInt(this.uid, 0), conf.scopeKey, dept);
+        this.rowScopeKey = conf.scopeKey;
+        return this.rowScope;
+    }
+
+    /* 租户与数据域条件并入查询：未声明或不受限时原样返回；空白名单由 ORM 按恒假处理。 */
+    protected async DbTableQuery Scoped(DbTableQuery q, CrudConf conf) {
+        if (conf.tenantCol.Length > 0 && Gen.Safe(conf.tenantCol)) {
+            q = q.WhereEq(conf.tenantCol, (long)this.TenantId());
+        }
+        RowScope sc = await this.ScopeRow(conf);
+        if (sc == null || sc.all) { return q; }
+        return q.WhereIn(conf.scopeCol, sc.ids);
+    }
+
+    /* 单行 DbResult 是否落在租户与数据域内。越权与不存在同答 404；声明了边界却缺列一律拒绝（fail closed）。 */
+    protected async bool RowAllowed(CrudConf conf, DbResult r) {
+        if (conf.tenantCol.Length == 0 && conf.scopeKey.Length == 0) { return true; }
+        if (r == null || r.RowCount() == 0) { return false; }
+        if (conf.tenantCol.Length > 0) {
+            int tcol = r.GetColumnIndex(conf.tenantCol);
+            if (tcol < 0 || r.IsNull(0, tcol)) { return false; }
+            if (r.GetLong(0, tcol) != (long)this.TenantId()) { return false; }
+        }
+        if (conf.scopeKey.Length == 0) { return true; }
+        RowScope sc = await this.ScopeRow(conf);
+        if (sc == null || sc.all) { return true; }
+        int col = r.GetColumnIndex(conf.scopeCol);
+        if (col < 0 || r.IsNull(0, col)) { return false; }
+        return sc.Allows(r.GetLong(0, col));
+    }
+
+    /* 单行 StrMap 是否落在租户与数据域内（供单条 WhereIn 批量预检复用）。 */
+    protected bool RowAllowedMap(CrudConf conf, RowScope sc, StrMap row) {
+        if (conf.tenantCol.Length == 0 && conf.scopeKey.Length == 0) { return true; }
+        if (row == null) { return false; }
+        if (conf.tenantCol.Length > 0) {
+            string traw = "";
+            if (!row.TryGet(conf.tenantCol, out traw) || traw.Length == 0) { return false; }
+            if (Filter.ToLong(traw, -999999L) != (long)this.TenantId()) { return false; }
+        }
+        if (conf.scopeKey.Length == 0 || sc == null || sc.all) { return true; }
+        string raw = "";
+        if (!row.TryGet(conf.scopeCol, out raw) || raw.Length == 0) { return false; }
+        return sc.Allows(Filter.ToLong(raw, 0));
+    }
+
+    /* 保存时把资源列钉进域内：受域账号不能把行迁到别的店铺，也不能留空。 */
+    protected async string BindScope(CrudConf conf, DbValues row) {
+        if (conf.scopeKey.Length == 0 || conf.scopeCol.Length == 0) { return ""; }
+        RowScope sc = await this.ScopeRow(conf);
+        if (sc == null || sc.all) { return ""; }
+        long sid = Filter.ToLong(this.In(conf.scopeCol).Trim(), 0);
+        if (sid <= 0) {
+            if (sc.ids.Count == 1) { sid = sc.ids[0]; }
+            else { return "请选择" + DataGrant.Label(conf.scopeKey); }
+        }
+        if (!sc.Allows(sid)) {
+            return "数据权限不允许操作该" + DataGrant.Label(conf.scopeKey);
+        }
+        row.Set(conf.scopeCol, sid);
+        return "";
+    }
+
+    /* ---- 运行期字典与外键下拉解析 -------------------------------- */
+
+    /* 解析字段上绑定的 sys_dict 字典项与 Lookup 关联表下拉选项，写回列/筛选/表单的 options。 */
+    protected async Task ResolveDicts(CrudConf conf) {
+        if (conf == null || !this.DbReady()) { return; }
+        conf.Seal();
+        bool anyDict = false;
+        bool anyLookup = false;
+        for (int i = 0; i < conf.cols.Count; i = i + 1) {
+            if (conf.cols[i].dictCode != null && conf.cols[i].dictCode.Length > 0) {
+                anyDict = true;
+            }
+        }
+        for (int i = 0; i < conf.forms.Count; i = i + 1) {
+            if (conf.forms[i].dictCode != null && conf.forms[i].dictCode.Length > 0) { anyDict = true; }
+            if (conf.forms[i].lookupTable != null && conf.forms[i].lookupTable.Length > 0) { anyLookup = true; }
+        }
+        for (int i = 0; i < conf.fs.Count; i = i + 1) {
+            if (conf.fs[i].dictCode != null && conf.fs[i].dictCode.Length > 0) { anyDict = true; }
+            if (conf.fs[i].lookupTable != null && conf.fs[i].lookupTable.Length > 0) { anyLookup = true; }
+        }
+        if (!anyDict && !anyLookup) { return; }
+
+        StrMap dictCache = new StrMap();
+        StrMap lookupCache = new StrMap();
+        if (anyDict) {
+            for (int i = 0; i < conf.cols.Count; i = i + 1) {
+                ListCol c = conf.cols[i];
+                if (c.dictCode == null || c.dictCode.Length == 0) { continue; }
+                c.opts = await LoadDictOpts(c.dictCode, dictCache);
+            }
+        }
+        for (int i = 0; i < conf.fs.Count; i = i + 1) {
+            ListFilter sf = conf.fs[i];
+            if (sf.dictCode != null && sf.dictCode.Length > 0) {
+                sf.options = CrudConf.SelectOpts(await LoadDictOpts(sf.dictCode, dictCache));
+            } else if (sf.lookupTable != null && sf.lookupTable.Length > 0) {
+                sf.options = await LoadLookupOpts(conf, sf.lookupTable, sf.lookupKey, sf.lookupLabel, "", sf.lookupScopeCol, lookupCache);
+            }
+        }
+        for (int i = 0; i < conf.forms.Count; i = i + 1) {
+            FormField f = conf.forms[i];
+            if (f.dictCode != null && f.dictCode.Length > 0) {
+                f.options = CrudConf.SelectOpts(await LoadDictOpts(f.dictCode, dictCache));
+            } else if (f.lookupTable != null && f.lookupTable.Length > 0) {
+                f.options = await LoadLookupOpts(conf, f.lookupTable, f.lookupKey, f.lookupLabel, f.blank, f.lookupScopeCol, lookupCache);
+            }
+        }
+    }
+
+    private async string LoadDictOpts(string dictCode, StrMap cache) {
+        string hit = "";
+        if (cache.TryGet(dictCode, out hit)) { return hit; }
+        List<SysDictItem> items = await new SysDictItemDao(this.Held()).ByTypeCodeActive(dictCode);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < items.Count; i = i + 1) {
+            if (i > 0) { sb.Append(","); }
+            sb.Append(items[i].value + "=" + SanitizeOptLabel(items[i].label));
+        }
+        string opts = sb.ToString();
+        cache.Set(dictCode, opts);
+        return opts;
+    }
+
+    private async string LoadLookupOpts(CrudConf conf, string table, string keyCol, string labelCol,
+                                        string blankLabel, string scopeCol, StrMap cache) {
+        if (!Gen.Safe(table) || !Gen.Safe(keyCol) || !Gen.Safe(labelCol)) { return ""; }
+        string ckey = table + ":" + keyCol + ":" + labelCol + ":" + scopeCol + ":" + Convert.ToString(this.TenantId()) + ":" + (blankLabel != null ? blankLabel : "");
+        string hit = "";
+        if (cache.TryGet(ckey, out hit)) { return hit; }
+
+        DbTableQuery q = DbTable.Of(this.Held(), table).Query();
+        if (conf.tenantCol.Length > 0 && Gen.Safe(conf.tenantCol) && scopeCol != "-") {
+            q = q.WhereEq(conf.tenantCol, (long)this.TenantId());
+        }
+        if (scopeCol != null && scopeCol.Length > 0 && scopeCol != "-" && Gen.Safe(scopeCol) && conf.scopeKey.Length > 0) {
+            RowScope sc = await this.ScopeRow(conf);
+            if (sc != null && !sc.all) { q = q.WhereIn(scopeCol, sc.ids); }
+        }
+        List<string> pick = new List<string>();
+        pick.Add(keyCol);
+        if (labelCol != keyCol) { pick.Add(labelCol); }
+        DbResult r = await q.OrderByDesc(keyCol).Limit(300).ToResultAsync(pick);
+
+        StringBuilder sb = new StringBuilder();
+        if (blankLabel != null && blankLabel.Length > 0) {
+            sb.Append("0=" + SanitizeOptLabel(blankLabel));
+        }
+        if (r != null) {
+            int kc = r.GetColumnIndex(keyCol);
+            int lc = r.GetColumnIndex(labelCol);
+            for (int i = 0; i < r.RowCount(); i = i + 1) {
+                string kv = kc >= 0 && !r.IsNull(i, kc) ? r.GetString(i, kc).Trim() : "";
+                if (kv.Length == 0) { continue; }
+                string lv = lc >= 0 && !r.IsNull(i, lc) ? SanitizeOptLabel(r.GetString(i, lc)) : kv;
+                if (sb.Length > 0) { sb.Append(","); }
+                sb.Append(kv + "=" + (lv.Length > 0 ? lv : kv));
+            }
+        }
+        string opts = sb.ToString();
+        cache.Set(ckey, opts);
+        return opts;
+    }
+
+    private static string SanitizeOptLabel(string raw) {
+        if (raw == null || raw.Length == 0) { return ""; }
+        bool dirty = false;
+        for (int i = 0; i < raw.Length; i = i + 1) {
+            int c = raw[i] & 255;
+            if (c == 44 || c == 61 || c == 124) { dirty = true; break; }
+        }
+        if (!dirty) { return raw; }
+        return raw.Replace(",", " ").Replace("=", ":").Replace("|", "/");
+    }
+
+    /* 声明式关联表批量键控回填：每条关联至多执行 1 条参数化 WhereIn 窄列查询，内存 O(N) 缝合。 */
+    protected async List<StrMap> BackfillRelations(CrudConf conf, List<StrMap> rows) {
+        if (conf == null || rows == null || rows.Count == 0 || conf.rels.Count == 0 || !this.DbReady()) {
+            return rows;
+        }
+        for (int rIdx = 0; rIdx < conf.rels.Count; rIdx = rIdx + 1) {
+            CrudRelSpec rel = conf.rels[rIdx];
+            if (!Gen.Safe(rel.targetTable) || !Gen.Safe(rel.targetKeyCol) || !Gen.Safe(rel.labelCol)
+                || rel.fkCol.Length == 0 || rel.intoCol.Length == 0) {
+                continue;
+            }
+            HashSet<string> seen = new HashSet<string>();
+            List<string> strKeys = new List<string>();
+            List<long> numKeys = new List<long>();
+            bool allNumeric = true;
+            for (int i = 0; i < rows.Count; i = i + 1) {
+                string fk = rows[i].Get(rel.fkCol).Trim();
+                if (fk.Length == 0 || fk == "0") { continue; }
+                if (!seen.Add(fk)) { continue; }
+                strKeys.Add(fk);
+                long parsed = 0L;
+                if (allNumeric && long.TryParse(fk, out parsed) && Convert.ToString(parsed) == fk) {
+                    numKeys.Add(parsed);
+                } else {
+                    allNumeric = false;
+                }
+            }
+
+            StrMap labelByKey = new StrMap();
+            if (strKeys.Count > 0) {
+                DbTableQuery q = DbTable.Of(this.Held(), rel.targetTable).Query();
+                if (conf.tenantCol.Length > 0 && Gen.Safe(conf.tenantCol) && rel.scopeCol != "-") {
+                    q = q.WhereEq(conf.tenantCol, (long)this.TenantId());
+                }
+                if (rel.scopeCol.Length > 0 && rel.scopeCol != "-" && Gen.Safe(rel.scopeCol) && conf.scopeKey.Length > 0) {
+                    RowScope sc = await this.ScopeRow(conf);
+                    if (sc != null && !sc.all) { q = q.WhereIn(rel.scopeCol, sc.ids); }
+                }
+                if (allNumeric) { q = q.WhereIn(rel.targetKeyCol, numKeys); }
+                else { q.qb.WhereIn(rel.targetKeyCol, strKeys); }
+
+                List<string> pick = new List<string>();
+                pick.Add(rel.targetKeyCol);
+                if (rel.labelCol != rel.targetKeyCol) { pick.Add(rel.labelCol); }
+                DbResult rr = await q.ToResultAsync(pick);
+                if (rr != null) {
+                    int kc = rr.GetColumnIndex(rel.targetKeyCol);
+                    int lc = rr.GetColumnIndex(rel.labelCol);
+                    for (int k = 0; k < rr.RowCount(); k = k + 1) {
+                        if (kc < 0 || rr.IsNull(k, kc)) { continue; }
+                        string kv = rr.GetString(k, kc).Trim();
+                        string lv = (lc >= 0 && !rr.IsNull(k, lc)) ? rr.GetString(k, lc) : "";
+                        if (kv.Length > 0) { labelByKey.Set(kv, lv); }
+                    }
+                }
+            }
+
+            for (int i = 0; i < rows.Count; i = i + 1) {
+                string fk = rows[i].Get(rel.fkCol).Trim();
+                string lbl = "";
+                if (fk.Length > 0 && fk != "0" && labelByKey.TryGet(fk, out lbl) && lbl.Length > 0) {
+                    rows[i].Set(rel.intoCol, lbl);
+                } else {
+                    rows[i].Set(rel.intoCol, rel.fallback);
+                }
+            }
+        }
+        return rows;
+    }
+
+    /* ---- 基座端点（子类属性壳或 MvcRoutesGenerator 自动转发到这里） ---- */
+
+    /* 列表屏：纯 JSON 模式直接委派给 DoConfAsync（adminUI PUT {path}/conf 同源）。 */
+    public virtual async Task DoList() {
+        await this.DoConfAsync();
+    }
+
+    /* 列表数据（adminUI 契约 POST /list）：分页行 JSON + total + 可选 summary 汇总卡片。 */
+    public virtual async Task DoListData() {
+        CrudConf conf = this.Def();
+        await this.ResolveDicts(conf);
+        ListPage lp = conf.Build(false);
+        if (!this.DataReady()) { return; }
+        List<OrmCond> conds = lp.Collect(this);
+        long total = await this.CountRows(conf, conds);
+        ListQuery q = this.PagedAny();
+        List<StrMap> rows = await this.LoadRows(conf, conds, q);
+        string summaryJson = await this.BuildSummaryJson(conf, conds, rows, total);
+        JsonWriter w = new JsonWriter();
+        w.WriteStartObject();
+        w.WriteProperty("total", (int)total);
+        if (summaryJson.Length > 2) {
+            w.WriteRawProperty("summary", summaryJson);
+            w.WriteRawProperty("Summary", summaryJson);
+        }
+        w.WritePropertyName("data");
+        WriteRows(w, rows, this.rowKeys);
+        w.WriteEndObject();
+        Env(this, w.ToString());
+    }
+
+    /* 行数据（adminUI 契约 POST /edit）：id<=0 返回表单声明默认值，id>0 按租户/数据域回显单行。 */
+    public virtual async Task DoEdit() {
+        CrudConf conf = this.Def();
+        int id = this.InInt("id", 0);
+        if (id <= 0) {
+            conf.Seal();
+            JsonWriter dw = new JsonWriter();
+            dw.WriteStartObject();
+            for (int i = 0; i < conf.forms.Count; i = i + 1) {
+                FormField f = conf.forms[i];
+                if (f.onlyEdit || f.kind == "pass" || f.name.Length == 0) { continue; }
+                if (f.value.Length > 0) { dw.WriteProperty(f.name, f.value); }
+            }
+            dw.WriteEndObject();
+            Env(this, dw.ToString());
+            return;
+        }
+        DbTable t = DbTable.Of(this.Held(), conf.table);
+        DbResult r = await t.ReadAsync("id", id);
+        if (r == null || r.RowCount() == 0) { this.Fail(404, "0404", "记录不存在"); }
+        if (!await this.RowAllowed(conf, r)) { this.Fail(404, "0404", "记录不存在"); }
+        this.LoadKeys(conf, r);
+        JsonWriter w = new JsonWriter();
+        w.WriteStartObject();
+        for (int j = 0; j < this.rowKeys.Count; j = j + 1) {
+            int col = r.GetColumnIndex(this.rowKeys[j]);
+            string v = "";
+            if (col >= 0 && !r.IsNull(0, col)) { v = r.GetString(0, col); }
+            w.WriteProperty(this.rowKeys[j], v);
+        }
+        w.WriteEndObject();
+        Env(this, w.ToString());
+    }
+
+    /* 表单 schema（adminUI 契约 PUT {api}/formconf）。 */
+    public virtual void DoFormConf() {
+        CrudConf conf = this.Def();
+        conf.Seal();
+        WriteFormConfJson(conf);
+    }
+
+    public virtual async Task DoFormConfAsync() {
+        CrudConf conf = this.Def();
+        await this.ResolveDicts(conf);
+        WriteFormConfJson(conf);
+    }
+
+    private void WriteFormConfJson(CrudConf conf) {
+        bool isEdit = this.InInt("id", 0) > 0;
+        string saveUrl = this.BasePath().Length > 0 ? this.ActionUrl("save") : "save";
+        JsonWriter w = new JsonWriter();
+        w.WriteStartObject();
+        w.WriteProperty("title", conf.Title());
+        w.WriteProperty("width", conf.formWidth != null && conf.formWidth.Length > 0 ? conf.formWidth : "600px");
+        w.WriteProperty("labelWidth", 100);
+        w.WriteProperty("size", "medium");
+        w.WriteProperty("cols", 24);
+        w.WriteProperty("saveUrl", saveUrl);
+        w.WritePropertyName("formItems");
+        w.WriteStartArray();
+        for (int i = 0; i < conf.forms.Count; i = i + 1) {
+            FormField f = conf.forms[i];
+            if (f.onlyNew && isEdit) { continue; }
+            if (f.onlyEdit && !isEdit) { continue; }
+            w.WriteStartObject();
+            w.WriteProperty("field", f.name);
+            w.WriteProperty("label", f.label);
+            string comp = "input";
+            if (f.kind == "int" || (f.kind == "text" && f.type == "int")) { comp = "input-number"; }
+            else if (f.kind == "area") { comp = "textarea"; }
+            else if (f.kind == "pass") { comp = "password"; }
+            else if (f.kind == "select") { comp = "select"; }
+            w.WriteProperty("component", comp);
+            w.WriteProperty("span", f.span ? 24 : 12);
+            w.WriteProperty("required", f.required);
+            if (f.ph.Length > 0) { w.WriteProperty("placeholder", f.ph); }
+            if (f.value.Length > 0) { w.WriteProperty("defaultValue", f.value); }
+            if (f.showWhenField != null && f.showWhenField.Length > 0) {
+                w.WritePropertyName("visibleWhen");
+                w.WriteStartObject();
+                w.WriteProperty("field", f.showWhenField);
+                w.WriteProperty("values", f.showWhenValues);
+                w.WriteEndObject();
+            }
+            if (f.kind == "select") {
+                w.WritePropertyName("options");
+                AdminUiProtocol.WriteOptArray(w, f.options);
+            }
+            w.WritePropertyName("rules");
+            WriteRules(w, f);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        w.WriteEndObject();
+        Env(this, w.ToString());
+    }
+
+    /* adminUI ZanTable 表格配置（列/筛选/工具栏与列表同源产出）。 */
+    public virtual void DoConf() {
+        CrudOps.Conf(this, this.Def().Build(false));
+    }
+
+    public virtual async Task DoConfAsync() {
+        CrudConf conf = this.Def();
+        await this.ResolveDicts(conf);
+        CrudOps.Conf(this, conf.Build(false));
+    }
+
+    /* 表单配置：纯 JSON 模式校验权限后委派给 DoFormConfAsync。 */
+    public virtual async Task DoForm() {
+        int id = this.InInt("id", 0);
+        bool isEdit = id > 0;
+        if (!await this.Can(isEdit ? (int)PermBit.Update : (int)PermBit.Create)) {
+            this.Fail(403, "0403", "无操作权限"); return;
+        }
+        await this.DoFormConfAsync();
+    }
+
+    /* 保存：表单校验（FormPage 同源规则）→ 写白名单绑定 → 唯一约束 →
+       OnSaving 钩子 → 插入/更新 → 审计 → OnSaved 钩子。 */
+    public virtual async Task DoSave() {
+        CrudConf conf = this.Def();
+        await this.ResolveDicts(conf);
+        int id = this.InInt("id", 0);
+        bool isNew = id <= 0;
+        if (!await this.Can(isNew ? (int)PermBit.Create : (int)PermBit.Update)) {
+            this.Fail(403, "0403", "无操作权限"); return;
+        }
+        if (conf.tenantCol.Length > 0 && conf.requirePositiveTenant && this.TenantId() <= 0) {
+            this.Fail(400, "0004", "请先切入具体企业后再执行此操作"); return;
+        }
+        ListPage lp = conf.Build(false);
+        FormPage fp = conf.ToFormPage(isNew ? "0" : Convert.ToString(id));
+        string err = fp.Validate(this);
+        if (err.Length > 0) { this.Fail(400, "0004", err); return; }
+
+        DbValues row = new DbValues();
+        for (int i = 0; i < conf.forms.Count; i = i + 1) {
+            FormField f = conf.forms[i];
+            if (f.name.Length == 0) { continue; }
+            if (f.onlyNew && !isNew) { continue; }
+            if (f.onlyEdit && isNew) { continue; }
+            bool present = this.HasIn(f.name);
+            if (!isNew && !present) { continue; }
+            if (f.kind == "pass" && !isNew && this.In(f.name).Length == 0) { continue; }
+            StrMap def = CrudOps.Find(lp, f.name);
+            if (def == null) {
+                this.Fail(500, "9999", "表单字段 " + f.name + " 未列入 EditFields 写白名单");
+                return;
+            }
+            string v = present ? this.In(f.name) : f.value;
+            if (isNew && v.Trim().Length == 0 && f.value.Length > 0 && (!present || def.Get("type") == "int" || f.kind == "select")) {
+                v = f.value;
+            }
+            if (f.lookupTable.Length > 0 && present && this.DbReady()) {
+                string fkTrim = v.Trim();
+                if (fkTrim.Length > 0 && fkTrim != "0" && Gen.Safe(f.lookupTable) && Gen.Safe(f.lookupKey)) {
+                    DbTableQuery fkQ = DbTable.Of(this.Held(), f.lookupTable).Query();
+                    if (conf.tenantCol.Length > 0 && Gen.Safe(conf.tenantCol) && f.lookupScopeCol != "-") {
+                        fkQ = fkQ.WhereEq(conf.tenantCol, (long)this.TenantId());
+                    }
+                    if (f.lookupScopeCol != null && f.lookupScopeCol.Length > 0 && f.lookupScopeCol != "-" && Gen.Safe(f.lookupScopeCol) && conf.scopeKey.Length > 0) {
+                        RowScope lsc = await this.ScopeRow(conf);
+                        if (lsc != null && !lsc.all) { fkQ = fkQ.WhereIn(f.lookupScopeCol, lsc.ids); }
+                    }
+                    if (def.Get("type") == "int") { fkQ = fkQ.WhereEq(f.lookupKey, Filter.ToLong(fkTrim, 0)); }
+                    else { fkQ = fkQ.WhereEq(f.lookupKey, fkTrim); }
+                    if (await fkQ.CountAsync() <= 0L) {
+                        this.Fail(404, "0404", Lang.T(f.label) + "不存在"); return;
+                    }
+                }
+            }
+            if (def.Get("type") == "int") { row.Set(f.name, Filter.ToLong(v, 0)); }
+            else { row.Set(f.name, v); }
+        }
+        if (isNew) {
+            for (int i = 0; i < conf.initDefaults.Count; i = i + 1) {
+                StrMap init = conf.initDefaults[i];
+                string initCol = init.Get("col");
+                if (Gen.Safe(initCol)) {
+                    if (init.Get("type") == "int") { row.Set(initCol, Filter.ToLong(init.Get("val"), 0)); }
+                    else { row.Set(initCol, init.Get("val")); }
+                }
+            }
+        }
+        if (conf.tenantCol.Length > 0 && Gen.Safe(conf.tenantCol)) {
+            row.Set(conf.tenantCol, (long)this.TenantId());
+        }
+        long now = WebApp.NowSeconds();
+        if (isNew && conf.stampCreated.Length > 0) { row.Set(conf.stampCreated, now); }
+        if (conf.stampUpdated.Length > 0) { row.Set(conf.stampUpdated, now); }
+
+        DbTable t = DbTable.Of(this.Held(), conf.table);
+        List<string> onlyId = new List<string>();
+        onlyId.Add("id");
+        if (!isNew) {
+            DbResult cur = await t.ReadAsync("id", id);
+            if (cur == null || cur.RowCount() == 0) { this.Fail(404, "0404", "记录不存在"); return; }
+            if (!await this.RowAllowed(conf, cur)) { this.Fail(404, "0404", "记录不存在"); return; }
+        }
+        string scopeWhy = await this.BindScope(conf, row);
+        if (scopeWhy.Length > 0) { this.Fail(403, "0403", scopeWhy); return; }
+        for (int i = 0; i < conf.uniques.Count; i = i + 1) {
+            StrMap u = conf.uniques[i];
+            string col = u.Get("col");
+            string val = this.In(col);
+            if (val.Length == 0) { continue; }
+            DbTableQuery uq = await this.Scoped(t.Query(), conf);
+            DbResult ur = await uq.WhereEq(col, val).ToResultAsync(onlyId);
+            if (ur == null) { continue; }
+            for (int j = 0; j < ur.RowCount(); j = j + 1) {
+                if (ur.GetLong(j, 0) != id) { this.Fail(400, "0004", u.Get("msg")); return; }
+            }
+        }
+
+        string why = this.OnSaving(row, isNew);
+        if (why.Length > 0) { this.Fail(400, "0004", why); return; }
+
+        int n;
+        if (isNew) { n = await t.InsertAsync(row); }
+        else { n = row.Count() > 0 ? await t.UpdateAsync(row, "id", id) : 1; }
+        await this.Note(conf.title + (isNew ? "·新增" : "·编辑"),
+            this.RowTarget(conf, id), n > 0, "");
+        await this.OnSaved(isNew);
+        this.Saved(Lang.T("已保存"));
+    }
+
+    /* 删除：NoDelete 门禁 → 行存在与数据域预检 → 占用钩子 → 经 CrudOps 网关删除并审计。 */
+    public virtual async Task DoDelete() {
+        CrudConf conf = this.Def();
+        conf.Seal();
+        if (conf.noDelete) {
+            this.Fail(400, "0004", conf.noDeleteMsg);
+            return;
+        }
+        int id = this.InInt("id", 0);
+        if (id <= 0) { id = this.JsonInt("data.id", 0); }
+        if (id <= 0) {
+            List<int> anyIds = this.IdsAny();
+            if (anyIds.Count > 0) { id = anyIds[0]; }
+        }
+        if (id <= 0) { this.Fail(400, "0004", "缺少 id"); return; }
+        ListPage lp = conf.Build(false);
+        DbResult r = await DbTable.Of(this.Held(), conf.table).ReadAsync("id", id);
+        if (r == null || r.RowCount() == 0) { this.Fail(404, "0404", "记录不存在"); return; }
+        if (!await this.RowAllowed(conf, r)) { this.Fail(404, "0404", "记录不存在"); return; }
+        string why = await this.OnDeleting(id);
+        if (why.Length > 0) { this.Fail(400, "0004", why); return; }
+        List<int> allowed = new List<int>();
+        allowed.Add(id);
+        await CrudOps.Delete(this, lp, allowed, conf.title + "·删除");
+        await this.OnDeleted(id);
+    }
+
+    /* 批量：value 为空 → 批量删除；否则写状态列（支持固定值或 value="~" 原子 0/1 翻转）。
+       目标行一律经单条 WhereIn 批量预载，消除逐行 ReadAsync 的 N+1 查询。 */
+    public virtual async Task DoBatch() {
+        CrudConf conf = this.Def();
+        await this.ResolveDicts(conf);
+        string value = this.In("value");
+        bool isDeleteOp = value.Length == 0;
+        if (!await this.Can(isDeleteOp ? (int)PermBit.Delete : (int)PermBit.Update)) {
+            this.Fail(403, "0403", "无操作权限"); return;
+        }
+        if (isDeleteOp && conf.noDelete) {
+            this.Fail(400, "0004", conf.noDeleteMsg); return;
+        }
+        List<int> rawIds = this.IdsAny();
+        if (rawIds.Count == 0) { this.Fail(400, "0004", "未选择记录"); return; }
+
+        List<int> checkedIds = new List<int>();
+        List<StrMap> targetRows = await this.LoadCheckedRows(conf, rawIds, checkedIds);
+        if (targetRows == null) {
+            this.Fail(404, "0404", "记录不存在"); return;
+        }
+
+        if (isDeleteOp) {
+            ListPage delLp = conf.Build(false);
+            for (int i = 0; i < checkedIds.Count; i = i + 1) {
+                string why = await this.OnDeleting(checkedIds[i]);
+                if (why.Length > 0) { this.Fail(400, "0004", why); return; }
+            }
+            await CrudOps.Delete(this, delLp, checkedIds, conf.title + "·批量删除");
+            for (int i = 0; i < checkedIds.Count; i = i + 1) {
+                await this.OnDeleted(checkedIds[i]);
+            }
+            return;
+        }
+
+        ListPage lp = conf.Build(true);
+        string batchField = this.In("field").Trim();
+        if (batchField.Length == 0) { batchField = conf.toggleField; }
+        StrMap def = CrudOps.Find(lp, batchField);
+        if (def == null) { this.Fail(400, "0004", "该字段不可编辑"); return; }
+
+        if (value != "~") {
+            string bad = this.CheckValue(conf, batchField, value);
+            if (bad.Length > 0) { this.Fail(400, "0004", bad); return; }
+            if (batchField == conf.scopeCol && conf.scopeKey.Length > 0) {
+                RowScope fsc = await this.ScopeRow(conf);
+                if (fsc != null && !fsc.all) {
+                    long sid = Filter.ToLong(value.Trim(), 0);
+                    if (sid <= 0 || !fsc.Allows(sid)) {
+                        this.Fail(403, "0403", "数据权限不允许操作该" + DataGrant.Label(conf.scopeKey));
+                        return;
+                    }
+                }
+            }
+        }
+
+        string ruleErr = CheckStatusRules(conf, batchField, value, targetRows);
+        if (ruleErr.Length > 0) { this.Fail(400, "0004", ruleErr); return; }
+        string hookErr = await this.OnStatusChanging(batchField, value, targetRows);
+        if (hookErr.Length > 0) { this.Fail(400, "0004", hookErr); return; }
+
+        int updated = await this.ApplyStatusWrite(conf, def, batchField, value, checkedIds, targetRows);
+        await this.OnStatusChanged(batchField, value, targetRows);
+        await this.Note(conf.title + "·批量",
+            Convert.ToString(checkedIds.Count) + " 条", updated > 0, batchField + "=" + value);
+        this.Saved(Lang.T("已更新") + " " + Convert.ToString(updated) + " " + Lang.T("条记录"));
+        await this.OnBatched(batchField, value, checkedIds);
+    }
+
+    /* 行内单字段修改与行级状态流转：共用 StatusFrom 守卫与 OnStatusChanging / OnStatusChanged 钩子。 */
+    public virtual async Task DoField() {
+        CrudConf conf = this.Def();
+        await this.ResolveDicts(conf);
+        int id = this.InInt("id", 0);
+        if (id <= 0) { id = this.JsonInt("data.id", 0); }
+        if (id <= 0) {
+            List<int> anyIds = this.IdsAny();
+            if (anyIds.Count > 0) { id = anyIds[0]; }
+        }
+        if (id <= 0) { this.Fail(400, "0004", "缺少 id"); return; }
+        string field = this.In("field").Trim();
+        if (field.Length == 0) { this.Fail(400, "0004", "属性不能为空"); return; }
+        string value = this.In("value");
+        ListPage lp = conf.Build(true);
+        StrMap def = CrudOps.Find(lp, field);
+        if (def == null) { this.Fail(400, "0004", "该字段不可编辑"); return; }
+
+        List<int> reqIds = new List<int>();
+        reqIds.Add(id);
+        List<int> checkedIds = new List<int>();
+        List<StrMap> targetRows = await this.LoadCheckedRows(conf, reqIds, checkedIds);
+        if (targetRows == null || targetRows.Count == 0) {
+            this.Fail(404, "0404", "记录不存在"); return;
+        }
+
+        string effectiveVal = value;
+        if (value == "~") {
+            effectiveVal = targetRows[0].Get(field).Trim() == "1" ? "0" : "1";
+        } else {
+            string bad = this.CheckValue(conf, field, value);
+            if (bad.Length > 0) { this.Fail(400, "0004", bad); return; }
+            if (field == conf.scopeCol && conf.scopeKey.Length > 0) {
+                RowScope fsc = await this.ScopeRow(conf);
+                if (fsc != null && !fsc.all) {
+                    long sid = Filter.ToLong(value.Trim(), 0);
+                    if (sid <= 0 || !fsc.Allows(sid)) {
+                        this.Fail(403, "0403", "数据权限不允许操作该" + DataGrant.Label(conf.scopeKey));
+                        return;
+                    }
+                }
+            }
+        }
+
+        string ruleErr = CheckStatusRules(conf, field, effectiveVal, targetRows);
+        if (ruleErr.Length > 0) { this.Fail(400, "0004", ruleErr); return; }
+        string hookErr = await this.OnStatusChanging(field, effectiveVal, targetRows);
+        if (hookErr.Length > 0) { this.Fail(400, "0004", hookErr); return; }
+
+        int n = await this.ApplyStatusWrite(conf, def, field, effectiveVal, checkedIds, targetRows);
+        await this.OnStatusChanged(field, effectiveVal, targetRows);
+        await this.Note(conf.title + "·编辑字段",
+            "#" + Convert.ToString(id) + " " + field, n > 0, effectiveVal);
+        this.Saved(value == "~" ? (effectiveVal == "1" ? "已启用" : "已停用") : "已保存");
+        await this.OnFielded(field, id);
+    }
+
+    /* 通用数据导出端点（GET /export 或 GET /options?export=csv|json）：
+       严格复用本屏筛选条件、RowScope 数据域、关联表批量回填、Opts/Dict 文案映射与防注入 CSV 转义。 */
+    public virtual async Task DoExport() {
+        CrudConf conf = this.Def();
+        conf.Seal();
+        if (!conf.allowExport) {
+            this.Fail(403, "0403", "本屏未开放数据导出"); return;
+        }
+        bool canExp = conf.strictExportPerm
+            ? await this.Can((int)PermBit.Export)
+            : (await this.Can((int)PermBit.Export) || await this.Can((int)PermBit.View));
+        if (!canExp) {
+            this.Fail(403, "0403", "无导出权限"); return;
+        }
+        await this.ResolveDicts(conf);
+        ListPage lp = conf.Build(false);
+        if (!this.DataReady()) { return; }
+        List<OrmCond> conds = lp.Collect(this);
+        int cap = conf.maxExportRows > 0 ? conf.maxExportRows : 5000;
+        if (cap > 50000) { cap = 50000; }
+
+        DbTable t = DbTable.Of(this.Held(), conf.table);
+        DbTableQuery rq = Apply(t.Query(), conds);
+        rq = await this.Scoped(rq, conf);
+        if (conf.orderDesc) { rq = rq.OrderByDesc(conf.orderCol); }
+        else { rq = rq.OrderBy(conf.orderCol); }
+        DbResult r = await rq.Limit(cap).ToResultAsync();
+        this.LoadKeys(conf, r);
+        List<StrMap> rows = StrMaps(r);
+        rows = await this.BackfillRelations(conf, rows);
+        rows = await this.OnRows(rows);
+        rows = await this.OnExportRows(rows);
+
+        string fmt = this.In("format").Trim().ToLower();
+        if (fmt.Length == 0) {
+            string expArg = this.In("export").Trim().ToLower();
+            fmt = expArg == "json" ? "json" : "csv";
+        }
+        if (fmt == "json") {
+            await this.Note(conf.title + "·导出", Convert.ToString(rows.Count) + " 条", true, "json");
+            JsonWriter jw = new JsonWriter();
+            WriteRows(jw, rows, this.rowKeys);
+            AdminUiProtocol.WriteListData(this, rows.Count, jw.ToString());
+            return;
+        }
+
+        List<ListCol> exportCols = new List<ListCol>();
+        List<StrMap> optMaps = new List<StrMap>();
+        HashSet<string> passFields = new HashSet<string>();
+        for (int i = 0; i < conf.forms.Count; i = i + 1) {
+            if (conf.forms[i].kind == "pass") { passFields.Add(conf.forms[i].name); }
+        }
+        for (int i = 0; i < conf.cols.Count; i = i + 1) {
+            ListCol c = conf.cols[i];
+            if (passFields.Contains(c.field)) { continue; }
+            exportCols.Add(c);
+            optMaps.Add(ParseOptsMap(c.opts));
+        }
+
+        StringBuilder sb = new StringBuilder();
+        for (int j = 0; j < exportCols.Count; j = j + 1) {
+            if (j > 0) { sb.Append(","); }
+            sb.Append(Fmt.CsvCell(exportCols[j].title));
+        }
+        sb.Append("\r\n");
+
+        for (int i = 0; i < rows.Count; i = i + 1) {
+            StrMap row = rows[i];
+            for (int j = 0; j < exportCols.Count; j = j + 1) {
+                if (j > 0) { sb.Append(","); }
+                ListCol c = exportCols[j];
+                string raw = row.Get(c.field);
+                string cell = raw;
+                if (c.kind == "tag") {
+                    string mapped = "";
+                    if (optMaps[j].TryGet(raw, out mapped) && mapped.Length > 0) {
+                        cell = mapped;
+                    }
+                } else if (c.kind == "time") {
+                    long sec = Filter.ToLong(raw, 0);
+                    cell = sec > 0 ? Fmt.Stamp(sec) : "";
+                }
+                cell = this.FormatExportCell(c.field, cell, row);
+                sb.Append(Fmt.CsvCell(cell));
+            }
+            sb.Append("\r\n");
+        }
+
+        await this.Note(conf.title + "·导出", Convert.ToString(rows.Count) + " 条", true, "csv");
+        string fileBase = Gen.Safe(conf.table) ? conf.table : "export";
+        this.DownloadCsv(fileBase + ".csv", sb.ToString());
+    }
+
+    /* 选项端点（data-pick 契约）：?export=csv|json 透明委派至 DoExport；
+       ?id= 单条回显、?kw= 文案包含匹配，最多 20 条；文案列由 Label() 声明。 */
+    public virtual async Task DoOptions() {
+        if (this.In("export").Length > 0) {
+            await this.DoExport();
+            return;
+        }
+        CrudConf conf = this.Def();
+        if (conf.labelCol.Length == 0) {
+            this.Fail(500, "9999", "本屏未声明 Label() 选项列");
+        }
+        string kw = this.In("kw").Trim();
+        string idv = this.In("id").Trim();
+        DbTable t = DbTable.Of(this.Held(), conf.table);
+        if (idv.Length > 0) {
+            DbResult r = await t.Query().WhereEq("id", Filter.ToLong(idv, 0))
+                .Limit(1).ToResultAsync();
+            JsonWriter w = new JsonWriter();
+            w.WriteStartObject();
+            if (r != null && r.RowCount() > 0 && await this.RowAllowed(conf, r)) {
+                w.WriteProperty("id", Filter.ToInt(idv, 0));
+                w.WriteProperty("label", r.GetString(0, r.GetColumnIndex(conf.labelCol)));
+            }
+            w.WriteEndObject();
+            this.Ctx().Api(Codes.Ok, "ok", w.ToString());
+            return;
+        }
+        DbTableQuery q = t.Query();
+        q = await this.Scoped(q, conf);
+        if (kw.Length > 0) { q = q.WhereContains(conf.labelCol, kw); }
+        DbResult rows = await q.OrderBy(conf.orderCol).Limit(20).ToResultAsync();
+        JsonWriter wArr = new JsonWriter();
+        wArr.WriteStartArray();
+        if (rows != null) {
+            int idc = rows.GetColumnIndex("id");
+            int lbc = rows.GetColumnIndex(conf.labelCol);
+            for (int i = 0; i < rows.RowCount(); i = i + 1) {
+                wArr.WriteStartObject();
+                wArr.WriteProperty("id", rows.GetInt(i, idc));
+                wArr.WriteProperty("label", rows.GetString(i, lbc));
+                wArr.WriteEndObject();
+            }
+        }
+        wArr.WriteEndArray();
+        this.Ctx().Api(Codes.Ok, "ok", wArr.ToString());
+    }
+
+    /* ---- 钩子（子类按需覆写） ------------------------------------ */
+
+    /* 保存前派生/规整（改写 row），返回错误文案，"" = 通过。 */
+    public virtual string OnSaving(DbValues row, bool isNew) { return ""; }
+
+    /* 删除前占用检查，返回错误文案，"" = 通过。 */
+    protected virtual async string OnDeleting(long id) { return ""; }
+
+    /* 列表页与导出共用投影：在 Rel 关联回填完成后执行，为行补衍生列；返回同一批行。 */
+    protected virtual async List<StrMap> OnRows(List<StrMap> rows) { return rows; }
+
+    /* 状态流转前置钩子（DoField 与 DoBatch 共用）：currentRows 为单次 WhereIn 预载的变更前快照，返回非空错误文案则中止。 */
+    protected virtual async string OnStatusChanging(string field, string toValue, List<StrMap> currentRows) { return ""; }
+
+    /* 状态流转完成钩子（DoField 与 DoBatch 共用）：prevRows 为变更前快照（含外键与金额列），用于驳回退佣、联动失效等副作用。 */
+    protected virtual async Task OnStatusChanged(string field, string toValue, List<StrMap> prevRows) { }
+
+    /* 列表顶部汇总卡片扩展钩子：可直接调用 AdminUiProtocol.WriteSummaryItem(w, label, value, tone) 追加自定义指标。 */
+    protected virtual async Task OnSummary(JsonWriter w, CrudConf conf, List<OrmCond> conds, List<StrMap> rows, long total) { }
+
+    /* 导出专用行二次加工钩子（在 Rel 回填与 OnRows 之后执行）。 */
+    protected virtual async List<StrMap> OnExportRows(List<StrMap> rows) { return rows; }
+
+    /* 导出单元格自定义格式化钩子（在 Opts/Time 自动翻译之后、CsvCell 转义之前执行）。 */
+    protected virtual string FormatExportCell(string field, string value, StrMap row) { return value; }
+
+    /* 保存后副作用（缓存失效、联动重算）。 */
+    public virtual async Task OnSaved(bool isNew) { }
+
+    /* 行内单字段写后副作用（兼容既有子类）。 */
+    public virtual async Task OnFielded(string field, long id) { }
+
+    /* 批量启停写后副作用（兼容既有子类）。 */
+    public virtual async Task OnBatched(string field, string value, List<int> ids) { }
+
+    /* 单行删除后副作用（子表级联、镜像重读；占用检查在 OnDeleting）。 */
+    protected virtual async Task OnDeleted(long id) { }
+
+    /* 行内/批量写值校验：select/Opts 列查选项白名单，int 列查 Min/Max 界限。 */
+    public string CheckValue(CrudConf conf, string field, string value) {
+        for (int i = 0; i < conf.forms.Count; i = i + 1) {
+            FormField f = conf.forms[i];
+            if (f.name != field) { continue; }
+            if (f.kind == "select" && (f.lookupTable == null || f.lookupTable.Length == 0) && f.options.Length > 0) {
+                string sv = value != null ? value.Trim() : "";
+                if ((f.blank != null && f.blank.Length > 0 && !f.required && sv == "0") || OptValueAllowed(f.options, sv)) { return ""; }
+                return "值不在可选项内";
+            }
+            if (f.type == "int") {
+                string iv = value != null ? value.Trim() : "";
+                if (iv.Length == 0 || !Validator.IsValidInt64(iv)) {
+                    return "必须是整数";
+                }
+                long n = Filter.ToLong(iv, 0);
+                if ((f.hasMin || f.min > 0) && n < (long)f.min) {
+                    return "不能小于 " + Convert.ToString(f.min);
+                }
+                if ((f.hasMax || f.max > 0) && n > (long)f.max) {
+                    return "不能大于 " + Convert.ToString(f.max);
+                }
+                return "";
+            }
+            if (f.max > 0 && value.Length > f.max) {
+                return "不能超过 " + Convert.ToString(f.max) + " 个字符";
+            }
+            return "";
+        }
+        /* 只读但标记 Inline 的状态列（未进入 forms）：从 cols 的 opts 校验候选值白名单。 */
+        for (int i = 0; i < conf.cols.Count; i = i + 1) {
+            ListCol c = conf.cols[i];
+            if (c.field != field) { continue; }
+            if (c.kind == "tag" && c.opts != null && c.opts.Length > 0) {
+                if (OptValueAllowed(CrudConf.SelectOpts(c.opts), value)) { return ""; }
+                return "值不在可选项内";
+            }
+            return "";
+        }
+        return "";
+    }
+
+    private static bool OptValueAllowed(string options, string value) {
+        string rest = options;
+        while (rest.Length > 0) {
+            string one = rest;
+            int comma = rest.IndexOf(",");
+            if (comma >= 0) {
+                one = rest.Substring(0, comma);
+                rest = rest.Substring(comma + 1);
+            } else { rest = ""; }
+            int eq = one.IndexOf("=");
+            if ((eq > 0 ? one.Substring(0, eq) : one).Trim() == value) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /* ---- 内部：状态守卫、批量预检与汇总计算 ---------------------- */
+
+    /* 单条 WhereIn 批量加载目标行并核对存在性与 RowScope，任一 ID 缺失或越权整体返回 null（答 404）。 */
+    private async List<StrMap> LoadCheckedRows(CrudConf conf, List<int> rawIds, List<int> uniqueIds) {
+        HashSet<int> seen = new HashSet<int>();
+        for (int i = 0; i < rawIds.Count; i = i + 1) {
+            int id = rawIds[i];
+            if (id > 0 && seen.Add(id)) { uniqueIds.Add(id); }
+        }
+        if (uniqueIds.Count == 0) { return new List<StrMap>(); }
+
+        DbResult r = await DbTable.Of(this.Held(), conf.table).Query()
+            .WhereIn("id", uniqueIds)
+            .ToResultAsync();
+        List<StrMap> fetched = StrMaps(r);
+        Dictionary<int, StrMap> byId = new Dictionary<int, StrMap>();
+        for (int i = 0; i < fetched.Count; i = i + 1) {
+            int fid = Filter.ToInt(fetched[i].Get("id"), 0);
+            if (fid > 0) { byId[fid] = fetched[i]; }
+        }
+
+        RowScope sc = await this.ScopeRow(conf);
+        List<StrMap> ordered = new List<StrMap>();
+        for (int i = 0; i < uniqueIds.Count; i = i + 1) {
+            StrMap row = null;
+            if (!byId.TryGetValue(uniqueIds[i], out row) || row == null) {
+                return null;
+            }
+            if (!this.RowAllowedMap(conf, sc, row)) {
+                return null;
+            }
+            ordered.Add(row);
+        }
+        return ordered;
+    }
+
+    private static string CheckStatusRules(CrudConf conf, string field, string toValue, List<StrMap> rows) {
+        if (conf.statusRules.Count == 0 || rows == null || rows.Count == 0) { return ""; }
+        for (int r = 0; r < conf.statusRules.Count; r = r + 1) {
+            CrudStatusRule rule = conf.statusRules[r];
+            if (rule.field != field) { continue; }
+            if (rule.toValue.Length > 0 && toValue != "~" && rule.toValue != toValue) { continue; }
+            for (int i = 0; i < rows.Count; i = i + 1) {
+                string curVal = rows[i].Get(field).Trim();
+                if (!CsvContains(rule.allowedFromCsv, curVal)) {
+                    return rule.rejectMsg;
+                }
+            }
+        }
+        return "";
+    }
+
+    private static bool CsvContains(string csv, string target) {
+        if (csv == null || csv.Length == 0) { return true; }
+        List<string> parts = csv.Split(",");
+        for (int i = 0; i < parts.Count; i = i + 1) {
+            if (parts[i].Trim() == target) { return true; }
+        }
+        return false;
+    }
+
+    private async int ApplyStatusWrite(CrudConf conf, StrMap def, string field, string value,
+                                       List<int> ids, List<StrMap> targetRows) {
+        bool isInt = def.Get("type") == "int";
+        long now = WebApp.NowSeconds();
+        DbTable t = DbTable.Of(this.Held(), conf.table);
+
+        if (value == "~") {
+            List<int> toOne = new List<int>();
+            List<int> toZero = new List<int>();
+            for (int i = 0; i < targetRows.Count; i = i + 1) {
+                int rid = Filter.ToInt(targetRows[i].Get("id"), 0);
+                if (rid <= 0) { continue; }
+                if (targetRows[i].Get(field).Trim() == "1") { toZero.Add(rid); }
+                else { toOne.Add(rid); }
+            }
+            int totalUpdated = 0;
+            if (toOne.Count > 0) {
+                DbValues v1 = new DbValues();
+                if (isInt) { v1.Set(field, 1L); } else { v1.Set(field, "1"); }
+                if (conf.stampUpdated.Length > 0) { v1.Set(conf.stampUpdated, now); }
+                totalUpdated = totalUpdated + await t.Query().WhereIn("id", toOne).ExecuteUpdateAsync(v1);
+            }
+            if (toZero.Count > 0) {
+                DbValues v0 = new DbValues();
+                if (isInt) { v0.Set(field, 0L); } else { v0.Set(field, "0"); }
+                if (conf.stampUpdated.Length > 0) { v0.Set(conf.stampUpdated, now); }
+                totalUpdated = totalUpdated + await t.Query().WhereIn("id", toZero).ExecuteUpdateAsync(v0);
+            }
+            return totalUpdated;
+        }
+
+        DbValues row = new DbValues();
+        if (isInt) { row.Set(field, Filter.ToLong(value, 0)); }
+        else { row.Set(field, value); }
+        if (conf.stampUpdated.Length > 0) { row.Set(conf.stampUpdated, now); }
+        if (ids.Count == 1) {
+            return await t.UpdateAsync(row, "id", ids[0]);
+        }
+        return await t.Query().WhereIn("id", ids).ExecuteUpdateAsync(row);
+    }
+
+    private async string BuildSummaryJson(CrudConf conf, List<OrmCond> conds, List<StrMap> rows, long total) {
+        JsonWriter sw = new JsonWriter();
+        sw.WriteStartArray();
+        for (int i = 0; i < conf.summaries.Count; i = i + 1) {
+            CrudSummarySpec s = conf.summaries[i];
+            if (s.kind == "total") {
+                AdminUiProtocol.WriteSummaryItem(sw, s.label,
+                    s.prefix + Convert.ToString(total) + s.suffix, s.tone);
+            } else if (s.kind == "count_eq" && Gen.Safe(s.col)) {
+                DbTableQuery cq = Apply(DbTable.Of(this.Held(), conf.table).Query(), conds);
+                cq = await this.Scoped(cq, conf);
+                long cnt = await cq.WhereEq(s.col, s.eqValue).CountAsync();
+                AdminUiProtocol.WriteSummaryItem(sw, s.label,
+                    s.prefix + Convert.ToString(cnt) + s.suffix, s.tone);
+            } else if (s.kind == "sum" && Gen.Safe(s.col)) {
+                DbTableQuery sq = Apply(DbTable.Of(this.Held(), conf.table).Query(), conds);
+                sq = await this.Scoped(sq, conf);
+                string expr = "COALESCE(SUM(" + sq.qb.Quote(s.col) + "), 0)";
+                string raw = await this.Held().ExecuteScalarAsync(
+                    sq.qb.BuildSelectParams(expr), sq.qb.SelectParams());
+                long sumVal = Filter.ToLong(raw != null ? raw : "0", 0);
+                string numText;
+                if (s.scaleDiv > 1) {
+                    bool neg = sumVal < 0L;
+                    long absVal = neg ? (0L - sumVal) : sumVal;
+                    numText = (neg ? "-" : "") + Fmt.Frac(absVal, (long)s.scaleDiv, 2);
+                } else {
+                    numText = Convert.ToString(sumVal);
+                }
+                AdminUiProtocol.WriteSummaryItem(sw, s.label, s.prefix + numText + s.suffix, s.tone);
+            }
+        }
+        await this.OnSummary(sw, conf, conds, rows, total);
+        sw.WriteEndArray();
+        return sw.ToString();
+    }
+
+    private static StrMap ParseOptsMap(string opts) {
+        StrMap m = new StrMap();
+        if (opts == null || opts.Length == 0) { return m; }
+        string rest = opts;
+        while (rest.Length > 0) {
+            string pair = rest;
+            int comma = rest.IndexOf(",");
+            if (comma >= 0) {
+                pair = rest.Substring(0, comma);
+                rest = rest.Substring(comma + 1);
+            } else { rest = ""; }
+            int eq = pair.IndexOf("=");
+            if (eq <= 0) { continue; }
+            string val = pair.Substring(0, eq).Trim();
+            string lbl = pair.Substring(eq + 1).Trim();
+            int bar = lbl.IndexOf("|");
+            if (bar >= 0) { lbl = lbl.Substring(0, bar).Trim(); }
+            if (val.Length > 0) { m.Set(val, lbl); }
+        }
+        return m;
+    }
+
+    /* 计数：声明条件下的总行数（分页不参与）。 */
+    public async long CountRows(CrudConf conf, List<OrmCond> conds) {
+        DbTable t = DbTable.Of(this.Held(), conf.table);
+        DbTableQuery q = Apply(t.Query(), conds);
+        q = await this.Scoped(q, conf);
+        return await q.CountAsync();
+    }
+
+    /* 取页：条件 + 排序 + 分页 → 关联表批量回填 → OnRows 钩子；同时记下本页键集。 */
+    public async List<StrMap> LoadRows(CrudConf conf, List<OrmCond> conds, ListQuery q) {
+        DbTable t = DbTable.Of(this.Held(), conf.table);
+        DbTableQuery rq = Apply(t.Query(), conds);
+        rq = await this.Scoped(rq, conf);
+        if (conf.orderDesc) { rq = rq.OrderByDesc(conf.orderCol); }
+        else { rq = rq.OrderBy(conf.orderCol); }
+        DbResult r = await rq.Page(q.Limit(), q.Skip()).ToResultAsync();
+        this.LoadKeys(conf, r);
+        List<StrMap> rows = StrMaps(r);
+        rows = await this.BackfillRelations(conf, rows);
+        return await this.OnRows(rows);
+    }
+
+    /* 行键集 = 结果集列名 + 声明的虚拟列（去重）。 */
+    public void LoadKeys(CrudConf conf, DbResult r) {
+        List<string> keys = new List<string>();
+        if (r != null) {
+            for (int j = 0; j < r.columnNames.Count; j = j + 1) {
+                keys.Add(r.columnNames[j]);
+            }
+        }
+        for (int i = 0; i < conf.vcols.Count; i = i + 1) {
+            bool has = false;
+            for (int j = 0; j < keys.Count; j = j + 1) {
+                if (keys[j] == conf.vcols[i]) { has = true; break; }
+            }
+            if (!has) { keys.Add(conf.vcols[i]); }
+        }
+        this.rowKeys = keys;
+    }
+
+    /* 分页参数兼容：自研壳 page/limit 走 query；adminUI 系 page/pageSize 走 JSON 体。 */
+    public ListQuery PagedAny() {
+        StrMap query = this.Ctx().EnsureQuery();
+        string page = this.In("page");
+        if (page.Length > 0 && query.Get("page").Length == 0) {
+            query.Set("page", page);
+        }
+        string size = this.In("pageSize");
+        if (size.Length > 0 && query.Get("limit").Length == 0) {
+            query.Set("limit", size);
+        }
+        return this.Paged("id", 20);
+    }
+
+    /* 批量 id 列表：兼容 CSV、{ids:[1,2]}、{data:[{id:1}]} 与顶层 [{id:1}, ...]；上限 500。 */
+    public List<int> IdsAny() {
+        List<int> out_ = new List<int>();
+        string csv = this.In("ids").Trim();
+        if (csv.Length > 0) {
+            List<string> parts = csv.Split(",");
+            for (int i = 0; i < parts.Count && out_.Count < 500; i = i + 1) {
+                string p = parts[i].Trim();
+                if (p.Length == 0 || p.Length > 9) { continue; }
+                int v = Filter.ToInt(p, 0);
+                if (v > 0) { out_.Add(v); }
+            }
+            return out_;
+        }
+        JsonDoc doc = this.Ctx().JsonDoc();
+        if (doc == null) { return out_; }
+        int arr = -1;
+        if (doc.KindAt(doc.root) == 4) {
+            arr = doc.root;
+        } else {
+            arr = doc.Get(doc.root, "ids");
+            if (arr < 0) { arr = doc.Get(doc.root, "data"); }
+        }
+        if (arr < 0 || doc.KindAt(arr) != 4) { return out_; }
+        int c = doc.FirstChild(arr);
+        int count = doc.Count(arr);
+        for (int i = 0; i < count && out_.Count < 500 && c >= 0; i = i + 1) {
+            int v = 0;
+            if (doc.KindAt(c) == 5) {
+                int idSlot = doc.Get(c, "id");
+                if (idSlot < 0) { idSlot = doc.Get(c, "ID"); }
+                if (idSlot >= 0) {
+                    v = doc.IntAt(idSlot, 0);
+                    if (v <= 0) { v = Filter.ToInt(doc.StrAt(idSlot, "").Trim(), 0); }
+                }
+            } else {
+                v = doc.IntAt(c, 0);
+                if (v <= 0) { v = Filter.ToInt(doc.StrAt(c, "").Trim(), 0); }
+            }
+            if (v > 0) { out_.Add(v); }
+            c = doc.NextSibling(c);
+        }
+        if (out_.Count == 0) {
+            int single = this.InInt("id", 0);
+            if (single <= 0) { single = this.JsonInt("data.id", 0); }
+            if (single > 0) { out_.Add(single); }
+        }
+        return out_;
+    }
+
+    /* adminUI 统一信封：收口至 AdminUiProtocol。 */
+    private static void Env(AdminController c, string dataJson) {
+        AdminUiProtocol.Ok(c, dataJson);
+    }
+
+    /* 行 → JSON 数组：按显式键集序列化，值全部文本（NULL 一律空串）。 */
+    private static void WriteRows(JsonWriter w, List<StrMap> rows, List<string> keys) {
+        w.WriteStartArray();
+        for (int i = 0; i < rows.Count; i = i + 1) {
+            w.WriteStartObject();
+            for (int j = 0; j < keys.Count; j = j + 1) {
+                w.WriteProperty(keys[j], rows[i].Get(keys[j]));
+            }
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    /* FormField → 校验规则 JSON（adminUI FormRule 形状）。 */
+    private static void WriteRules(JsonWriter w, FormField f) {
+        w.WriteStartArray();
+        if (f.required) {
+            w.WriteStartObject();
+            w.WriteProperty("required", true);
+            w.WriteProperty("message", Lang.T(f.label) + Lang.T("不能为空"));
+            w.WriteEndObject();
+        }
+        if (f.type != "int") {
+            if (f.min > 0) {
+                w.WriteStartObject();
+                w.WriteProperty("min", f.min);
+                w.WriteProperty("message", Lang.T(f.label) + Lang.T("长度不足"));
+                w.WriteEndObject();
+            }
+            if (f.max > 0) {
+                w.WriteStartObject();
+                w.WriteProperty("max", f.max);
+                w.WriteProperty("message", Lang.T(f.label) + Lang.T("超出长度"));
+                w.WriteEndObject();
+            }
+        }
+        if (f.pattern.Length > 0) {
+            w.WriteStartObject();
+            w.WriteProperty("pattern", f.pattern);
+            w.WriteProperty("message", Lang.T(f.label) + Lang.T("格式不正确"));
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    /* 审计目标：Label() 列的提交值优先（人可读），否则 #id。 */
+    public string RowTarget(CrudConf conf, int id) {
+        if (conf.labelCol.Length > 0) {
+            string v = this.In(conf.labelCol).Trim();
+            if (v.Length > 0) { return v; }
+        }
+        return "#" + Convert.ToString(id);
+    }
+
+    /* OrmCond → DbTableQuery：LIKE 支持 "a|b|c" 多列参数化 WhereAnyLike，EQ→等值，GE/LE→整型边界。 */
+    private static DbTableQuery Apply(DbTableQuery q, List<OrmCond> conds) {
+        for (int i = 0; i < conds.Count; i = i + 1) {
+            OrmCond c = conds[i];
+            if (c.kind == "LIKE") {
+                if (c.col.IndexOf("|") >= 0) {
+                    List<string> parts = c.col.Split("|");
+                    List<string> cols = new List<string>();
+                    for (int k = 0; k < parts.Count; k = k + 1) {
+                        string one = parts[k].Trim();
+                        if (one.Length > 0) { cols.Add(one); }
+                    }
+                    if (cols.Count > 0) { q.qb.WhereAnyLike(cols, c.value); }
+                } else {
+                    q = q.WhereContains(c.col, c.value);
+                }
+            } else if (c.kind == "EQ") { q = q.WhereEq(c.col, c.value); }
+            else if (c.kind == "GE") { q = q.WhereGe(c.col, Filter.ToLong(c.value, 0)); }
+            else if (c.kind == "LE") { q = q.WhereLe(c.col, Filter.ToLong(c.value, 0)); }
+        }
+        return q;
+    }
+
+    /* DbResult → 行 StrMap 列表：列名即键（与 Col 声明的 field 对应），NULL 一律空串。 */
+    private static List<StrMap> StrMaps(DbResult r) {
+        List<StrMap> out_ = new List<StrMap>();
+        if (r == null) { return out_; }
+        for (int i = 0; i < r.RowCount(); i = i + 1) {
+            StrMap row = new StrMap();
+            for (int j = 0; j < r.columnNames.Count; j = j + 1) {
+                if (r.IsNull(i, j)) { continue; }
+                row.Set(r.columnNames[j], r.GetString(i, j));
+            }
+            out_.Add(row);
+        }
+        return out_;
+    }
+}

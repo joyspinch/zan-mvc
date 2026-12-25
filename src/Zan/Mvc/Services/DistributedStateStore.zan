@@ -3,9 +3,11 @@ using Zan.Data;
 using Zan.Data.Orm;
 using Zan.Security.Cryptography;
 using Zan.Web;
+
+
+
 using Zan.Mvc.Core;
 using Zan.Mvc.Model;
-using Zan.Mvc.Security;
 
 namespace Zan.Mvc.Services;
 
@@ -319,7 +321,7 @@ public class DistributedStateStore {
                 return false;
             }
             string want = HashCodeVal(key, code);
-            if (!AuthToken.Equal(cur.codeHash, want)) {
+            if (!ConstTimeEqual(cur.codeHash, want)) {
                 if (cur.tries + 1 >= maxTries) {
                     int _d1 = await db.Delete<SysVerifyCode>().WhereEq("codeKey", key).ExecuteAffrowsAsync();
                 } else {
@@ -344,5 +346,14 @@ public class DistributedStateStore {
         } finally {
             sv.Db().Release(db);
         }
+    }
+
+    private static bool ConstTimeEqual(string a, string b) {
+        if (a == null || b == null || a.Length != b.Length) { return false; }
+        int diff = 0;
+        for (int i = 0; i < a.Length; i = i + 1) {
+            diff = diff | ((a[i] & 255) ^ (b[i] & 255));
+        }
+        return diff == 0;
     }
 }
