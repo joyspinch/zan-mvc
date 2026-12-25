@@ -119,11 +119,12 @@ public class SettingsController : AdminController {
     public async void Conf() {
         if (!this.DataReady()) { return; }
         int tenantId = this.TenantId();
-        List<SysSiteSetting> baseRows = await new SysSiteSettingDao(this.Held()).AllInTenant(0);
+        SysSiteSettingDao dao = new SysSiteSettingDao(this.Held());
+        List<SysSiteSetting> baseRows = await dao.AllInTenant(0);
         List<SysSiteSetting> rows = new List<SysSiteSetting>();
         Dictionary<string, string> overrides = new Dictionary<string, string>();
         if (tenantId > 0) {
-            List<SysSiteSetting> tenantRows = await new SysSiteSettingDao(this.Held()).AllInTenant(tenantId);
+            List<SysSiteSetting> tenantRows = await dao.AllInTenant(tenantId);
             for (int i = 0; i < tenantRows.Count; i = i + 1) {
                 overrides[tenantRows[i].name] = tenantRows[i].value;
             }
@@ -323,7 +324,8 @@ public class SettingsController : AdminController {
     [Description("保存站点设置")]
     public async void Save() {
         int tenantId = this.TenantId();
-        List<SysSiteSetting> baseRows = await new SysSiteSettingDao(this.Held()).AllInTenant(0);
+        SysSiteSettingDao dao = new SysSiteSettingDao(this.Held());
+        List<SysSiteSetting> baseRows = await dao.AllInTenant(0);
         /* 先校验外呼目标与媒体/邮箱格式，避免前面的普通设置已写入后才拒绝请求。 */
         for (int i = 0; i < baseRows.Count; i = i + 1) {
             SysSiteSetting s = baseRows[i];
@@ -410,6 +412,14 @@ public class SettingsController : AdminController {
                 }
             }
         }
+        Dictionary<string, SysSiteSetting> tenantMap = null;
+        if (tenantId > 0) {
+            tenantMap = new Dictionary<string, SysSiteSetting>();
+            List<SysSiteSetting> tenantRows = await dao.AllInTenant(tenantId);
+            for (int i = 0; i < tenantRows.Count; i = i + 1) {
+                tenantMap[tenantRows[i].name] = tenantRows[i];
+            }
+        }
         int changed = 0;
         long now = WebApp.NowSeconds();
         for (int i = 0; i < baseRows.Count; i = i + 1) {
@@ -424,23 +434,16 @@ public class SettingsController : AdminController {
                 else { storeValue = SettingsCrypto.Encrypt(value); }
             }
             if (tenantId <= 0) {
-                if (s.kind == "password") {
-                    if (value.Length > 0 && value == SettingsCrypto.Decrypt(s.value) && SettingsCrypto.IsEncrypted(s.value)) { continue; }
-                } else if (value == s.value) {
-                    continue;
-                }
-                int _n = await new SysSiteSettingDao(this.Held()).UpdateValueById(s.id, storeValue, now);
+                if (IsSettingUnchanged(s.kind, s.value, value, false)) { continue; }
+                int _n = await dao.UpdateValueById(s.id, storeValue, now);
                 changed = changed + 1;
                 continue;
             }
-            SysSiteSetting cur = await new SysSiteSettingDao(this.Held()).ByTenantName(tenantId, s.name);
+            SysSiteSetting cur = null;
+            if (tenantMap != null) { tenantMap.TryGetValue(s.name, out cur); }
             if (cur != null) {
-                if (s.kind == "password") {
-                    if (value == SettingsCrypto.Decrypt(cur.value) && (value.Length == 0 || SettingsCrypto.IsEncrypted(cur.value))) { continue; }
-                } else if (value == cur.value) {
-                    continue;
-                }
-                int _n = await new SysSiteSettingDao(this.Held()).UpdateValueById(cur.id, storeValue, now);
+                if (IsSettingUnchanged(s.kind, cur.value, value, true)) { continue; }
+                int _n = await dao.UpdateValueById(cur.id, storeValue, now);
                 changed = changed + 1;
             } else {
                 string fb = Boot.GetTenantSettingFallback(s.name);
@@ -453,7 +456,7 @@ public class SettingsController : AdminController {
                 ins.tenantId = tenantId; ins.name = s.name; ins.value = storeValue;
                 ins.groupName = s.groupName; ins.label = s.label; ins.kind = s.kind;
                 ins.tip = s.tip; ins.sortOrder = s.sortOrder; ins.updatedAt = now;
-                int _id = await new SysSiteSettingDao(this.Held()).Insert(ins).ExecuteIdentityAsync();
+                int _id = await dao.Insert(ins).ExecuteIdentityAsync();
                 changed = changed + 1;
             }
         }
@@ -549,6 +552,13 @@ public class SettingsController : AdminController {
         w.WriteEndObject();
         await this.Note("存储与系统配置自检", drv, true, extraSummary.Length > 0 ? (storageSummary + " | " + extraSummary) : storageSummary);
         AdminUiProtocol.Ok(this, w.ToString());
+    }
+
+    private static bool IsSettingUnchanged(string kind, string existingRaw, string nextPlain, bool allowEmptyPassword) {
+        if (kind != "password") { return nextPlain == existingRaw; }
+        if (nextPlain != SettingsCrypto.Decrypt(existingRaw)) { return false; }
+        if (allowEmptyPassword) { return nextPlain.Length == 0 || SettingsCrypto.IsEncrypted(existingRaw); }
+        return nextPlain.Length > 0 && SettingsCrypto.IsEncrypted(existingRaw);
     }
 
     private string ReadSettingValue(SysSiteSetting s) {

@@ -110,24 +110,47 @@ public class UsersController : AdminController {
         int mine = sc.UserId();
         int tenantId = this.TenantId();
 
-        int total = await new SysUserDao(this.Held()).CountInTenant(
+        IDbConnection db = this.Held();
+        SysUserDao userDao = new SysUserDao(db);
+        int total = await userDao.CountInTenant(
             tenantId, conds, sc.ByDept(), scoped, sc.Mine(), mine);
-        List<SysUser> rows = await new SysUserDao(this.Held()).PagedListInTenant(
+        List<SysUser> rows = await userDao.PagedListInTenant(
             tenantId, conds, sc.ByDept(), scoped, sc.Mine(), mine, q.Skip(), q.Limit());
-        List<SysDepartment> depts = await new SysDepartmentDao(this.Held()).AllInTenant(tenantId);
-        List<SysRole> roles = await new SysRoleDao(this.Held()).AllInTenant(tenantId);
-        List<SysUserRole> links = await new SysUserRoleDao(this.Held()).ToListAsync();
+        Dictionary<int, string> deptNames = new Dictionary<int, string>();
+        Dictionary<int, string> userRoleText = new Dictionary<int, string>();
         Dictionary<int, StrMap> extras = null;
-        if (CrudExtensions.Has("sys_user") && rows.Count > 0) {
+        if (rows.Count > 0) {
             List<int> rowIds = new List<int>();
             for (int i = 0; i < rows.Count; i = i + 1) { rowIds.Add(rows[i].id); }
-            extras = await CrudExtensions.EnrichListAsync("sys_user", this.Held(), rowIds);
+            List<SysDepartment> depts = await new SysDepartmentDao(db).AllInTenant(tenantId);
+            for (int i = 0; i < depts.Count; i = i + 1) { deptNames[depts[i].id] = depts[i].name; }
+            List<SysRole> roles = await new SysRoleDao(db).AllInTenant(tenantId);
+            Dictionary<int, string> roleNames = new Dictionary<int, string>();
+            for (int i = 0; i < roles.Count; i = i + 1) { roleNames[roles[i].id] = roles[i].name; }
+            SelectQuery<SysUserRole> linkQ = db.Select<SysUserRole>();
+            linkQ.inner.WhereIn("userId", rowIds);
+            linkQ.inner.OrderBySafe("id");
+            List<SysUserRole> links = await linkQ.ToListAsync();
+            for (int i = 0; i < links.Count; i = i + 1) {
+                string rname = "";
+                if (!roleNames.TryGetValue(links[i].roleId, out rname) || rname.Length == 0) { continue; }
+                string prev = "";
+                userRoleText.TryGetValue(links[i].userId, out prev);
+                userRoleText[links[i].userId] = prev.Length > 0 ? (prev + "、" + rname) : rname;
+            }
+            if (CrudExtensions.Has("sys_user")) {
+                extras = await CrudExtensions.EnrichListAsync("sys_user", db, rowIds);
+            }
         }
 
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
         for (int i = 0; i < rows.Count; i = i + 1) {
             SysUser u = rows[i];
+            string dept = "";
+            if (!deptNames.TryGetValue(u.departmentId, out dept) || dept.Length == 0) { dept = "—"; }
+            string rtext = "";
+            if (!userRoleText.TryGetValue(u.id, out rtext) || rtext.Length == 0) { rtext = "—"; }
             w.WriteStartObject();
             w.WriteProperty("id", u.id);
             w.WriteProperty("username", u.username);
@@ -135,8 +158,8 @@ public class UsersController : AdminController {
             w.WriteProperty("email", u.email);
             w.WriteProperty("mobile", u.mobile);
             w.WriteProperty("departmentId", u.departmentId);
-            w.WriteProperty("dept", DeptName(depts, u.departmentId));
-            w.WriteProperty("roles", RoleNames(roles, links, u.id));
+            w.WriteProperty("dept", dept);
+            w.WriteProperty("roles", rtext);
             w.WriteProperty("status", Convert.ToString(u.status));
             w.WriteProperty("isSuper", u.isSuper);
             w.WriteProperty("createdAt", Fmt.Stamp(u.createdAt));
@@ -779,27 +802,6 @@ public class UsersController : AdminController {
     private async void Revoke(int id) {
         int n = await new SysUserDao(this.Held()).BumpTokenVersion(id);
         if (n > 0) { AuthUser.Forget(Convert.ToString(id)); }
-    }
-
-    private static string DeptName(List<SysDepartment> depts, int id) {
-        for (int i = 0; i < depts.Count; i = i + 1) {
-            if (depts[i].id == id) { return depts[i].name; }
-        }
-        return "—";
-    }
-
-    private static string RoleNames(List<SysRole> roles, List<SysUserRole> links, int userId) {
-        StringBuilder names = new StringBuilder();
-        for (int i = 0; i < links.Count; i = i + 1) {
-            if (links[i].userId != userId) { continue; }
-            for (int j = 0; j < roles.Count; j = j + 1) {
-                if (roles[j].id != links[i].roleId) { continue; }
-                if (names.Length > 0) { names.Append("、"); }
-                names.Append(roles[j].name);
-            }
-        }
-        if (names.Length == 0) { return "—"; }
-        return names.ToString();
     }
 
 }
