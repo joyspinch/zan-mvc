@@ -125,9 +125,12 @@ public class DistributedStateStore {
     public static async int IssueCodeAsync(
         string key, string cooldownKey, string ipKey, string code,
         int seconds, int cooldownSeconds, int windowSeconds, int maxSends) {
+        if (seconds <= 0 || cooldownSeconds <= 0 || windowSeconds <= 0 || maxSends <= 0
+            || key == null || key.Length == 0 || code == null || code.Length == 0) { return -1; }
         if (!MvcTables.EnsureReady()) { return -1; }
-        if (await IsBucketAliveAsync(cooldownKey)) { return 0; }
+        if (!await TryAcquireWindowAsync(cooldownKey, 1L, 1L, cooldownSeconds)) { return 0; }
         if (!await TryAcquireWindowAsync(ipKey, 1L, (long)maxSends, windowSeconds)) {
+            await DeleteBucketAsync(cooldownKey);
             return 0;
         }
         await SetBucketTtlOnDbAsync(null, cooldownKey, 1L, cooldownSeconds);

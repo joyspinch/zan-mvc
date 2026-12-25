@@ -8,7 +8,6 @@ generator = "zan-mvc"
 capabilities = ["File", "Native", "Net", "Process"]
 
 [dependencies]
-Zan.Caching = { version = "^1.0.0", source = "github:joyspinch/zan-caching#main" }
 Zan.Data = { version = "^1.0.0", source = "github:joyspinch/zan-data#main" }
 Zan.Diagnostics = { version = "^1.0.0", source = "github:joyspinch/zan-diagnostics#main" }
 Zan.IO = { version = "^1.0.0", source = "github:joyspinch/zan-io#main" }

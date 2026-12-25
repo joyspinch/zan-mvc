@@ -9,7 +9,7 @@ public class Cfg {
     public static DatabaseCfg Db = DatabaseCfg.Defaults();
     public static WorkerCfg Worker = WorkerCfg.Defaults();
     public static LogCfg Log = LogCfg.Defaults();
-    public static CacheCfg Cache = CacheCfg.Defaults();
+
     public static AuthCfg Auth = AuthCfg.Defaults();
     public static MetricsCfg Metrics = MetricsCfg.Defaults();
     public static JobCfg Job = JobCfg.Defaults();
@@ -140,8 +140,7 @@ public class Cfg {
         Db.tls = EnvBool("ZAN_DB_TLS", Db.tls);
         Db.sqlitePath = EnvStr("ZAN_DB_SQLITE_PATH", Db.sqlitePath);
         Db.poolSize = EnvInt("ZAN_DB_POOL_SIZE", Db.poolSize);
-        Cache.redisHost = EnvStr("ZAN_REDIS_HOST", Cache.redisHost);
-        Cache.redisPort = EnvInt("ZAN_REDIS_PORT", Cache.redisPort);
+
         Worker.count = EnvInt("ZAN_WORKERS", Worker.count);
         Auth.secret = EnvStr("ZAN_AUTH_SECRET", Auth.secret);
         Auth.bootstrapPassword = EnvStr("ZAN_BOOTSTRAP_ADMIN_PASSWORD", Auth.bootstrapPassword);
@@ -292,11 +291,7 @@ public class Cfg {
         Metrics.alertErrCalls = doc.PathInt("metrics.alertErrCalls", Metrics.alertErrCalls);
         Metrics.alertP95Ms = doc.PathInt("metrics.alertP95Ms", Metrics.alertP95Ms);
 
-        Cache.driver = doc.PathStr("cache.driver", Cache.driver);
-        Cache.redisHost = doc.PathStr("cache.redisHost", Cache.redisHost);
-        Cache.redisPort = doc.PathInt("cache.redisPort", Cache.redisPort);
-        Cache.poolSize = doc.PathInt("cache.poolSize", Cache.poolSize);
-        Cache.connectTimeoutMs = doc.PathInt("cache.connectTimeoutMs", Cache.connectTimeoutMs);
+
 
         Auth.secret = doc.PathStr("auth.secret", Auth.secret);
         Auth.bootstrapPassword = doc.PathStr("auth.bootstrapPassword", Auth.bootstrapPassword);

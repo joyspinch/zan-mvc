@@ -42,9 +42,9 @@ class MvcHardeningTest {
         if (Perm.BitValue("View|Create") != 3) { return 19; }
         if (Perm.ScreenOf("Admin.Users.Save") != "Admin.Users") { return 20; }
 
-        // 7. Verify CacheContext local
-        CacheContext cache = CacheContext.Of(null);
-        if (cache.Shared()) { return 21; }
+        // 7. Verify CacheContext (SharedTable backed)
+        CacheContext cache = CacheContext.Of();
+        if (!cache.Shared()) { return 21; }
         cache.LocalSet("k1", "v1");
         if (cache.LocalGet("k1") != "v1") { return 22; }
         if (!cache.LocalHas("k1")) { return 23; }

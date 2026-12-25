@@ -4,7 +4,6 @@ using System.IO;
 using Zan.Data;
 using Zan.Data.MySql;
 using Zan.Data.Postgres;
-using Zan.Data.Redis;
 using Zan.Data.Sqlite;
 using Zan.Data.SqlServer;
 
@@ -83,10 +82,4 @@ public class Db {
         Directory.CreateDirectoryRecursive(dir);
     }
 
-    /* [cache].driver=="redis" 时构造 Redis 池，否则返回 null。注入 CacheContext。*/
-    public static RedisPool OpenRedis() {
-        if (Cfg.Cache.driver != "redis") { return null; }
-        return new RedisPool(Cfg.Cache.redisHost,
-            Cfg.Cache.redisPort, Cfg.Cache.poolSize, Cfg.Cache.connectTimeoutMs);
-    }
 }

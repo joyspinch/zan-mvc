@@ -1,6 +1,6 @@
 using System;
-using Zan.Data.Redis;
 using System.Threading;
+using Zan.Mvc.Core;
 using Zan.Mvc.Security;
 using Zan.Mvc.Services;
 using Zan.Mvc;
@@ -17,8 +17,9 @@ class Program {
         }
     }
     static async void Main() {
-        CacheContext local = CacheContext.Of(null);
-        AppServices.Use(new AppServices(null, local));
+        bool _open = MvcTables.Open();
+        CacheContext shared = CacheContext.Of();
+        AppServices.Use(new AppServices(null, shared));
         Program.Check(!await VerifyCode.Accept("register", "case@example.test", null), "missing code");
         Program.Check(VerifyCode.Digits(0) == "" && VerifyCode.Digits(256).Length == 256, "digit count");
         string code = await VerifyCode.Issue("register", "Case@Example.Test");
@@ -37,14 +38,6 @@ class Program {
             "consumed code cannot be replayed");
         Program.Check(!await VerifyCode.Accept("reset", "case@example.test", code),
             "different purpose cannot reuse code");
-        RedisPool offline = new RedisPool("127.0.0.1", 1, 1, 100);
-        offline.Close();
-        CacheContext shared = CacheContext.Of(offline);
-        AppServices.Use(new AppServices(null, shared));
-        Program.Check(await VerifyCode.Issue("reset", "case@example.test") == "",
-            "unavailable Redis refuses issuance");
-        Program.Check(!await VerifyCode.Accept("register", "case@example.test", code),
-            "unavailable Redis rejects verification, never uses local fallback");
         AppServices.Use(null);
         Console.WriteLine("failures=" + Convert.ToString(Program.failures));
         if (Program.failures != 0) { throw new Exception("verify-code security regression"); }
