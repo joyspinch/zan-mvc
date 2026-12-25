@@ -8,8 +8,6 @@ using Zan.Web;
 
 
 using Zan.Mvc;
-using Zan.Mvc.Admin.Monitor;
-using Zan.Mvc.Admin.System;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Dao;
 using Zan.Mvc.Model;
@@ -66,9 +64,9 @@ public class DashboardController : AdminController {
     public async void Conf() {
         List<MenuNode> nodes = await this.VisibleMenus();
         string selfPath = Routes.PathOf(typeof(DashboardController), "Index", "/admin/dashboard");
-        string monitorPath = Routes.PathOf(typeof(MonitorController), "Index", "/admin/monitor/monitor");
-        string docsPath = Routes.PathOf(typeof(DocsController), "Index", "/admin/system/docs");
-        string loginLogPath = Routes.PathOf(typeof(LogsController), "Login", "/admin/system/logs/login");
+        string monitorPath = Routes.PathOfName("Zan.Mvc.Admin.Monitor.MonitorController", "Index", "/admin/monitor/monitor");
+        string docsPath = Routes.PathOfName("Zan.Mvc.Admin.System.DocsController", "Index", "/admin/system/docs");
+        string loginLogPath = Routes.PathOfName("Zan.Mvc.Admin.System.LogsController", "Login", "/admin/system/logs/login");
         bool canMonitor = ContainsMenuPath(nodes, monitorPath);
         bool canDocs = ContainsMenuPath(nodes, docsPath);
         bool canLoginLog = ContainsMenuPath(nodes, loginLogPath);
@@ -118,8 +116,8 @@ public class DashboardController : AdminController {
     public async void Summary() {
         int tenantId = this.TenantId();
         List<MenuNode> nodes = await this.VisibleMenus();
-        string monitorPath = Routes.PathOf(typeof(MonitorController), "Index", "/admin/monitor/monitor");
-        string usersPath = Routes.PathOf(typeof(UsersController), "Index", "/admin/system/users");
+        string monitorPath = Routes.PathOfName("Zan.Mvc.Admin.Monitor.MonitorController", "Index", "/admin/monitor/monitor");
+        string usersPath = Routes.PathOfName("Zan.Mvc.Admin.System.UsersController", "Index", "/admin/system/users");
         bool showGlobal = ContainsMenuPath(nodes, monitorPath);
         bool showUsersCard = ContainsMenuPath(nodes, usersPath);
 

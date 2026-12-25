@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Zan.Data;
 using Zan.Json;
 using Zan.Web;
@@ -95,6 +96,28 @@ public abstract class ApiController : AppController {
 
     protected void OkEmpty(string msg = "ok") {
         this.OkMsg(msg, "null");
+    }
+
+    /* 一行输出标准分页信封：{ "code": 0, "msg": "ok", "data": { "items": [...], "total": N, "page": P, "pageSize": S } } */
+    protected void OkPage<T>(List<T> items, long total, int page, int pageSize) {
+        string t = this.TraceId();
+        JsonWriter w = new JsonWriter();
+        w.WriteStartObject();
+        w.WriteProperty("code", 0);
+        w.WriteProperty("msg", "ok");
+        w.WritePropertyName("data");
+        w.WriteStartObject();
+        w.WritePropertyName("items");
+        w.WriteEntity<List<T>>(items != null ? items : new List<T>());
+        w.WriteProperty("total", total);
+        w.WriteProperty("page", page > 0 ? page : 1);
+        w.WriteProperty("pageSize", pageSize > 0 ? pageSize : 20);
+        w.WriteEndObject();
+        if (t.Length > 0) {
+            w.WriteProperty("traceId", t);
+        }
+        w.WriteEndObject();
+        this.Json(w.ToJson());
     }
 
     /* 统一失败应答：{ "code": code, "msg": msg, "traceId": "..." } */

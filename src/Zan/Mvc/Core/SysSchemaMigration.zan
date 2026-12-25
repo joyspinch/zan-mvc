@@ -1,7 +1,7 @@
 using System;
 using Zan.Data.Orm;
 
-namespace Zan.Mvc.Model;
+namespace Zan.Mvc.Core;
 
 /* Flyway 风格数据库版本化迁移账本：记录每次已执行迁移的版本号、名称、校验和与耗时。 */
 [Table(Name = "sys_schema_migration")]

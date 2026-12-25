@@ -9,7 +9,6 @@ using Zan.Web;
 
 
 using Zan.Mvc;
-using Zan.Mvc.Admin;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Core;
 using Zan.Mvc.Dao;
@@ -40,7 +39,7 @@ public class AdminUiConfController : AdminController {
             switcherJson = await MvcHooks.RunTenantSwitcherHooks(
                 this.DbReady() ? this.Held() : null, this.uid, ts);
         }
-        string profilePath = Routes.PathOf(typeof(Zan.Mvc.Admin.ProfileController), "Index", Routes.Profile);
+        string profilePath = Routes.PathOfName("Zan.Mvc.Admin.ProfileController", "Index", Routes.Profile);
         bool inEnterprise = (ts.activeTenantId > 0 || !ts.isPlatformHost)
             && ts.companyName != null && ts.companyName.Length > 0;
         string footerText = inEnterprise ? ts.companyName : brand;

@@ -7,8 +7,6 @@ using Zan.Web;
 
 
 using Zan.Mvc;
-using Zan.Mvc.Admin.Monitor;
-using Zan.Mvc.Admin.System;
 using Zan.Mvc.Dao;
 using Zan.Mvc.Security;
 using Zan.Mvc.View;
@@ -74,9 +72,9 @@ public class AdminApiController : ApiController {
         List<MenuNode> nodes = await MenuService.ForUser(
             WebHost.Current(), this.uid, this.Ctx().Path(), this.Held(), this.Tenant());
         bool showGlobal = tid == 0 && ContainsMenuPath(nodes,
-            Routes.PathOf(typeof(Zan.Mvc.Admin.Monitor.MonitorController), "Index", "/admin/monitor/monitor"));
+            Routes.PathOfName("Zan.Mvc.Admin.Monitor.MonitorController", "Index", "/admin/monitor/monitor"));
         bool showUsersCard = ContainsMenuPath(nodes,
-            Routes.PathOf(typeof(Zan.Mvc.Admin.System.UsersController), "Index", "/admin/system/users"));
+            Routes.PathOfName("Zan.Mvc.Admin.System.UsersController", "Index", "/admin/system/users"));
 
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();

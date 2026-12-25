@@ -511,6 +511,62 @@ public abstract class AppController : Controller {
         return n;
     }
 
+    /* ---- 极简业务快捷封装（学习 soft/ZxPHP 零样板理念） ---- */
+
+    /* 统一取参（含默认值回退），自动覆盖 route / query / form / JSON。 */
+    public string Param(string name, string fallback = "") {
+        string v = this.In(name);
+        return v.Length > 0 ? v : (fallback != null ? fallback : "");
+    }
+
+    /* 批量空值守卫（对标 soft CheckEmpty）：任一项为空即以 400/0004 快速中止。 */
+    protected void CheckEmpty(string[] values, string[] labels) {
+        if (values == null) { return; }
+        for (int i = 0; i < values.Length; i = i + 1) {
+            string v = values[i] != null ? values[i].Trim() : "";
+            if (v.Length == 0) {
+                string label = (labels != null && i < labels.Length && labels[i] != null && labels[i].Length > 0)
+                    ? labels[i] : ("参数" + Convert.ToString(i + 1));
+                this.Fail(400, "0004", label + "不能为空");
+            }
+        }
+    }
+
+    /* 批量必填入参提取：一次校验多个字段并按序返回非空值数组，省去重复 NeedAny 样板。 */
+    protected string[] RequireFields(string[] names, string[] labels) {
+        if (names == null || names.Length == 0) { return new string[0]; }
+        string[] vals = new string[names.Length];
+        for (int i = 0; i < names.Length; i = i + 1) {
+            string v = this.In(names[i]).Trim();
+            if (v.Length == 0) {
+                string label = (labels != null && i < labels.Length && labels[i] != null && labels[i].Length > 0)
+                    ? labels[i] : names[i];
+                this.Fail(400, "0004", label + "不能为空");
+            }
+            vals[i] = v;
+        }
+        return vals;
+    }
+
+    /* 便捷重定向与 Cookie 操作（避免业务控制器直接碰 HttpContext 底层细节）。 */
+    protected void RedirectTo(string url) {
+        HttpContext c = this.Ctx();
+        if (c != null && url != null && url.Length > 0) {
+            c.Redirect(url);
+        }
+    }
+
+    protected void SetCookie(string name, string value, int maxAgeSeconds = 3600) {
+        HttpContext c = this.Ctx();
+        if (c != null && name != null && name.Length > 0) {
+            c.SetCookie(name, value != null ? value : "", maxAgeSeconds);
+        }
+    }
+
+    protected void ClearCookie(string name) {
+        this.SetCookie(name, "", 0);
+    }
+
     public ListQuery PagedAny(string defaultSort, int defaultLimit) {
         StrMap query = this.Ctx().EnsureQuery();
         string page = this.In("page");
