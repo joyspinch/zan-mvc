@@ -11,7 +11,7 @@ using Zan.Mvc;
    内容由应用层产出。本例钉住四件事——同一路径只挂一次、内容随站点设置
    变化、规范地址不信任 Host、模块贡献者在数据库不可用时安静降级。 */
 class ProbeController : Controller {
-    public void Render(HttpContext ctx, ViewData d) {
+    public void Render(HttpContext ctx) {
         this.Bind(ctx);
         this.Geo()
             .SetTitle("探针文章")
@@ -22,7 +22,7 @@ class ProbeController : Controller {
             .SetOgType("article")
             .SetImage("https://blog.test/cover.png")
             .AddSchema(GeoSchema.Article("探针文章", "探针描述", "编辑部", "2026-01-01"));
-        this.SmartView(d, "");
+        this.Html("");
     }
 }
 
@@ -162,7 +162,7 @@ class Program {
         /* ---- GEO 响应头每条只下发一次 ---- */
         HttpContext head = Program.Ctx("/blog/1", "");
         ProbeController probe = new ProbeController();
-        probe.Render(head, new ViewData());
+        probe.Render(head);
         string page = head.BuildResponse(false);
         Program.Check(Program.CountOf(page, "rel=\"canonical\"") == 1
             && page.Contains("<https://blog.test/blog/1>; rel=\"canonical\"")

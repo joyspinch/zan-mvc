@@ -31,7 +31,6 @@ public class __AttrRoutes {
     public static bool TryRunSyncAction(Controller controller, HttpContext ctx, string view,
                                         bool readOnly, bool directLifecycle, SyncControllerAction action) {
         controller.Bind(ctx);
-        controller.SetView(view);
         if (readOnly) { controller.UseReadOnly(); }
         RequestTrace trace = ctx != null ? ctx.Trace : null;
         bool failed = false;
@@ -99,7 +98,6 @@ public class __AttrRoutes {
                                                 bool readOnly, bool transaction, SyncControllerAction action,
                                                 bool syncLifecycle = true) {
         controller.Bind(ctx);
-        controller.SetView(view);
         if (readOnly) { controller.UseReadOnly(); }
         RequestTrace trace = ctx != null ? ctx.Trace : null;
         bool begun = false;
@@ -180,7 +178,6 @@ public class __AttrRoutes {
                                        bool readOnly, bool transaction, ControllerAction action,
                                        bool syncLifecycle = true) {
         controller.Bind(ctx);
-        controller.SetView(view);
         if (readOnly) { controller.UseReadOnly(); }
         RequestTrace trace = ctx != null ? ctx.Trace : null;
         bool begun = false;

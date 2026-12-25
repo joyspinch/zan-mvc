@@ -64,7 +64,7 @@ class LeaseActionController : AppController {
     async void Render() {
         DbResult before = await this.Held().QueryAsync("SELECT name FROM marker");
         string held = LeaseActionController.Idle();
-        this.ViewOf("lease.page", new ViewData());
+        this.Html("");
         string rendered = LeaseActionController.Idle();
         DbResult after = await this.Held().QueryAsync("SELECT name FROM marker");
         LeaseActionController.observed = held + "/" + rendered + "/"
@@ -76,7 +76,7 @@ class LeaseActionController : AppController {
     async void RenderTx() {
         bool begun = await this.TxBegin();
         int n = await this.Held().ExecuteAsync("UPDATE marker SET name='tx-render'");
-        this.ViewOf("lease.page", new ViewData());
+        this.Html("");
         string rendered = LeaseActionController.Idle();
         await this.TxCommit();
         LeaseActionController.observed = Convert.ToString(begun) + " " + rendered;
@@ -86,7 +86,7 @@ class LeaseActionController : AppController {
     [HttpGet]
     async void RenderPinned() {
         int n = await this.Held().ExecuteAsync("  pragma cache_size = 200");
-        this.ViewOf("lease.page", new ViewData());
+        this.Html("");
         LeaseActionController.observed = LeaseActionController.Idle();
     }
 

@@ -325,9 +325,7 @@ class Program {
         Program.Check(!bareDataMenu, "data manager requires a table-specific menu link");
         Program.Check(hasSqlDetail && sqlDetailProtected,
             "SQL detail route requires grant and stays out of menu");
-        ViewData hostile = new ViewData();
-        hostile.Set("sql", "<script>\"&</script>");
-        string escaped = View.RenderStr("<td title=\"{{sql}}\">{{sql}}</td>", hostile, null);
+        string escaped = GeoMeta.HtmlEscape("<script>\"&</script>");
         Program.Check(escaped.Contains("&lt;script&gt;&quot;&amp;&lt;/script&gt;")
             && !escaped.Contains("<script>"), "monitor SQL text escapes in HTML");
         Console.WriteLine("failures=" + Convert.ToString(Program.failures));
