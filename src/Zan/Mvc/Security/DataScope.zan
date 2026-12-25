@@ -221,11 +221,10 @@ public class DataScope {
 
         long roleVersion = PermTable.RoleVersion();
         if (roleVersion == 0) { return None(); }
-        string cached = PermTable.UserScopeEntry(uid, userVersion, roleVersion);
-        int sep = cached.IndexOf(":");
-        if (sep > 0) {
-            DataScope restored = Restore(me.id, Filter.ToInt(cached.Substring(0, sep), 0),
-                cached.Substring(sep + 1));
+        int cachedMode = 0;
+        string cachedDepts = "";
+        if (PermTable.TryGetUserScope(uid, userVersion, roleVersion, out cachedMode, out cachedDepts)) {
+            DataScope restored = Restore(me.id, cachedMode, cachedDepts);
             if (PermTable.RoleVersion() == roleVersion
                 && PermTable.UserVersion(uid) == userVersion) {
                 restored.ApplyTags(claims);
@@ -256,17 +255,14 @@ public class DataScope {
         bool self = false;
 
         for (int i = 0; i < ids.Count; i = i + 1) {
-            string policy = PermTable.RolePolicy(ids[i], version);
-            int sep = policy.IndexOf(":");
-            if (sep <= 0) { continue; }
-            int scope = Filter.ToInt(policy.Substring(0, sep), 0);
+            int scope = PermTable.RoleScopeAt(ids[i], version);
             if (scope < RoleAll || scope > RoleCustom) { continue; }
             if (scope == RoleAll) { return RoleAllScope(me.id); }
             if (scope == RoleDept) { own = true; }
             else if (scope == RoleDeptTree) { own = true; tree = true; }
             else if (scope == RoleSelf) { self = true; }
             else if (scope == RoleCustom) {
-                List<string> named = PermTable.Split(policy.Substring(sep + 1));
+                List<string> named = PermTable.Split(PermTable.RoleDeptsAt(ids[i], version));
                 for (int j = 0; j < named.Count; j = j + 1) {
                     Add(depts, Filter.ToInt(named[j], 0));
                 }

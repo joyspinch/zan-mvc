@@ -500,19 +500,14 @@ public partial class Boot {
                     finally { AuthUser.Give(hookDb); }
                 }
             }
+            if (!MvcTables.Open()) {
+                Console.WriteLine("[mvc] shared kv table unavailable");
+            }
             if (!PermTable.Open()) {
                 Console.WriteLine("[rbac] shared memory unavailable");
             }
         }
-        if (Cfg.Cluster.enabled) {
-            if (Cfg.Cache.driver == "redis") {
-                ClusterBus.Init(Cfg.Cluster, Db.OpenRedis());
-                if (!ProcessHost.IsWorker()) { ClusterBus.Start(); }
-            } else {
-                Log.Error("[cluster] cluster.enabled requires cache.driver=redis");
-                PermTable.SetClusterOnline(false);
-            }
-        } else if (ready && !ProcessHost.IsWorker()) {
+        if (ready && !ProcessHost.IsWorker()) {
             IZanSql orm = AuthUser.Orm();
             try { await PermTable.LoadRolesWithRetry(orm, orm); }
             catch (Exception ex) { Log.Warn("[rbac] initial role load failed: " + ex.Message); }

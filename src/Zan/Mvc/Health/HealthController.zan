@@ -125,9 +125,6 @@ public class HealthController : AppController {
         w2.WriteStartObject();
         w2.WriteProperty("status", "ready");
         w2.WriteProperty("db", "up");
-        if (ClusterBus.Enabled()) {
-            w2.WriteProperty("cluster", "up");
-        }
         w2.WriteEndObject();
         this.Json(w2.ToString());
     }

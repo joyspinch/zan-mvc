@@ -184,35 +184,6 @@ public class Perm {
         return "";
     }
 
-    /* ---- 持久化串格式 ---- */
-    /* 角色掩码以 ",SysUsers:15,SysRoles:5," 字符串行式存放在共享内存中，请求路径读一次即得答案，授权变更才重写。*/
-
-    public static int MaskIn(string stored, string screen) {
-        if (stored.Length == 0 || screen.Length == 0) { return 0; }
-        int at = stored.IndexOf("," + screen + ":");
-        if (at < 0) { return 0; }
-        int i = at + screen.Length + 2;
-        int val = 0;
-        bool any = false;
-        while (i < stored.Length) {
-            int c = stored[i] & 255;
-            if (c < 48 || c > 57) { break; }
-            val = val * 10 + (c - 48);
-            any = true;
-            i = i + 1;
-        }
-        if (!any) { return 0; }
-        return val;
-    }
-
-    public static void Append(StringBuilder sb, string screen, int mask) {
-        if (screen.Length == 0 || mask <= 0) { return; }
-        sb.Append(screen);
-        sb.Append(":");
-        sb.Append(Convert.ToString(mask));
-        sb.Append(",");
-    }
-
     public static string Join(List<string> items, int max) {
         StringBuilder sb = new StringBuilder();
         int n = items.Count;

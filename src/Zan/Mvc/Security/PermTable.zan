@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Zan.Data;
 using Zan.Data.Orm;
 using Zan.Diagnostics;
@@ -6,93 +7,113 @@ using Zan.Net;
 using System.Threading;
 using Zan.Web;
 
-
-
 using Zan.Mvc.Model;
 
 namespace Zan.Mvc.Security;
 
-/* 每服务实例的授权表。master 建匿名共享内存，worker 继承同一映射。 */
+/* 极简共享内存权限表（对标 soft 的 _T('auth')，原生 SharedTable 跨 Worker 零拷贝）：
+   - grants: "<roleId>:<screen>" -> (mask: 8位按钮掩码, ver: 角色代数) —— O(1) 整数位运算，无字符串扫描、无进程内缓存锁
+   - roles:  "<roleId>"          -> (scope: 1..5, ver: 角色代数, depts: 自定义部门CSV)
+   - users:  "<uid>"             -> (ver: 用户代数, scopeVer: 角色代数, scopeMode, roles, scopeDepts)
+   - Forget(uid) 直接精确删除单行，ForgetAll() 原子递增 userGen O(1) 失效。 */
 public class PermTable {
+    public static const string ShareGrants = "WEB_PERM_GRANTS";
     public static const string ShareRoles = "WEB_PERM_ROLES";
     public static const string ShareUsers = "WEB_PERM_USERS";
     public static const long UserLeaseMs = 300000;
 
-    private static const string State = "#state";
+    private static const string Meta = "#meta";
     private static const string RoleWriter = "#role-writer";
     private static const long ReloadLeaseMs = 30000;
     private static const int RetryDelayMs = 2000;
-    private static const int UserBuckets = 64;
+
+    private static SharedTable grants = null;
     private static SharedTable roles = null;
     private static SharedTable users = null;
     private static long retryReloadTask = 0;
-
     private static object openLock = new object();
-    private static object maskCacheLock = new object();
-    private static long cachedMaskRoleVer = 0;
-    private static Dictionary<string, int> roleScreenMaskCache = new Dictionary<string, int>();
 
     public static bool Open() {
         lock (openLock) {
             if (Ready()) { return true; }
+            long grantHandle = Worker.InheritedHandle(ShareGrants);
             long roleHandle = Worker.InheritedHandle(ShareRoles);
             long userHandle = Worker.InheritedHandle(ShareUsers);
-            bool attach = roleHandle != 0 || userHandle != 0 || ProcessHost.IsWorker();
-            if (attach && (roleHandle == 0 || userHandle == 0 || roleHandle == userHandle)) { return false; }
+            bool attach = grantHandle != 0 || roleHandle != 0 || userHandle != 0 || ProcessHost.IsWorker();
+            if (attach && (grantHandle == 0 || roleHandle == 0 || userHandle == 0
+                || grantHandle == roleHandle || grantHandle == userHandle || roleHandle == userHandle)) {
+                return false;
+            }
 
+            SharedTable g = null;
             SharedTable r = null;
             SharedTable u = null;
             try {
                 if (attach) {
+                    g = SharedTable.Attach(grantHandle);
+                    if (!g.IsOpen()) { return false; }
                     r = SharedTable.Attach(roleHandle);
                     if (!r.IsOpen()) { return false; }
                     u = SharedTable.Attach(userHandle);
                     if (!u.IsOpen()) { return false; }
                 } else {
+                    g = new SharedTable("", 32768);
+                    g.KeySize(128);
+                    g.ColumnInt("mask");
+                    g.ColumnInt("ver");
+                    if (!g.CreateAnonymous()) { return false; }
+
                     r = new SharedTable("", 4096);
                     r.KeySize(16);
-                    r.ColumnString("acts", 8216);
-                    r.ColumnString("policy", 288);
+                    r.ColumnInt("scope");
+                    r.ColumnInt("ver");
+                    r.ColumnString("depts", 256);
                     if (!r.CreateAnonymous()) { return false; }
+
                     u = new SharedTable("", 8192);
                     u.KeySize(24);
                     u.ColumnInt("owner");
-                    u.ColumnInt("userVersion");
-                    u.ColumnInt("roleVersion");
-                    u.ColumnInt("publishedRoles");
-                    u.ColumnInt("clusterOffline");
+                    u.ColumnInt("ver");
+                    u.ColumnInt("scopeVer");
+                    u.ColumnInt("scopeMode");
+                    u.ColumnInt("userGen");
+                    u.ColumnInt("evictSeq");
+                    u.ColumnInt("roleGen");
+                    u.ColumnInt("publishedRoleGen");
                     u.ColumnString("roles", 216);
-                    u.ColumnString("scope", 1056);
-                    if (!u.CreateAnonymous() || !u.SetInt(State, "userVersion", 1)) { return false; }
-                    for (int i = 0; i < UserBuckets; i = i + 1) {
-                        if (!u.SetInt(UserBucket(i), "userVersion", 0)) { return false; }
-                    }
+                    u.ColumnString("scopeDepts", 1024);
+                    if (!u.CreateAnonymous() || !u.SetInt(Meta, "userGen", 1)) { return false; }
                 }
+                g.Label("web perm grants");
                 r.Label("web perm roles");
                 u.Label("web perm users");
-                if (!attach && !Worker.ShareHandlePair(ShareRoles, r.OsHandle(), ShareUsers, u.OsHandle())) {
-                    return false;
+                if (!attach) {
+                    Worker.ShareHandle(ShareGrants, g.OsHandle());
+                    Worker.ShareHandle(ShareRoles, r.OsHandle());
+                    Worker.ShareHandle(ShareUsers, u.OsHandle());
                 }
+                grants = g;
                 roles = r;
                 users = u;
+                g = null;
                 r = null;
                 u = null;
                 return true;
             } finally {
                 if (u != null) { u.Close(); }
                 if (r != null) { r.Close(); }
+                if (g != null) { g.Close(); }
             }
         }
     }
 
     public static bool Ready() {
-        return roles != null && users != null;
+        return grants != null && roles != null && users != null;
     }
 
-    /* 在查库前登记版本。较晚的失效立即撤下当前版本，并使在途回填作废。 */
     internal static long BeginRoleReload() {
         if (!Ready()) { return 0; }
-        long version = users.Increment(State, "roleVersion", 1);
+        long version = users.Increment(Meta, "roleGen", 1);
         ForgetAll();
         return version;
     }
@@ -102,7 +123,6 @@ public class PermTable {
         bool _loaded = await ReloadRoles(fsql, version);
     }
 
-    /* 首次尝试可复用请求连接，失败后只用独立的 ORM 借还连接。 */
     internal static async void LoadRolesWithRetry(IZanSql fsql, IZanSql retryOrm) {
         long version = BeginRoleReload();
         try {
@@ -129,50 +149,32 @@ public class PermTable {
     internal static async bool ReloadRoles(IZanSql fsql, long version) {
         if (!Loading(version) || fsql == null) { return false; }
         List<SysRole> rows = await fsql.Select<SysRole>().Where(a => a.status == 1).ToListAsync();
-        List<SysRoleGrant> grants = await fsql.Select<SysRoleGrant>().OrderBy(a => a.id).ToListAsync();
-        return await PublishRoles(version, rows, grants);
-    }
-
-    internal static async bool RolesChangedSince(IZanSql fsql, long version) {
-        if (version == 0) { return true; }
-        List<SysRole> rows = await fsql.Select<SysRole>().Where(a => a.status == 1).ToListAsync();
-        List<SysRoleGrant> grants = await fsql.Select<SysRoleGrant>().OrderBy(a => a.id).ToListAsync();
-        if (RoleVersion() != version) { return false; }
-        int active = 0;
-        string tag = VersionTag(version);
-        for (int i = 0; i < rows.Count; i = i + 1) {
-            SysRole row = rows[i];
-            if (row.status != 1) { continue; }
-            active = active + 1;
-            string key = Convert.ToString(row.id);
-            if (roles.GetString(key, "acts") != RoleActions(row.id, grants, tag)
-                || RolePolicy(key, version) != EncodePolicy(row)) { return RoleVersion() == version; }
-        }
-        return roles.Count() != active && RoleVersion() == version;
+        List<SysRoleGrant> grantRows = await fsql.Select<SysRoleGrant>().OrderBy(a => a.id).ToListAsync();
+        return await PublishRoles(version, rows, grantRows);
     }
 
     public static async void LoadRoles(IDbConnection db) {
         await LoadRoles(ZanSql.FromConnection(db));
     }
 
-    public static async void LoadRoles(List<SysRole> rows, List<SysRoleGrant> grants) {
-        bool _loaded = await PublishRoles(BeginRoleReload(), rows, grants);
+    public static async void LoadRoles(List<SysRole> rows, List<SysRoleGrant> grantRows) {
+        bool _loaded = await PublishRoles(BeginRoleReload(), rows, grantRows);
     }
 
     internal static bool RoleReloadPending(long version) {
-        return Loading(version) && users.GetInt(State, "publishedRoles") != version;
+        return Loading(version) && users.GetInt(Meta, "publishedRoleGen") != version;
     }
 
     private static bool Loading(long version) {
-        return Ready() && version > 0 && users.GetInt(State, "roleVersion") == version;
+        return Ready() && version > 0 && users.GetInt(Meta, "roleGen") == version;
     }
 
-    private static async bool PublishRoles(long version, List<SysRole> rows, List<SysRoleGrant> grants) {
-        if (rows == null || grants == null) { return false; }
+    private static async bool PublishRoles(long version, List<SysRole> rows, List<SysRoleGrant> grantRows) {
+        if (rows == null || grantRows == null) { return false; }
         while (Loading(version)) {
             if (users.TryAcquireLease(RoleWriter, version, -1, ReloadLeaseMs)) {
                 try {
-                    return WriteRoles(version, rows, grants);
+                    return WriteRoles(version, rows, grantRows);
                 } finally {
                     bool _released = users.ReleaseLease(RoleWriter, version);
                 }
@@ -182,124 +184,81 @@ public class PermTable {
         return false;
     }
 
-    private static bool WriteRoles(long version, List<SysRole> rows, List<SysRoleGrant> grants) {
+    private static bool WriteRoles(long version, List<SysRole> rows, List<SysRoleGrant> grantRows) {
         if (!Loading(version)) { return false; }
         if (!RoleReloadPending(version)) { return Loading(version); }
         roles.Clear();
-        string tag = VersionTag(version);
+        grants.Clear();
+
+        StrMap activeRoles = new StrMap();
         for (int i = 0; i < rows.Count; i = i + 1) {
             SysRole row = rows[i];
             if (row.status != 1) { continue; }
-            string acts = RoleActions(row.id, grants, tag);
             if (!Loading(version)) { return false; }
             string key = Convert.ToString(row.id);
-            if (!roles.SetString(key, "acts", acts)
-                || !roles.SetString(key, "policy", tag + EncodePolicy(row))) {
-                Log.Warn("[rbac] role snapshot exceeds shared table capacity");
+            activeRoles.Set(key, "1");
+            string depts = row.scopeDepts == null ? "" : row.scopeDepts;
+            if (!roles.SetInt(key, "scope", row.dataScope)
+                || !roles.SetString(key, "depts", depts)
+                || !roles.SetInt(key, "ver", version)) {
+                Log.Warn("[rbac] role table exceeds shared table capacity");
                 return false;
             }
         }
-        /* 角色行中的版本还会保护读者免受过期写租约的迟到写入影响。 */
+
+        for (int i = 0; i < grantRows.Count; i = i + 1) {
+            SysRoleGrant g = grantRows[i];
+            if (g.mask <= 0 || g.action == null || g.action.Length == 0) { continue; }
+            string rid = Convert.ToString(g.roleId);
+            if (!activeRoles.Has(rid)) { continue; }
+            if (!Loading(version)) { return false; }
+            string gkey = rid + ":" + g.action;
+            long prevMask = grants.GetInt(gkey, "ver") == version ? grants.GetInt(gkey, "mask") : 0L;
+            long merged = prevMask | (long)g.mask;
+            if (!grants.SetInt(gkey, "mask", merged)
+                || !grants.SetInt(gkey, "ver", version)) {
+                Log.Warn("[rbac] grant table exceeds shared table capacity");
+                return false;
+            }
+        }
+
         if (!Loading(version)) { return false; }
-        bool published = users.SetInt(State, "publishedRoles", version);
+        bool published = users.SetInt(Meta, "publishedRoleGen", version);
         return published && Loading(version);
     }
 
-    private static string RoleActions(int roleId, List<SysRoleGrant> grants, string tag) {
-        StringBuilder acts = new StringBuilder();
-        acts.Append(tag + ",");
-        for (int i = 0; i < grants.Count; i = i + 1) {
-            SysRoleGrant grant = grants[i];
-            if (grant.roleId != roleId || grant.action == null || grant.action.Length == 0) { continue; }
-            Perm.Append(acts, grant.action, grant.mask);
-        }
-        return acts.ToString();
-    }
-
-    private static string EncodePolicy(SysRole role) {
-        string depts = role.scopeDepts == null ? "" : role.scopeDepts;
-        return Convert.ToString(role.dataScope) + ":" + depts;
-    }
-
     internal static long RoleVersion() {
-        if (UserVersion() == 0) { return 0; }
-        long version = users.GetInt(State, "publishedRoles");
+        if (!Ready()) { return 0; }
+        long version = users.GetInt(Meta, "publishedRoleGen");
         return Loading(version) ? version : 0;
     }
 
-    internal static void SetClusterOnline(bool online) {
-        if (!Ready()) { return; }
-        if (!online) {
-            bool _offline = users.SetInt(State, "clusterOffline", 1);
-            long _version = BeginRoleReload();
-        } else {
-            bool _online = users.SetInt(State, "clusterOffline", 0);
-        }
+    internal static int RoleScopeAt(string roleId, long version) {
+        if (version == 0 || roleId == null || roleId.Length == 0 || RoleVersion() != version) { return 0; }
+        if (roles.GetInt(roleId, "ver") != version) { return 0; }
+        int s = (int)roles.GetInt(roleId, "scope");
+        return RoleVersion() == version ? s : 0;
     }
 
-    private static string VersionTag(long version) {
-        return Convert.ToString(version) + ":";
-    }
-
-    private static string AtVersion(string value, long version) {
-        if (version <= 0) { return ""; }
-        string tag = VersionTag(version);
-        return value.IndexOf(tag) == 0 ? value.Substring(tag.Length) : "";
-    }
-
-    internal static string RolePolicy(string roleId, long version) {
-        if (version == 0 || RoleVersion() != version) { return ""; }
-        return AtVersion(roles.GetString(roleId, "policy"), version);
+    internal static string RoleDeptsAt(string roleId, long version) {
+        if (version == 0 || roleId == null || roleId.Length == 0 || RoleVersion() != version) { return ""; }
+        if (roles.GetInt(roleId, "ver") != version) { return ""; }
+        string d = roles.GetString(roleId, "depts");
+        return RoleVersion() == version ? d : "";
     }
 
     public static int RoleScope(string roleId) {
-        long version = RoleVersion();
-        string policy = RolePolicy(roleId, version);
-        int sep = policy.IndexOf(":");
-        return sep > 0 && RoleVersion() == version ? Filter.ToInt(policy.Substring(0, sep), 0) : 0;
+        return RoleScopeAt(roleId, RoleVersion());
     }
 
     public static string RoleDepts(string roleId) {
-        long version = RoleVersion();
-        string policy = RolePolicy(roleId, version);
-        int sep = policy.IndexOf(":");
-        return sep > 0 && RoleVersion() == version ? policy.Substring(sep + 1) : "";
+        return RoleDeptsAt(roleId, RoleVersion());
     }
 
     public static bool RolesAllow(string roleIds, string action) {
         int bit = Perm.BitOf(action);
         if (bit == 0) { return false; }
         return (RolesMask(roleIds, Perm.ScreenOf(action)) & bit) != 0;
-    }
-
-    private static int RoleScreenMask(string roleId, string screen, long version) {
-        if (roleId == null || roleId.Length == 0) { return 0; }
-        string cacheKey = roleId + "|" + screen;
-        lock (maskCacheLock) {
-            if (cachedMaskRoleVer != version) {
-                roleScreenMaskCache.Clear();
-                cachedMaskRoleVer = version;
-            } else {
-                int cached = 0;
-                if (roleScreenMaskCache.TryGetValue(cacheKey, out cached)) {
-                    return cached;
-                }
-            }
-        }
-        string acts = AtVersion(roles.GetString(roleId, "acts"), version);
-        int m = acts.Length == 0 ? 0 : Perm.MaskIn(acts, screen);
-        if (RoleVersion() != version) { return 0; }
-        lock (maskCacheLock) {
-            if (cachedMaskRoleVer != version) {
-                roleScreenMaskCache.Clear();
-                cachedMaskRoleVer = version;
-            }
-            if (roleScreenMaskCache.Count >= 16384) {
-                roleScreenMaskCache.Clear();
-            }
-            roleScreenMaskCache[cacheKey] = m;
-        }
-        return m;
     }
 
     public static int RolesMask(string roleIds, string screen) {
@@ -311,7 +270,10 @@ public class PermTable {
         for (int i = 0; i <= len; i = i + 1) {
             if (i == len || (roleIds[i] & 255) == 44) {
                 if (i > start) {
-                    mask = mask | RoleScreenMask(roleIds.Substring(start, i - start), screen, version);
+                    string gkey = roleIds.Substring(start, i - start) + ":" + screen;
+                    if (grants.GetInt(gkey, "ver") == version) {
+                        mask = mask | (int)grants.GetInt(gkey, "mask");
+                    }
                 }
                 start = i + 1;
             }
@@ -319,47 +281,58 @@ public class PermTable {
         return RoleVersion() == version ? mask : 0;
     }
 
-    private static string UserBucket(int bucket) {
-        return "#user:" + Convert.ToString(bucket);
+    private static long UserGen() {
+        if (!Ready()) { return 0; }
+        return users.GetInt(Meta, "userGen");
     }
 
-    internal static long UserVersion() {
-        if (!Ready() || users.GetInt(State, "clusterOffline") != 0) { return 0; }
-        return users.GetInt(State, "userVersion");
-    }
-
-    /* 固定的共享分组保留版本，避免账号缓存过期后重用版本。全局与分组计数只增不减。 */
     internal static long UserVersion(string uid) {
-        long version = UserVersion();
+        long gen = UserGen();
         int id = AuthUser.ToInt(uid);
-        if (version == 0 || id <= 0) { return 0; }
-        return version + users.GetInt(UserBucket(id % UserBuckets), "userVersion");
+        if (gen == 0 || id <= 0) { return 0; }
+        return gen + users.GetInt(Meta, "evictSeq");
     }
 
     public static string UserRoles(string uid) {
-        long version = UserVersion(uid);
-        if (version == 0) { return ""; }
-        string hit = AtVersion(users.GetString(uid, "roles"), version);
-        return UserVersion(uid) == version ? hit : "";
+        long gen = UserGen();
+        if (gen == 0 || uid == null || uid.Length == 0) { return ""; }
+        if (users.GetInt(uid, "ver") != gen) { return ""; }
+        string hit = users.GetString(uid, "roles");
+        return UserGen() == gen ? hit : "";
+    }
+
+    internal static bool TryGetUserScope(string uid, long userVersion, long roleVersion,
+                                         out int mode, out string depts) {
+        mode = 0;
+        depts = "";
+        long gen = UserGen();
+        if (gen == 0 || userVersion == 0 || roleVersion == 0
+            || UserVersion(uid) != userVersion || RoleVersion() != roleVersion) {
+            return false;
+        }
+        if (users.GetInt(uid, "ver") != gen || users.GetInt(uid, "scopeVer") != roleVersion) {
+            return false;
+        }
+        int m = (int)users.GetInt(uid, "scopeMode");
+        string d = users.GetString(uid, "scopeDepts");
+        if (m <= 0 || UserVersion(uid) != userVersion || RoleVersion() != roleVersion) {
+            return false;
+        }
+        mode = m;
+        depts = d;
+        return true;
     }
 
     public static int UserScope(string uid) {
-        string cached = UserScopeEntry(uid, UserVersion(uid), RoleVersion());
-        int sep = cached.IndexOf(":");
-        return sep > 0 ? Filter.ToInt(cached.Substring(0, sep), 0) : 0;
+        int m = 0;
+        string d = "";
+        return TryGetUserScope(uid, UserVersion(uid), RoleVersion(), out m, out d) ? m : 0;
     }
 
     public static string UserDepts(string uid) {
-        string cached = UserScopeEntry(uid, UserVersion(uid), RoleVersion());
-        int sep = cached.IndexOf(":");
-        return sep > 0 ? cached.Substring(sep + 1) : "";
-    }
-
-    internal static string UserScopeEntry(string uid, long userVersion, long roleVersion) {
-        if (userVersion == 0 || roleVersion == 0 || UserVersion(uid) != userVersion
-            || RoleVersion() != roleVersion) { return ""; }
-        string cached = AtVersion(AtVersion(users.GetString(uid, "scope"), userVersion), roleVersion);
-        return UserVersion(uid) == userVersion && RoleVersion() == roleVersion ? cached : "";
+        int m = 0;
+        string d = "";
+        return TryGetUserScope(uid, UserVersion(uid), RoleVersion(), out m, out d) ? d : "";
     }
 
     public static void SetUserScope(string uid, int mode, string depts) {
@@ -367,11 +340,15 @@ public class PermTable {
     }
 
     internal static void SetUserScope(string uid, int mode, string depts, long userVersion, long roleVersion) {
-        if (userVersion == 0 || roleVersion == 0 || UserVersion(uid) != userVersion
-            || RoleVersion() != roleVersion) { return; }
-        string value = VersionTag(userVersion) + Convert.ToString(roleVersion) + ":"
-            + Convert.ToString(mode) + ":" + depts;
-        if (users.SetString(uid, "scope", value)) {
+        long gen = UserGen();
+        if (gen == 0 || userVersion == 0 || roleVersion == 0
+            || UserVersion(uid) != userVersion || RoleVersion() != roleVersion) {
+            return;
+        }
+        if (users.SetInt(uid, "scopeMode", mode)
+            && users.SetString(uid, "scopeDepts", depts == null ? "" : depts)
+            && users.SetInt(uid, "scopeVer", roleVersion)
+            && users.SetInt(uid, "ver", gen)) {
             bool _expires = users.Expire(uid, UserLeaseMs);
         }
     }
@@ -381,8 +358,11 @@ public class PermTable {
     }
 
     internal static bool SetUserIfCurrent(string uid, bool isSuper, string roleIds, long version) {
-        if (version == 0 || UserVersion(uid) != version) { return false; }
-        if (users.SetString(uid, "roles", VersionTag(version) + (isSuper ? "*" : roleIds))) {
+        long gen = UserGen();
+        if (gen == 0 || version == 0 || UserVersion(uid) != version) { return false; }
+        if (users.SetString(uid, "roles", isSuper ? "*" : roleIds)
+            && users.SetInt(uid, "scopeVer", 0)
+            && users.SetInt(uid, "ver", gen)) {
             bool _expires = users.Expire(uid, UserLeaseMs);
         }
         return UserVersion(uid) == version;
@@ -391,16 +371,14 @@ public class PermTable {
     public static void Forget(string uid) {
         int id = AuthUser.ToInt(uid);
         if (!Ready() || id <= 0) { return; }
-        long _version = users.Increment(UserBucket(id % UserBuckets), "userVersion", 1);
+        string norm = Convert.ToString(id);
+        bool _del = users.Delete(norm);
+        long _seq = users.Increment(Meta, "evictSeq", 1);
     }
 
     public static void ForgetAll() {
-        lock (maskCacheLock) {
-            cachedMaskRoleVer = 0;
-            roleScreenMaskCache.Clear();
-        }
         if (!Ready()) { return; }
-        long _version = users.Increment(State, "userVersion", 1);
+        long _gen = users.Increment(Meta, "userGen", 1);
     }
 
     public static List<string> Split(string joined) {

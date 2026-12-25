@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Zan.Net;
+using Zan.Web;
+
+namespace Zan.Mvc.Core;
+
+/* 全局共享内存表注册与通用热点 KV/限流/租约锁面板（对标 soft 的 _T(...)）。
+   master 进程创建匿名 SharedTable 并经 Worker.ShareHandle 继承给全部 worker，
+   业务与框架热点（配置、短缓存、并发计数、业务归属映射如运营->店铺）零拷贝跨 Worker 共享。 */
+public class MvcTables {
+    public static const string ShareKv = "WEB_MVC_KV";
+
+    private static SharedTable kv = null;
+    private static object openLock = new object();
+    private static Dictionary<string, SharedTable> custom = new Dictionary<string, SharedTable>();
+
+    public static bool Open(int capacity = 16384) {
+        lock (openLock) {
+            if (kv != null && kv.IsOpen()) { return true; }
+            long h = Worker.InheritedHandle(ShareKv);
+            bool attach = h != 0 || ProcessHost.IsWorker();
+            if (attach && h == 0) { return false; }
+
+            SharedTable t = null;
+            try {
+                if (attach) {
+                    t = SharedTable.Attach(h);
+                    if (!t.IsOpen()) { return false; }
+                } else {
+                    t = new SharedTable("", capacity > 0 ? capacity : 16384);
+                    t.KeySize(96);
+                    t.ColumnInt("owner");
+                    t.ColumnInt("count");
+                    t.ColumnInt("window_start");
+                    t.ColumnInt("i");
+                    t.ColumnString("s", 512);
+                    if (!t.CreateAnonymous()) { return false; }
+                    Worker.ShareHandle(ShareKv, t.OsHandle());
+                }
+                t.Label("web mvc kv");
+                kv = t;
+                t = null;
+                return true;
+            } finally {
+                if (t != null) { t.Close(); }
+            }
+        }
+    }
+
+    public static bool Ready() {
+        return kv != null && kv.IsOpen();
+    }
+
+    public static SharedTable Kv() {
+        return kv;
+    }
+
+    /* 注册或获取自定义业务共享表（如 shop_acl / tenant_state），在 master 派生 worker 前调用。 */
+    public static void Register(string name, SharedTable table) {
+        if (name == null || name.Length == 0 || table == null) { return; }
+        lock (openLock) {
+            custom[name] = table;
+        }
+    }
+
+    public static SharedTable Of(string name) {
+        if (name == null || name.Length == 0) { return null; }
+        lock (openLock) {
+            SharedTable hit = null;
+            if (custom.TryGetValue(name, out hit)) { return hit; }
+            return null;
+        }
+    }
+
+    public static string Get(string key) {
+        if (!Ready() || key == null || key.Length == 0) { return ""; }
+        return kv.GetString(key, "s");
+    }
+
+    public static bool Set(string key, string value, long ttlMs = 0) {
+        if (!Ready() || key == null || key.Length == 0) { return false; }
+        if (!kv.SetString(key, "s", value == null ? "" : value)) { return false; }
+        if (ttlMs > 0) { bool _e = kv.Expire(key, ttlMs); }
+        return true;
+    }
+
+    public static long GetInt(string key) {
+        if (!Ready() || key == null || key.Length == 0) { return 0L; }
+        return kv.GetInt(key, "i");
+    }
+
+    public static bool SetInt(string key, long value, long ttlMs = 0) {
+        if (!Ready() || key == null || key.Length == 0) { return false; }
+        if (!kv.SetInt(key, "i", value)) { return false; }
+        if (ttlMs > 0) { bool _e = kv.Expire(key, ttlMs); }
+        return true;
+    }
+
+    public static long Inc(string key, long delta = 1) {
+        if (!Ready() || key == null || key.Length == 0) { return 0L; }
+        return kv.Increment(key, "i", delta);
+    }
+
+    public static bool Del(string key) {
+        if (!Ready() || key == null || key.Length == 0) { return false; }
+        return kv.Delete(key);
+    }
+
+    public static bool Exists(string key) {
+        if (!Ready() || key == null || key.Length == 0) { return false; }
+        return kv.Exists(key);
+    }
+
+    public static bool RateAllow(string key, long windowMs, long limit) {
+        if (!Ready() || key == null || key.Length == 0) { return true; }
+        return kv.RateAllow(key, -1, windowMs, limit);
+    }
+
+    public static bool TryLock(string key, long owner, long leaseMs) {
+        if (!Ready() || key == null || key.Length == 0) { return false; }
+        return kv.TryAcquireLease(key, owner, -1, leaseMs);
+    }
+
+    public static bool Unlock(string key, long owner) {
+        if (!Ready() || key == null || key.Length == 0) { return false; }
+        return kv.ReleaseLease(key, owner);
+    }
+}

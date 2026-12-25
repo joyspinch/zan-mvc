@@ -14,34 +14,17 @@ namespace Zan.Mvc.Services;
 public class Settings {
     public static const int CacheSeconds = 60;
 
-    /* 本 worker 按 tenantId 的设置缓存及过期时间，配合 SysRateBucket("settings:epoch") 实现零 Redis 跨进程即时失效。 */
+    /* 本 worker 按 tenantId 的设置缓存及过期时间，配合 MvcTables("settings:epoch") 实现零查库零 Redis 跨 Worker 即时失效。 */
     private static object cacheLock = new object();
     private static Dictionary<int, StrMap> cacheByTenant = new Dictionary<int, StrMap>();
     private static Dictionary<int, long> expiresByTenant = new Dictionary<int, long>();
     private static Dictionary<int, StrMap> ownCacheByTenant = new Dictionary<int, StrMap>();
     private static Dictionary<int, long> ownExpiresByTenant = new Dictionary<int, long>();
     private static long localEpoch = 0L;
-    private static long lastEpochTask = 0;
 
-    private static async void SyncEpochAsync(IDbConnection connection) {
-        if (!DistributedStateStore.CanUseDb()) { return; }
-        long remoteEpoch = localEpoch;
-        try {
-            if (connection != null) {
-                remoteEpoch = await DistributedStateStore.GetWindowCountOnDbAsync(connection, "settings:epoch");
-            } else {
-                AppServices s = AppServices.Current();
-                IDbConnection fast = s != null ? s.Db().TryAcquireNow(false) : null;
-                if (fast == null) { return; }
-                try {
-                    remoteEpoch = await DistributedStateStore.GetWindowCountOnDbAsync(fast, "settings:epoch");
-                } finally {
-                    s.Db().Release(fast);
-                }
-            }
-        } catch (Exception _ex) {
-            return;
-        }
+    private static void SyncEpoch() {
+        if (!MvcTables.Ready()) { return; }
+        long remoteEpoch = MvcTables.GetInt("settings:epoch");
         bool changed = false;
         lock (cacheLock) {
             if (remoteEpoch != localEpoch) {
@@ -100,7 +83,7 @@ public class Settings {
 
     internal static async StrMap AllFor(int tenantId, IDbConnection connection) {
         if (tenantId < 0) { tenantId = 0; }
-        await SyncEpochAsync(connection);
+        SyncEpoch();
         long now = WebApp.NowSeconds();
         long exp = 0;
         StrMap cached = null;
@@ -164,7 +147,7 @@ public class Settings {
 
     internal static async StrMap OwnAllFor(int tenantId, IDbConnection connection) {
         if (tenantId <= 0) { return await AllFor(0, connection); }
-        await SyncEpochAsync(connection);
+        SyncEpoch();
         long now = WebApp.NowSeconds();
         long exp = 0;
         StrMap cached = null;
@@ -218,35 +201,29 @@ public class Settings {
         }
     }
 
-    /* 写入设置后在同一请求连接上递增跨进程版本号，确保其余 Worker 下一次读取立即刷新。 */
+    /* 写入设置后递增共享内存版本号，零查库通知全部 Worker 立即刷新。 */
     public static async void InvalidateAsync(IDbConnection db, int tenantId) {
         if (tenantId <= 0) { ForgetLocal(); } else { ForgetTenantLocal(tenantId); }
-        if (!DistributedStateStore.CanUseDb()) { return; }
-        try {
-            if (db != null) {
-                bool _ok = await DistributedStateStore.TryAcquireWindowOnDbAsync(db, "settings:epoch", 1L, 0L, 31536000);
-                localEpoch = await DistributedStateStore.GetWindowCountOnDbAsync(db, "settings:epoch");
-            } else {
-                bool _ok = await DistributedStateStore.TryAcquireWindowAsync("settings:epoch", 1L, 0L, 31536000);
-                localEpoch = await DistributedStateStore.GetWindowCountAsync("settings:epoch");
-            }
-        } catch (Exception _ex) {
-            /* 最小化测试库或首迁前尚无 sys_rate_bucket 时降级为本进程失效。 */
+        if (MvcTables.Ready()) {
+            long next = MvcTables.Inc("settings:epoch", 1L);
+            lock (cacheLock) { localEpoch = next; }
         }
     }
 
-    /* 保存后清除本 worker 缓存并异步递增跨进程版本号。 */
+    /* 保存后清除本 worker 缓存并原子递增共享内存版本号。 */
     public static void Forget() {
         ForgetLocal();
-        if (DistributedStateStore.CanUseDb()) {
-            lastEpochTask = Task.Spawn(DistributedStateStore.IncrementWindowAsync("settings:epoch", 1L, 31536000));
+        if (MvcTables.Ready()) {
+            long next = MvcTables.Inc("settings:epoch", 1L);
+            lock (cacheLock) { localEpoch = next; }
         }
     }
 
     public static void ForgetTenant(int tenantId) {
         ForgetTenantLocal(tenantId);
-        if (DistributedStateStore.CanUseDb()) {
-            lastEpochTask = Task.Spawn(DistributedStateStore.IncrementWindowAsync("settings:epoch", 1L, 31536000));
+        if (MvcTables.Ready()) {
+            long next = MvcTables.Inc("settings:epoch", 1L);
+            lock (cacheLock) { localEpoch = next; }
         }
     }
 

@@ -153,7 +153,7 @@ class Program {
         Environment.SetEnvironmentVariable(roleKey, null);
         Environment.SetEnvironmentVariable(userKey, null);
         Environment.SetEnvironmentVariable("ZAN_WORKER_ID", null);
-        Program.Check(PermTable.Open() && PermTable.Open() && SharedTable.OpenCount() == initial + 2,
+        Program.Check(PermTable.Open() && PermTable.Open() && SharedTable.OpenCount() == initial + 3,
             "permission tables opened once after retry");
         Program.Check(Perm.BitOf("PermissionBranchController.Save") == ((int)PermBit.Create | (int)PermBit.Update)
             && Perm.BitOf("PermissionBranchController.Batch") == ((int)PermBit.Update | (int)PermBit.Delete),

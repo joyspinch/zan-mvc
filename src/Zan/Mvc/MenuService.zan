@@ -5,6 +5,7 @@ using Zan.Web;
 
 
 
+using Zan.Mvc.Core;
 using Zan.Mvc.Dao;
 using Zan.Mvc.Model;
 using Zan.Mvc.Security;
@@ -21,19 +22,16 @@ public class MenuService {
     private static List<SysMenu> cachedRows = null;
     private static long localVersion = 1;
     private static long loadedLocalVersion = -1;
-    private static string loadedSharedVersion = "";
+    private static long loadedSharedVersion = -1;
 
-    /* 菜单发生变更（管理端 CRUD / 重新同步）后主动失效本地与共享缓存。 */
+    /* 菜单发生变更（管理端 CRUD / 重新同步）后原子递增共享内存版本，跨 Worker 即时失效。 */
     public static async Task Invalidate(CacheContext cache = null) {
+        long sharedNext = MvcTables.Ready() ? MvcTables.Inc(VerCacheKey, 1L) : -1L;
         lock (VerCacheKey) {
             localVersion = localVersion + 1;
             cachedRows = null;
             loadedLocalVersion = -1;
-        }
-        CacheContext target = cache != null ? cache : ActiveCache();
-        if (target != null && target.Shared()) {
-            string token = Convert.ToString(WebApp.NowSeconds()) + ":" + Convert.ToString(localVersion);
-            await target.SetAsync(VerCacheKey, token);
+            loadedSharedVersion = sharedNext;
         }
     }
 
@@ -167,11 +165,7 @@ public class MenuService {
 
     private static async List<SysMenu> CachedMenus(IDbConnection db) {
         if (db == null) { return null; }
-        CacheContext cache = ActiveCache();
-        string sharedVer = "";
-        if (cache != null && cache.Shared()) {
-            sharedVer = await cache.GetAsync(VerCacheKey);
-        }
+        long sharedVer = MvcTables.Ready() ? MvcTables.GetInt(VerCacheKey) : 0L;
         lock (VerCacheKey) {
             if (cachedRows != null && loadedLocalVersion == localVersion
                 && loadedSharedVersion == sharedVer) {

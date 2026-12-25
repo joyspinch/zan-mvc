@@ -289,25 +289,17 @@ public class AuthUser {
     }
 
     /* ---- 授权 ---- */
-    /* 模型：用户持角色，角色持路由 action，action 是调度和菜单共问的唯一权限单位。权限数据在共享内存（PermTable），首次缺失时从数据库加载。授权变更主动写回共享内存。*/
-    /* 授权变更时使共享内存权限失效；若启用了集群总线，向集群广播。*/
+    /* 模型：用户持角色，角色持屏与 8 位按钮掩码，权限数据全在共享内存（PermTable），首次缺失从数据库回填，变更直接写回共享内存。*/
     public static void Forget(string uid) {
-        ForgetLocal(uid);
-        if (ClusterBus.Enabled()) {
-            ClusterBus.TrackTask(Task.Spawn(ClusterBus.PublishEvictUser(uid)));
-        }
+        PermTable.Forget(uid);
     }
 
-    /* 仅清除本进程及本机共享内存，不发跨节点广播（用于接收集群广播或纯本地清理）。*/
     public static void ForgetLocal(string uid) {
         PermTable.Forget(uid);
     }
 
     public static void ForgetAll() {
-        ForgetAllLocal();
-        if (ClusterBus.Enabled()) {
-            ClusterBus.TrackTask(Task.Spawn(ClusterBus.PublishEvictAll()));
-        }
+        PermTable.ForgetAll();
     }
 
     public static void ForgetAllLocal() {
@@ -315,19 +307,11 @@ public class AuthUser {
     }
 
     public static async void RolesChanged(IDbConnection db) {
-        try {
-            await PermTable.LoadRolesWithRetry(ZanSql.FromConnection(db), Orm());
-        } finally {
-            if (ClusterBus.Enabled()) { ClusterBus.TrackTask(Task.Spawn(ClusterBus.PublishRolesChanged())); }
-        }
+        await PermTable.LoadRolesWithRetry(ZanSql.FromConnection(db), Orm());
     }
 
     public static async void RolesChanged(List<SysRole> roles, List<SysRoleGrant> grants) {
-        try {
-            await PermTable.LoadRoles(roles, grants);
-        } finally {
-            if (ClusterBus.Enabled()) { ClusterBus.TrackTask(Task.Spawn(ClusterBus.PublishRolesChanged())); }
-        }
+        await PermTable.LoadRoles(roles, grants);
     }
 
     /* 同步共享内存零协程鉴权快路径：共享内存已缓存当前账号角色时直接 O(1) 位掩码终判，

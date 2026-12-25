@@ -1,0 +1,49 @@
+using System;
+using System.Threading;
+using Zan.Mvc.Core;
+using Zan.Mvc.Security;
+
+class Program {
+    static int failures = 0;
+
+    static void Check(bool ok, string label) {
+        if (!ok) {
+            Program.failures = Program.failures + 1;
+            Console.WriteLine("FAIL " + label);
+        }
+    }
+
+    static async void Main() {
+        Program.Check(MvcTables.Open() && MvcTables.Ready(), "MvcTables opens cleanly");
+        Program.Check(MvcTables.Set("cfg:site", "ZanSaaS") && MvcTables.Get("cfg:site") == "ZanSaaS",
+            "MvcTables string set/get");
+        Program.Check(MvcTables.SetInt("cnt:a", 10L) && MvcTables.Inc("cnt:a", 5L) == 15L
+            && MvcTables.GetInt("cnt:a") == 15L,
+            "MvcTables atomic int set/inc/get");
+        Program.Check(MvcTables.Exists("cnt:a") && MvcTables.Del("cnt:a") && !MvcTables.Exists("cnt:a"),
+            "MvcTables exists/delete");
+        Program.Check(MvcTables.TryLock("job:1", 1001L, 5000L)
+            && !MvcTables.TryLock("job:1", 1002L, 5000L)
+            && MvcTables.Unlock("job:1", 1001L)
+            && MvcTables.TryLock("job:1", 1002L, 5000L)
+            && MvcTables.Unlock("job:1", 1002L),
+            "MvcTables lease lock/unlock");
+        Program.Check(MvcTables.RateAllow("rl:test", 60000L, 2L)
+            && MvcTables.RateAllow("rl:test", 60000L, 2L)
+            && !MvcTables.RateAllow("rl:test", 60000L, 2L),
+            "MvcTables fixed-window rate allow");
+
+        /* LoginThrottle via SharedTable (zero DB / zero Redis) */
+        await LoginThrottle.ClearInTenantAsync(1, "alice");
+        Program.Check(await LoginThrottle.AllowedInTenantAsync(1, "alice"), "throttle initially allowed");
+        for (int i = 0; i < LoginThrottle.MaxFails; i = i + 1) {
+            await LoginThrottle.FailInTenantAsync(1, "alice");
+        }
+        Program.Check(!await LoginThrottle.AllowedInTenantAsync(1, "alice"), "throttle blocks after MaxFails");
+        await LoginThrottle.ClearInTenantAsync(1, "alice");
+        Program.Check(await LoginThrottle.AllowedInTenantAsync(1, "alice"), "throttle resets after Clear");
+
+        Console.WriteLine("failures=" + Convert.ToString(Program.failures));
+        if (Program.failures != 0) { throw new Exception("mvc_shared_tables regression"); }
+    }
+}
