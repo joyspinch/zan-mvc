@@ -224,7 +224,7 @@ public partial class Gen {
         }
         b.Append("            .Table(\"" + t.tableName + "\")\n");
         b.Append("            .EditFields(\"");
-        string edits = "";
+        StringBuilder edits = new StringBuilder();
         for (int i = 0; i < cols.Count; i = i + 1) {
             SysGenColumn c = cols[i];
             /* 行内编辑是编辑的快捷通道：inEdit 且未显式关行内（inQuick），
@@ -233,12 +233,15 @@ public partial class Gen {
             bool fed = (c.dictType.Length > 0 && Safe(c.dictType))
                 || RelDesigned(c, designed);
             if (fed || c.kind == "datetime") { continue; }
-            if (edits.Length > 0) { edits = edits + ","; }
+            if (edits.Length > 0) { edits.Append(","); }
             string ft = "text";
             if (c.kind == "int" || c.kind == "long") { ft = "int"; }
-            edits = edits + c.name + ":" + ft;
+            edits.Append(c.name);
+            edits.Append(":");
+            edits.Append(ft);
         }
-        b.Append(edits + "\");\n");
+        b.Append(edits.ToString());
+        b.Append("\");\n");
         if (tabC != null) {
             b.Append("        lp.Tab(\"全部\", \"" + tabCol + "\", \"\");\n");
             if (tabC.kind == "bool") {
