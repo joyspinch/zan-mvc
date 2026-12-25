@@ -195,12 +195,35 @@ public partial class Boot {
         extraStaticDirs.Add(dir);
     }
 
+    /* 生产环境默认即最优自适应基线：业务方无需手工填写大量防线参数，
+       未显式配置时按连接池规模自动推导全局限流、在途并发上限、静态资源缓存与强口令策略。 */
+    public static void ApplySmartDefaults() {
+        if (!Cfg.IsProduction()) { return; }
+        int pool = Cfg.Db.poolSize > 0 ? Cfg.Db.poolSize : 8;
+        if (Cfg.Server.globalLimitPerSec <= 0) {
+            int autoLimit = pool * 25;
+            if (autoLimit < 120) { autoLimit = 120; }
+            Cfg.Server.globalLimitPerSec = autoLimit;
+            Console.WriteLine("[config] production auto globalLimitPerSec=" + Convert.ToString(autoLimit));
+        }
+        if (Cfg.Server.maxConcurrency <= 0) {
+            int autoConc = pool * 8;
+            if (autoConc < 64) { autoConc = 64; }
+            Cfg.Server.maxConcurrency = autoConc;
+            Console.WriteLine("[config] production auto maxConcurrency=" + Convert.ToString(autoConc));
+        }
+        if (Cfg.Server.staticMaxAge <= 0) {
+            Cfg.Server.staticMaxAge = 3600;
+        }
+        if (!Cfg.Security.strongPassword && ProcessHost.Env("ZAN_STRONG_PASSWORD").Length == 0) {
+            Cfg.Security.strongPassword = true;
+        }
+    }
+
     /* 生产环境启动安全闸（server.env == "production" 或 ZAN_ENV=production）：
        拦截仓库默认密钥、默认初始管理员口令、回环覆盖开关等高危配置。 */
     private static string ValidateProductionConfig() {
-        string env = Cfg.Server.env != null ? Cfg.Server.env.Trim().ToLower() : "";
-        bool isProd = env == "production" || env == "prod";
-        if (!isProd) { return ""; }
+        if (!Cfg.IsProduction()) { return ""; }
         if (Cfg.Auth.secret == null || Cfg.Auth.secret.Length < 32
             || Cfg.Auth.secret == "aNWLcfJE5JyQGaaWOfLnuUtvynM4wEr4") {
             return "auth.secret / ZAN_AUTH_SECRET 必须替换为至少 32 位高熵随机密钥，禁止使用仓库默认值";
@@ -212,9 +235,6 @@ public partial class Boot {
         }
         if (Cfg.Saas.allowLoopbackOverride) {
             return "生产环境禁止开启 saas.allowLoopbackOverride（请设为 false）";
-        }
-        if (Cfg.Server.globalLimitPerSec <= 0) {
-            Console.WriteLine("[security][warn] production server.globalLimitPerSec is 0 (unlimited); set ZAN_GLOBAL_LIMIT or server.globalLimitPerSec");
         }
         return "";
     }
@@ -229,6 +249,7 @@ public partial class Boot {
             Console.WriteLine("[security] REFUSING TO START in production mode: " + prodErr);
             return 1;
         }
+        ApplySmartDefaults();
 
         /* 日志优先写入文件，worker 进程可能没有控制台 */
         if (Cfg.Log.dir.Length > 0) {
@@ -303,6 +324,7 @@ public partial class Boot {
         /* 上传上限独立于请求体上限：流式上传不占内存，可以给得宽裕 */
         app.MaxUpload(Cfg.Server.uploadBodyMB * 1024 * 1024);
         app.GlobalLimit(Cfg.Server.globalLimitPerSec);
+        app.MaxConcurrency(Cfg.Server.maxConcurrency);
         app.SessionCookie(Cfg.Auth.cookieName);
         app.AuthHeader(Cfg.Auth.headerName, Cfg.Auth.bearerScheme);
         app.ApiPrefix(Cfg.Server.apiPrefix);

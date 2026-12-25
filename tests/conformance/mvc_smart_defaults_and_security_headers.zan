@@ -1,0 +1,99 @@
+using System;
+using Zan.Net.Http;
+using Zan.Web;
+using Zan.Mvc.Core;
+
+class Program {
+    static int failures = 0;
+
+    static void Check(bool ok, string label) {
+        Console.WriteLine((ok ? "ok " : "FAIL ") + label);
+        if (!ok) { failures = failures + 1; }
+    }
+
+    static string BuildResponseText(HttpContext ctx) {
+        ctx.Text("ok");
+        return ctx.BuildResponse(false);
+    }
+
+    static int Main() {
+        // 1. SecurityHeaders on plain HTTP (default spaDir="")
+        Cfg.Server = ServerCfg.Defaults();
+        Cfg.Security = SecurityCfg.Defaults();
+        HttpContext httpCtx = new HttpContext(
+            HttpRequest.Parse("GET /ping HTTP/1.1\r\nHost: local.test\r\n\r\n"), "127.0.0.1");
+        bool okHttp = Boot.SecurityHeaders(httpCtx);
+        string httpResp = BuildResponseText(httpCtx);
+        Check(okHttp, "SecurityHeaders returns true on HTTP");
+        Check(httpResp.Contains("X-Content-Type-Options: nosniff"), "HTTP emits nosniff");
+        Check(httpResp.Contains("X-Frame-Options: DENY"), "HTTP emits X-Frame-Options DENY when spaDir empty");
+        Check(httpResp.Contains("Referrer-Policy: strict-origin-when-cross-origin"), "HTTP emits Referrer-Policy");
+        Check(httpResp.Contains("Permissions-Policy: geolocation=(), microphone=(), camera=()"), "HTTP emits Permissions-Policy");
+        Check(httpResp.Contains("X-Permitted-Cross-Domain-Policies: none"), "HTTP emits X-Permitted-Cross-Domain-Policies");
+        Check(!httpResp.Contains("Strict-Transport-Security:"), "HTTP does not emit HSTS");
+        httpCtx.Dispose();
+
+        // 2. SecurityHeaders on HTTPS with spaDir set
+        Cfg.Server.spaDir = "adminUI/dist";
+        HttpContext httpsCtx = new HttpContext(
+            HttpRequest.Parse("GET /ping HTTP/1.1\r\nHost: app.example.com\r\n\r\n"), "127.0.0.1");
+        httpsCtx.MarkTransportSecure();
+        bool okHttps = Boot.SecurityHeaders(httpsCtx);
+        string httpsResp = BuildResponseText(httpsCtx);
+        Check(okHttps, "SecurityHeaders returns true on HTTPS");
+        Check(httpsResp.Contains("X-Frame-Options: SAMEORIGIN"), "HTTPS emits SAMEORIGIN when spaDir set");
+        Check(httpsResp.Contains("Strict-Transport-Security: max-age=31536000; includeSubDomains"),
+            "HTTPS emits HSTS automatically");
+        httpsCtx.Dispose();
+
+        // 3. CorsFilter caches Access-Control-Max-Age and reacts to config changes
+        Cfg.Cors = CorsCfg.Defaults();
+        Cfg.Cors.maxAge = 7200;
+        HttpContext corsCtx1 = new HttpContext(
+            HttpRequest.Parse("GET /api/ping HTTP/1.1\r\nHost: app.example.com\r\n\r\n"), "127.0.0.1");
+        Boot.CorsFilter(corsCtx1);
+        string corsResp1 = BuildResponseText(corsCtx1);
+        Check(corsResp1.Contains("Access-Control-Max-Age: 7200"), "CorsFilter emits configured maxAge 7200");
+        corsCtx1.Dispose();
+
+        Cfg.Cors.maxAge = 3600;
+        HttpContext corsCtx2 = new HttpContext(
+            HttpRequest.Parse("GET /api/ping HTTP/1.1\r\nHost: app.example.com\r\n\r\n"), "127.0.0.1");
+        Boot.CorsFilter(corsCtx2);
+        string corsResp2 = BuildResponseText(corsCtx2);
+        Check(corsResp2.Contains("Access-Control-Max-Age: 3600"), "CorsFilter updates cached maxAge to 3600");
+        corsCtx2.Dispose();
+
+        // 4. Smart defaults in development: leaves raw zeros untouched
+        Cfg.Server = ServerCfg.Defaults();
+        Cfg.Db = DatabaseCfg.Defaults();
+        Cfg.Security = SecurityCfg.Defaults();
+        Boot.ApplySmartDefaults();
+        Check(!Cfg.IsProduction(), "default env is not production");
+        Check(Cfg.Server.globalLimitPerSec == 0 && Cfg.Server.maxConcurrency == 0 && Cfg.Server.staticMaxAge == 0,
+            "development mode preserves zero defaults");
+
+        // 5. Smart defaults in production: auto-derives safe ceilings from DB pool
+        Cfg.Server.env = "production";
+        Cfg.Db.poolSize = 10;
+        Boot.ApplySmartDefaults();
+        Check(Cfg.IsProduction(), "production env detected");
+        Check(Cfg.Server.globalLimitPerSec == 250, "production auto globalLimitPerSec = poolSize * 25");
+        Check(Cfg.Server.maxConcurrency == 80, "production auto maxConcurrency = poolSize * 8");
+        Check(Cfg.Server.staticMaxAge == 3600, "production auto staticMaxAge = 3600");
+        Check(Cfg.Security.strongPassword, "production auto enables strongPassword");
+
+        // 6. Explicit user overrides in production are preserved
+        Cfg.Server = ServerCfg.Defaults();
+        Cfg.Server.env = "prod";
+        Cfg.Server.globalLimitPerSec = 500;
+        Cfg.Server.maxConcurrency = 128;
+        Cfg.Server.staticMaxAge = 600;
+        Boot.ApplySmartDefaults();
+        Check(Cfg.Server.globalLimitPerSec == 500 && Cfg.Server.maxConcurrency == 128 && Cfg.Server.staticMaxAge == 600,
+            "production smart defaults never override explicit values");
+
+        Console.WriteLine("failures=" + Convert.ToString(failures));
+        return failures;
+    }
+}

@@ -24,6 +24,11 @@ public class Cfg {
 
     public static bool IsLoaded() { return loaded; }
 
+    public static bool IsProduction() {
+        string env = Server.env != null ? Server.env.Trim().ToLower() : "";
+        return env == "production" || env == "prod";
+    }
+
     /* 依次查找约定的配置文件，找到后叠加到内置默认值之上。 */
     private static const long MaxConfigFileBytes = 16777216L;
 
@@ -83,7 +88,10 @@ public class Cfg {
         Auth.cookieName = EnvStr("ZAN_AUTH_COOKIE", Auth.cookieName);
         Auth.ttlSeconds = EnvInt("ZAN_AUTH_TTL", Auth.ttlSeconds);
         Server.env = EnvStr("ZAN_ENV", Server.env);
+        Server.maxBodyMB = EnvInt("ZAN_MAX_BODY_MB", Server.maxBodyMB);
+        Server.uploadBodyMB = EnvInt("ZAN_UPLOAD_BODY_MB", Server.uploadBodyMB);
         Server.globalLimitPerSec = EnvIntNonNeg("ZAN_GLOBAL_LIMIT", Server.globalLimitPerSec);
+        Server.maxConcurrency = EnvIntNonNeg("ZAN_MAX_CONCURRENCY", Server.maxConcurrency);
         Security.strongPassword = EnvBool("ZAN_STRONG_PASSWORD", Security.strongPassword);
         Server.viewsDir = EnvStr("ZAN_VIEWS_DIR", Server.viewsDir);
         Server.baseViewsDir = EnvStr("ZAN_BASE_VIEWS_DIR", Server.baseViewsDir);
@@ -162,6 +170,8 @@ public class Cfg {
         Server.maxBodyMB = doc.PathInt("server.maxBodyMB", Server.maxBodyMB);
         Server.uploadBodyMB = doc.PathInt("server.uploadBodyMB", Server.uploadBodyMB);
         Server.globalLimitPerSec = doc.PathInt("server.globalLimitPerSec", Server.globalLimitPerSec);
+        Server.maxConcurrency = doc.PathInt("server.maxConcurrency", Server.maxConcurrency);
+        if (Server.maxConcurrency < 0) { Server.maxConcurrency = 0; }
         Server.trustedProxies = doc.PathStr("server.trustedProxies", Server.trustedProxies);
         Server.viewsDir = doc.PathStr("server.viewsDir", Server.viewsDir);
         Server.baseViewsDir = doc.PathStr("server.baseViewsDir", Server.baseViewsDir);

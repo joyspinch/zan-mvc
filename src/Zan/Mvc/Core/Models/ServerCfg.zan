@@ -11,6 +11,7 @@ public class ServerCfg {
     public int maxBodyMB;
     public int uploadBodyMB;
     public int globalLimitPerSec;
+    public int maxConcurrency;
     public string trustedProxies;
     public string viewsDir;
     public string baseViewsDir;
@@ -33,6 +34,7 @@ public class ServerCfg {
         c.maxBodyMB = 2;
         c.uploadBodyMB = 64;
         c.globalLimitPerSec = 0;
+        c.maxConcurrency = 0;
         c.trustedProxies = "";
         c.viewsDir = "views";
         c.baseViewsDir = "";

@@ -38,12 +38,26 @@ public partial class Boot {
        页面资源纯自托管无外链），应用自有视图未清扫时开启会破页。img
        放行 data:（内联图标/占位）；form-action 不设——登录表单本就
        允许同源提交，跨站由 Csrf.Guard 把守。 */
+    private static bool HasNonWhitespace(string s) {
+        if (s == null || s.Length == 0) { return false; }
+        int n = s.Length;
+        for (int i = 0; i < n; i = i + 1) {
+            if ((s[i] & 255) > 32) { return true; }
+        }
+        return false;
+    }
+
     public static bool SecurityHeaders(HttpContext ctx) {
         ctx.SetHeader("X-Content-Type-Options", "nosniff");
-        string xfo = (Cfg.Server.spaDir != null && Cfg.Server.spaDir.Trim().Length > 0) ? "SAMEORIGIN" : "DENY";
+        string xfo = HasNonWhitespace(Cfg.Server.spaDir) ? "SAMEORIGIN" : "DENY";
         ctx.SetHeader("X-Frame-Options", xfo);
         // no-referrer makes native form POSTs send Origin:null under Fetch's Origin algorithm.
         ctx.SetHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+        ctx.SetHeader("Permissions-Policy", "geolocation=(), microphone=(), camera=()");
+        ctx.SetHeader("X-Permitted-Cross-Domain-Policies", "none");
+        if (ctx.IsSecure()) {
+            ctx.SetHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+        }
         if (Cfg.Security.csp) {
             ctx.SetHeader("Content-Security-Policy",
                 "default-src 'self'; img-src 'self' data:; base-uri 'self'");
@@ -170,6 +184,9 @@ public partial class Boot {
         return origin.Length > 0 && HttpOrigin(origin) == origin;
     }
 
+    static int cachedCorsMaxAge = -1;
+    static string cachedCorsMaxAgeStr = "86400";
+
     public static bool CorsFilter(HttpContext ctx) {
         if (!Cfg.Cors.enabled || !ValidCorsOrigin()) { return true; }
         ctx.SetHeader("Access-Control-Allow-Origin", Cfg.Cors.allowOrigin);
@@ -178,7 +195,12 @@ public partial class Boot {
         if (Cfg.Cors.allowCredentials) {
             ctx.SetHeader("Access-Control-Allow-Credentials", "true");
         }
-        ctx.SetHeader("Access-Control-Max-Age", Convert.ToString(Cfg.Cors.maxAge));
+        int maxAge = Cfg.Cors.maxAge;
+        if (maxAge != cachedCorsMaxAge) {
+            cachedCorsMaxAge = maxAge;
+            cachedCorsMaxAgeStr = Convert.ToString(maxAge);
+        }
+        ctx.SetHeader("Access-Control-Max-Age", cachedCorsMaxAgeStr);
 
         if (ctx.Method() == "OPTIONS") {
             ctx.Status(204, "No Content");
