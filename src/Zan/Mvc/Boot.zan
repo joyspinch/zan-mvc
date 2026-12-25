@@ -13,6 +13,7 @@ using Zan.Web.Docs;
 using Zan.Mvc.Core;
 using Zan.Mvc.Security;
 using Zan.Mvc.Services;
+using Zan.Mvc.Theme;
 
 namespace Zan.Mvc;
 
@@ -51,6 +52,12 @@ public partial class Boot {
     /* 注册编译期业务模块（也可在业务包内用 [ModuleInitializer] 自动调用）。 */
     public static void UseModule(MvcModule module) {
         MvcModules.Register(module);
+    }
+
+    /* 启用可换肤 CMS/Blog 主题引擎（Boot.Run 自动按环境开关热重载并挂载 /themes/<id>/assets）。 */
+    public static ThemeEngine UseThemes(string themesDir = "themes", string defaultTheme = "default",
+                                        string assetsPrefix = "/themes") {
+        return Theme.Configure(themesDir, defaultTheme, assetsPrefix);
     }
 
     /* 注册路由表挂点。应用侧传调用 MvcRoutes.Register 的回调：
@@ -372,6 +379,11 @@ public partial class Boot {
             MountLayeredStatic(app);
             /* 通用前端 SPA 壳静态托管（如 adminUI/dist）：仅当 server.spaDir 配置且目录存在时生效。 */
             MountAdminSpa(app);
+            /* 可换肤主题静态资源挂载（仅当应用通过 Boot.UseThemes / Theme.Configure 启用主题引擎时生效）。 */
+            if (Theme.Current() != null) {
+                Theme.Current().HotReload(!Cfg.IsProduction());
+                Theme.Mount(app, "", Cfg.Server.staticMaxAge > 0 ? Cfg.Server.staticMaxAge : 86400);
+            }
         } else {
             Console.WriteLine("[server] mode=api (headless): static assets bypassed");
         }

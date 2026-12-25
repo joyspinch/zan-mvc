@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+using Zan.Json;
+using Zan.Web;
+
+namespace Zan.Mvc.Theme;
+
+// 进程级主题引擎门面（与 AppServices / Geo / WebHost 风格一致）：
+// 应用组合根 main.zan 中调用 Boot.UseThemes("themes", "default") 一次装配，
+// 业务控制器直接调用 this.ThemePage(...) / this.ThemeHierarchy(...)，
+// 管理后台一键调用 Theme.Switch("corp-dark") 完成零重启热换肤。
+public class Theme {
+    private static ThemeEngine current;
+    private static string urlPrefix = "/themes";
+
+    public static ThemeEngine Configure(string themesDir = "themes", string defaultTheme = "default",
+                                        string assetsPrefix = "/themes") {
+        ThemeEngine eng = new ThemeEngine(themesDir, defaultTheme);
+        Theme.current = eng;
+        Theme.urlPrefix = (assetsPrefix != null && assetsPrefix.Length > 0) ? assetsPrefix : "/themes";
+        return eng;
+    }
+
+    public static void Use(ThemeEngine engine) {
+        Theme.current = engine;
+    }
+
+    public static ThemeEngine Current() {
+        return Theme.current;
+    }
+
+    public static string AssetsPrefix() {
+        return Theme.urlPrefix;
+    }
+
+    public static bool Switch(string themeId) {
+        ThemeEngine eng = Theme.current;
+        if (eng == null) { return false; }
+        return eng.SetActiveTheme(themeId);
+    }
+
+    public static string Active() {
+        ThemeEngine eng = Theme.current;
+        return eng != null ? eng.ActiveTheme() : "";
+    }
+
+    public static List<ThemeManifest> List() {
+        ThemeEngine eng = Theme.current;
+        return eng != null ? eng.ListThemes() : new List<ThemeManifest>();
+    }
+
+    public static void Reload() {
+        ThemeEngine eng = Theme.current;
+        if (eng != null) { eng.ReloadThemes(); }
+    }
+
+    public static int InvalidateTag(string tag) {
+        ThemeEngine eng = Theme.current;
+        return eng != null ? eng.InvalidateTag(tag) : 0;
+    }
+
+    public static void ClearCache() {
+        ThemeEngine eng = Theme.current;
+        if (eng != null) { eng.ClearPageCache(); }
+    }
+
+    public static ThemeEngine RegisterQuery(string name, ThemeQueryFn fn) {
+        ThemeEngine eng = Theme.current;
+        if (eng != null) { eng.RegisterQuery(name, fn); }
+        return eng;
+    }
+
+    public static ThemeEngine RegisterGlobal(string key, ThemeGlobalFn fn) {
+        ThemeEngine eng = Theme.current;
+        if (eng != null) { eng.RegisterGlobal(key, fn); }
+        return eng;
+    }
+
+    public static ThemeEngine SetGlobal(string key, JsonValue val) {
+        ThemeEngine eng = Theme.current;
+        if (eng != null) { eng.SetGlobal(key, val); }
+        return eng;
+    }
+
+    public static ThemeEngine RegisterFilter(string name, ThemeFilterFn fn) {
+        ThemeEngine eng = Theme.current;
+        if (eng != null) { eng.RegisterFilter(name, fn); }
+        return eng;
+    }
+
+    public static void Mount(WebApp app, string prefix = "", int maxAge = 86400) {
+        ThemeEngine eng = Theme.current;
+        if (eng == null || app == null) { return; }
+        string p = (prefix != null && prefix.Length > 0) ? prefix : Theme.urlPrefix;
+        eng.MountAssets(app, p, maxAge);
+    }
+}

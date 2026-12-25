@@ -28,6 +28,18 @@ public class ThemeData {
         this.scopes = new List<JsonValue>();
     }
 
+    public static ThemeData Of(string key, string val) {
+        return new ThemeData().Set(key, val);
+    }
+
+    public static ThemeData Of(string key, JsonValue val) {
+        return new ThemeData().Set(key, val);
+    }
+
+    public static ThemeData OfJson(string key, string jsonText) {
+        return new ThemeData().SetJson(key, jsonText);
+    }
+
     public JsonValue Root() { return this.root; }
 
     public ThemeData Set(string key, string val) {

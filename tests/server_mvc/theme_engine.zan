@@ -3,21 +3,21 @@ using System.Collections.Generic;
 using System.IO;
 using Zan.Json;
 using Zan.Web;
+using Zan.Mvc;
 using Zan.Mvc.Theme;
 
-class BlogProbeController : Controller {
-    public async void ShowPost(ThemeEngine engine, HttpContext ctx, string postType, ThemeData data) {
+class BlogProbeController : AppController {
+    public async void ShowPost(HttpContext ctx, string postType, ThemeData data) {
         this.Bind(ctx);
         this.Geo()
             .SetTitle("Zan 企业 CMS 发布")
             .SetDescription("编译型高性能可换肤主题引擎")
             .SetCanonical("https://corp.test/posts/1");
-        string[] hierarchy = new string[] {
+        await this.ThemeHierarchy(new string[] {
             "pages/post-" + postType,
             "pages/post",
             "pages/single"
-        };
-        await engine.RenderHierarchy(this, hierarchy, data, "# Fallback Markdown");
+        }, data, "# Fallback Markdown");
     }
 }
 
@@ -110,16 +110,16 @@ class Program {
             "{% extends \"layouts/base.html\" %}"
             + "{% block content %}<section class=\"product-hero\">PRODUCT:{{ post.title | upper }}</section>{% endblock %}");
 
-        ThemeEngine engine = new ThemeEngine(root, "default");
-        engine.HotReload(true);
-        engine.RegisterQuery("cms.posts", Program.QueryPosts);
-        engine.RegisterGlobal("site", Program.LoadSiteGlobal);
-        engine.RegisterFilter("badge", Program.WrapTagFilter);
+        Boot.UseThemes(root, "default")
+            .HotReload(true)
+            .RegisterQuery("cms.posts", Program.QueryPosts)
+            .RegisterGlobal("site", Program.LoadSiteGlobal)
+            .RegisterFilter("badge", Program.WrapTagFilter);
 
-        Program.Check(engine.ListThemes().Count == 2, "discovered 2 themes on disk");
-        Program.Check(engine.ActiveTheme() == "default", "default theme active initially");
+        ThemeEngine engine = Theme.Current();
+        Program.Check(Theme.List().Count == 2, "discovered 2 themes on disk");
+        Program.Check(Theme.Active() == "default", "default theme active initially");
 
-        ThemeData data = new ThemeData();
         JsonValue post = JsonValue.NewObject();
         post.PutStr("title", "Zan <CMS> & Blog");
         post.PutStr("html", "<p>正文<strong>安全输出</strong></p>");
@@ -128,7 +128,7 @@ class Program {
         post.PutDouble("price", 88.9);
         post.PutStr("tag", "新品");
         post.PutInt("views", 150L);
-        data.Set("post", post);
+        ThemeData data = ThemeData.Of("post", post);
 
         // 3. 测试默认主题完整渲染（extends + include + query + loop + filters + XSS escape）
         string html1 = await engine.RenderTemplate(new string[] { "pages/post-news", "pages/post" }, data);
@@ -145,7 +145,7 @@ class Program {
         Program.Check(!html1.Contains("模板注释"), "template comments stripped");
 
         // 4. 运行期热换肤切换到子主题 corp-dark（零重启、子主题继承父布局 + 覆写局部片段与特化页）
-        Program.Check(engine.SetActiveTheme("corp-dark"), "hot-switch to corp-dark");
+        Program.Check(Theme.Switch("corp-dark"), "hot-switch to corp-dark");
         string html2 = await engine.RenderTemplate(new string[] { "pages/post-product", "pages/post" }, data);
         Program.Check(html2.Contains("data-theme=\"corp-dark\""), "child theme active");
         Program.Check(html2.Contains("data-accent=\"#0f172a\""), "child theme options injected");
@@ -153,24 +153,24 @@ class Program {
         Program.Check(html2.Contains("PRODUCT:ZAN &lt;CMS&gt; &amp; BLOG"), "WordPress hierarchy picked post-product.html");
 
         // 5. 测试整页缓存与按标签失效
-        engine.SetActiveTheme("default");
+        Theme.Switch("default");
         int beforeHits = Program.queryHits;
         string c1 = await engine.RenderCached("post:1", 60, new string[] { "cms:posts", "post:1" },
             new string[] { "pages/post" }, data);
         string c2 = await engine.RenderCached("post:1", 60, new string[] { "cms:posts", "post:1" },
             new string[] { "pages/post" }, data);
         Program.Check(c1 == c2 && Program.queryHits == beforeHits + 1, "page cache served second call without re-querying");
-        int dropped = engine.InvalidateTag("post:1");
+        int dropped = Theme.InvalidateTag("post:1");
         Program.Check(dropped == 1, "InvalidateTag dropped tagged entry");
         string c3 = await engine.RenderCached("post:1", 60, new string[] { "cms:posts", "post:1" },
             new string[] { "pages/post" }, data);
         Program.Check(Program.queryHits == beforeHits + 2 && c3.Length > 0, "cache miss after tag invalidation re-rendered");
 
-        // 6. 测试控制器原生 GEO 双模输出（浏览器拿 HTML+GeoMeta，AI 爬虫拿 Markdown 模板）
+        // 6. 测试 AppController 原生 GEO 双模输出（无需手动传 ThemeEngine，浏览器拿 HTML+GeoMeta，AI 爬虫拿 Markdown 模板）
         HttpRequest browserReq = HttpRequest.Parse("GET /posts/1 HTTP/1.1\r\nHost: corp.test\r\nAccept: text/html\r\n\r\n");
         HttpContext browserCtx = new HttpContext(browserReq, "127.0.0.1");
         BlogProbeController bc1 = new BlogProbeController();
-        await bc1.ShowPost(engine, browserCtx, "news", data);
+        await bc1.ShowPost(browserCtx, "news", data);
         string browserResp = browserCtx.BuildResponse(false);
         Program.Check(browserResp.Contains("Content-Type: text/html")
             && browserResp.Contains("<link rel=\"canonical\" href=\"https://corp.test/posts/1\" />")
@@ -180,7 +180,7 @@ class Program {
         HttpRequest aiReq = HttpRequest.Parse("GET /posts/1 HTTP/1.1\r\nHost: corp.test\r\nAccept: text/markdown\r\n\r\n");
         HttpContext aiCtx = new HttpContext(aiReq, "127.0.0.1");
         BlogProbeController bc2 = new BlogProbeController();
-        await bc2.ShowPost(engine, aiCtx, "news", data);
+        await bc2.ShowPost(aiCtx, "news", data);
         string aiResp = aiCtx.BuildResponse(false);
         Program.Check(aiResp.Contains("Content-Type: text/markdown")
             && aiResp.Contains("# Zan <CMS> & Blog")

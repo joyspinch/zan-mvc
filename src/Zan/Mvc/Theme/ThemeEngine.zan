@@ -162,6 +162,21 @@ public class ThemeEngine {
         ctrl.Html(html);
     }
 
+    // 控制器快捷缓存渲染：浏览器命中整页 TTL 缓存直接返回 HTML，AI 爬虫自动走 Markdown 双模协商。
+    public async void RenderHierarchyCached(Controller ctrl, string cacheKey, int ttlSeconds,
+                                            string[] tags, string[] candidates, ThemeData data,
+                                            string markdownFallback = "") {
+        if (ctrl == null) { return; }
+        if (ctrl.WantsMarkdown()) {
+            await this.RenderHierarchy(ctrl, candidates, data, markdownFallback);
+            return;
+        }
+        ThemeData ctx = data != null ? data : new ThemeData();
+        ctx.Set("geo_head", ctrl.Geo().RenderHead());
+        string html = await this.RenderCached(cacheKey, ttlSeconds, tags, candidates, ctx);
+        ctrl.Html(html);
+    }
+
     private async void InjectGlobals(ThemeData ctx) {
         ThemeManifest active = this.registry.ActiveManifest();
         JsonValue themeObj = JsonValue.NewObject();

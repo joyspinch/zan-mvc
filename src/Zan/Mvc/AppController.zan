@@ -14,6 +14,7 @@ using Zan.Mvc.Dao;
 using Zan.Mvc.Model;
 using Zan.Mvc.Security;
 using Zan.Mvc.Services;
+using Zan.Mvc.Theme;
 
 namespace Zan.Mvc;
 
@@ -592,6 +593,35 @@ public abstract class AppController : Controller {
             this.Ctx().SetCookie(Cfg.Auth.cookieName, tok, Cfg.Auth.ttlSeconds);
         }
         return tok;
+    }
+
+    /* ---- 可换肤主题渲染（直接复用 Boot.UseThemes 注册的进程级主题引擎） ---- */
+    protected async void ThemePage(string template, ThemeData data = null, string markdownFallback = "") {
+        ThemeEngine eng = Theme.Current();
+        if (eng == null) {
+            this.Fail(500, "0500", "theme engine not configured");
+            return;
+        }
+        await eng.Render(this, template, data, markdownFallback);
+    }
+
+    protected async void ThemeHierarchy(string[] candidates, ThemeData data = null, string markdownFallback = "") {
+        ThemeEngine eng = Theme.Current();
+        if (eng == null) {
+            this.Fail(500, "0500", "theme engine not configured");
+            return;
+        }
+        await eng.RenderHierarchy(this, candidates, data, markdownFallback);
+    }
+
+    protected async void ThemeCached(string cacheKey, int ttlSeconds, string[] tags,
+                                     string[] candidates, ThemeData data = null, string markdownFallback = "") {
+        ThemeEngine eng = Theme.Current();
+        if (eng == null) {
+            this.Fail(500, "0500", "theme engine not configured");
+            return;
+        }
+        await eng.RenderHierarchyCached(this, cacheKey, ttlSeconds, tags, candidates, data, markdownFallback);
     }
 }
 
