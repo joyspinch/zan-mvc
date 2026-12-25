@@ -136,11 +136,6 @@ public class Perm {
         };
     }
 
-    private static string[] bitLabels() {
-        return new string[] {
-            "查看", "新增", "修改", "删除", "导出", "导入", "审核", "发布"
-        };
-    }
 
     /* PermBit 成员名 -> 位值。"Create|Update" 表示该 action 同时需要两 bits。*/
     public static int BitValue(string name) {
@@ -166,14 +161,6 @@ public class Perm {
         return outp;
     }
 
-    private static string BitLabel(int bit) {
-        int[] vals = bitValues();
-        string[] labels_ = bitLabels();
-        for (int i = 0; i < vals.Length; i = i + 1) {
-            if (bit == vals[i]) { return labels_[i]; }
-        }
-        return "";
-    }
 
     public static string BitName(int bit) {
         int[] vals = bitValues();

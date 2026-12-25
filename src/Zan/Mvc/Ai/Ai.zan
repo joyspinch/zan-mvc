@@ -86,10 +86,6 @@ public class Ai {
     }
 
     /* 租户每日 AI 调用限额与预付算力余额检查（默认每租户每日 500 次，可通过 ai.dailyLimit 覆盖；-1 不限；持久化于 sys_ai_daily_usage 并支持配额与预付算力钩子）。 */
-    private static async string CheckTenantQuota(int tenantId) {
-        return await CheckTenantQuotaForModel(tenantId, "", false);
-    }
-
     private static async string CheckTenantQuotaForModel(int tenantId, string modelCode, bool isPerRequest) {
         if (tenantId < 0) { tenantId = 0; }
         string rawLim = await Settings.GetFor(tenantId, SettingKeys.AiDailyLimit, "500");

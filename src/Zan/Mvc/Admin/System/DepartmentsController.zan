@@ -117,23 +117,25 @@ public class DepartmentsController : AdminController {
     [HttpPost]
     [Custom(Perm = PermBit.View)]
     [Description("部门树数据")]
-    public async void Tree() {
-        if (!this.DataReady()) { return; }
-        int tenantId = this.TenantId();
-        DataScope sc = await this.Scope();
+    private async List<SysDepartment> ScopedDeptsAsync(int tenantId, DataScope sc) {
         List<int> scoped = sc.Depts();
         int myDept = (await this.Admin()).departmentId;
-        int mine = sc.UserId();
-
-        List<SysDepartment> rows = await new SysDepartmentDao(this.Held())
+        return await new SysDepartmentDao(this.Held())
             .Where(a => a.tenantId == tenantId)
             .WhereIf(sc.ByDept(), a => scoped.Contains(a.id))
             .WhereIf(sc.Mine(), a => a.id == myDept)
             .OrderBy(a => a.sortOrder).OrderBy(a => a.id).ToListAsync();
+    }
+
+    public async void Tree() {
+        if (!this.DataReady()) { return; }
+        int tenantId = this.TenantId();
+        DataScope sc = await this.Scope();
+        List<SysDepartment> rows = await this.ScopedDeptsAsync(tenantId, sc);
         IDbConnection db = this.Held();
         List<int> deptIds = new List<int>();
         for (int i = 0; i < rows.Count; i = i + 1) { deptIds.Add(rows[i].id); }
-        Dictionary<int, int> counts = await MemberCounts(db, tenantId, deptIds, sc.Mine(), mine);
+        Dictionary<int, int> counts = await MemberCounts(db, tenantId, deptIds, sc.Mine(), sc.UserId());
 
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
@@ -162,15 +164,8 @@ public class DepartmentsController : AdminController {
         if (!this.DataReady()) { return; }
         int tenantId = this.TenantId();
         DataScope sc = await this.Scope();
-        List<int> scoped = sc.Depts();
-        int myDept = (await this.Admin()).departmentId;
         int mine = sc.UserId();
-
-        List<SysDepartment> rows = await new SysDepartmentDao(this.Held())
-            .Where(a => a.tenantId == tenantId)
-            .WhereIf(sc.ByDept(), a => scoped.Contains(a.id))
-            .WhereIf(sc.Mine(), a => a.id == myDept)
-            .OrderBy(a => a.sortOrder).OrderBy(a => a.id).ToListAsync();
+        List<SysDepartment> rows = await this.ScopedDeptsAsync(tenantId, sc);
         int pick = this.InInt("id", 0);
         if (pick == 0 && rows.Count > 0) { pick = rows[0].id; }
 
@@ -274,13 +269,7 @@ public class DepartmentsController : AdminController {
         int id = this.InInt("id", 0);
         int tenantId = this.TenantId();
         DataScope sc = await this.Scope();
-        List<int> scoped = sc.Depts();
-        int myDept = (await this.Admin()).departmentId;
-        List<SysDepartment> all = await new SysDepartmentDao(this.Held())
-            .Where(a => a.tenantId == tenantId)
-            .WhereIf(sc.ByDept(), a => scoped.Contains(a.id))
-            .WhereIf(sc.Mine(), a => a.id == myDept)
-            .OrderBy(a => a.sortOrder).OrderBy(a => a.id).ToListAsync();
+        List<SysDepartment> all = await this.ScopedDeptsAsync(tenantId, sc);
         JsonWriter w = new JsonWriter();
         AdminUiProtocol.StartFormConf(w, id > 0 ? "编辑部门" : "新增部门", "540px", 90);
         AdminUiProtocol.StartOptionsField(w, "parentId", "上级部门", "select", 24, "0");
@@ -640,18 +629,9 @@ public class DepartmentsController : AdminController {
     }
 
     private List<int> ParseMemberIds() {
+        List<int> csvIds = AdminSession.ParseIds(this.In("ids"));
+        if (csvIds.Count > 0) { return csvIds; }
         List<int> out_ = new List<int>();
-        string csv = this.In("ids").Trim();
-        if (csv.Length > 0) {
-            List<string> parts = csv.Split(",");
-            for (int i = 0; i < parts.Count && out_.Count < 500; i = i + 1) {
-                string p = parts[i].Trim();
-                if (p.Length == 0 || p.Length > 9) { continue; }
-                int v = Filter.ToInt(p, 0);
-                if (v > 0) { out_.Add(v); }
-            }
-            if (out_.Count > 0) { return out_; }
-        }
         JsonDoc doc = this.Ctx().JsonDoc();
         if (doc == null) { return out_; }
         int arr = doc.Get(doc.root, "pickedIds");

@@ -25,15 +25,19 @@ public class AdminUiProtocol {
         OkMsgData<T>(c, "ok", data);
     }
 
-    public static void OkMsgData<T>(Controller c, string msg, T data) {
-        JsonWriter w = new JsonWriter();
+    private static void StartEnvelope(JsonWriter w, string code, int status, string msg) {
         w.WriteStartObject();
-        w.WriteProperty("resp_code", OkCode);
-        w.WriteProperty("status", 200);
-        w.WriteProperty("msg", msg != null && msg.Length > 0 ? msg : "ok");
+        w.WriteProperty("resp_code", code);
+        w.WriteProperty("status", status);
+        w.WriteProperty("msg", msg);
         w.WriteProperty("url", "");
         w.WriteProperty("dynamicToken", "");
         w.WriteProperty("t", 0);
+    }
+
+    public static void OkMsgData<T>(Controller c, string msg, T data) {
+        JsonWriter w = new JsonWriter();
+        StartEnvelope(w, OkCode, 200, msg != null && msg.Length > 0 ? msg : "ok");
         w.WritePropertyName("data");
         w.WriteEntity<T>(data);
         w.WriteEndObject();
@@ -68,13 +72,7 @@ public class AdminUiProtocol {
 
     public static void OkMsg(Controller c, string msg, string dataJson) {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("resp_code", OkCode);
-        w.WriteProperty("status", 200);
-        w.WriteProperty("msg", msg != null && msg.Length > 0 ? msg : "ok");
-        w.WriteProperty("url", "");
-        w.WriteProperty("dynamicToken", "");
-        w.WriteProperty("t", 0);
+        StartEnvelope(w, OkCode, 200, msg != null && msg.Length > 0 ? msg : "ok");
         if (dataJson != null && dataJson.Length > 0) {
             w.WriteRawProperty("data", dataJson);
         }
@@ -94,13 +92,7 @@ public class AdminUiProtocol {
         c.Ctx().Status(httpStatus, reason);
 
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("resp_code", code != null && code.Length > 0 ? code : "9999");
-        w.WriteProperty("status", httpStatus);
-        w.WriteProperty("msg", msg != null ? msg : "error");
-        w.WriteProperty("url", "");
-        w.WriteProperty("dynamicToken", "");
-        w.WriteProperty("t", 0);
+        StartEnvelope(w, code != null && code.Length > 0 ? code : "9999", httpStatus, msg != null ? msg : "error");
         w.WriteEndObject();
         c.Json(w.ToString());
     }
@@ -203,13 +195,7 @@ public class AdminUiProtocol {
     /* 通用列表分页数据信封（单遍零中间字符串流式直出）：{ total, data: [...] } */
     public static void WriteListData(Controller c, int total, string rowsArrayJson) {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("resp_code", OkCode);
-        w.WriteProperty("status", 200);
-        w.WriteProperty("msg", "ok");
-        w.WriteProperty("url", "");
-        w.WriteProperty("dynamicToken", "");
-        w.WriteProperty("t", 0);
+        StartEnvelope(w, OkCode, 200, "ok");
         w.Obj("data");
         w.WriteProperty("total", total);
         w.WriteRawProperty("data", rowsArrayJson != null && rowsArrayJson.Length > 0 ? rowsArrayJson : "[]");
@@ -220,13 +206,7 @@ public class AdminUiProtocol {
 
     public static void WriteListData<T>(Controller c, int total, List<T> rows) {
         JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("resp_code", OkCode);
-        w.WriteProperty("status", 200);
-        w.WriteProperty("msg", "ok");
-        w.WriteProperty("url", "");
-        w.WriteProperty("dynamicToken", "");
-        w.WriteProperty("t", 0);
+        StartEnvelope(w, OkCode, 200, "ok");
         w.Obj("data");
         w.WriteProperty("total", total);
         w.Arr("data");
@@ -241,10 +221,9 @@ public class AdminUiProtocol {
         c.Json(w.ToString());
     }
 
-    /* v1.1 直发批量/行确认动作原语（mode: "confirm"），覆盖批量启停、批量删除、自定义直发操作。 */
-    public static void WriteConfirmAction(JsonWriter w, string name, string action, string btnType,
-                                          string actionUrl, string confirmText, bool needRow,
-                                          bool dangerGuard, string payloadJson, string argsTemplate) {
+    private static void StartConfirmAction(JsonWriter w, string name, string action, string btnType,
+                                           string actionUrl, string confirmText, bool needRow,
+                                           bool dangerGuard, string argsTemplate) {
         w.WriteStartObject();
         w.WriteProperty("Name", name);
         w.WriteProperty("Action", action);
@@ -255,6 +234,13 @@ public class AdminUiProtocol {
         if (actionUrl != null && actionUrl.Length > 0) { w.WriteProperty("actionUrl", actionUrl); }
         if (confirmText != null && confirmText.Length > 0) { w.WriteProperty("confirmText", confirmText); }
         if (argsTemplate != null && argsTemplate.Length > 0) { w.WriteProperty("argsTemplate", argsTemplate); }
+    }
+
+    /* v1.1 直发批量/行确认动作原语（mode: "confirm"），覆盖批量启停、批量删除、自定义直发操作。 */
+    public static void WriteConfirmAction(JsonWriter w, string name, string action, string btnType,
+                                          string actionUrl, string confirmText, bool needRow,
+                                          bool dangerGuard, string payloadJson, string argsTemplate) {
+        StartConfirmAction(w, name, action, btnType, actionUrl, confirmText, needRow, dangerGuard, argsTemplate);
         if (payloadJson != null && payloadJson.Length > 0) { w.WriteRawProperty("payload", payloadJson); }
         w.WriteEndObject();
     }
@@ -262,16 +248,7 @@ public class AdminUiProtocol {
     public static void WriteConfirmActionData<T>(JsonWriter w, string name, string action, string btnType,
                                                  string actionUrl, string confirmText, bool needRow,
                                                  bool dangerGuard, T payload, string argsTemplate) {
-        w.WriteStartObject();
-        w.WriteProperty("Name", name);
-        w.WriteProperty("Action", action);
-        w.WriteProperty("Type", btnType);
-        w.WriteProperty("mode", "confirm");
-        if (needRow) { w.WriteProperty("needRow", true); }
-        if (dangerGuard) { w.WriteProperty("dangerGuard", true); }
-        if (actionUrl != null && actionUrl.Length > 0) { w.WriteProperty("actionUrl", actionUrl); }
-        if (confirmText != null && confirmText.Length > 0) { w.WriteProperty("confirmText", confirmText); }
-        if (argsTemplate != null && argsTemplate.Length > 0) { w.WriteProperty("argsTemplate", argsTemplate); }
+        StartConfirmAction(w, name, action, btnType, actionUrl, confirmText, needRow, dangerGuard, argsTemplate);
         w.WritePropertyName("payload");
         w.WriteEntity<T>(payload);
         w.WriteEndObject();
@@ -345,15 +322,7 @@ public class AdminUiProtocol {
     }
 
     public static void WriteFormField(JsonWriter w, string field, string label, string comp, int span, bool req, string ph, string defVal) {
-        w.WriteStartObject();
-        w.WriteProperty("field", field);
-        w.WriteProperty("label", label);
-        w.WriteProperty("component", comp);
-        w.WriteProperty("span", span);
-        if (req) { w.WriteProperty("required", true); }
-        if (ph != null && ph.Length > 0) { w.WriteProperty("placeholder", ph); }
-        if (defVal != null && defVal.Length > 0) { w.WriteProperty("defaultValue", defVal); }
-        w.WriteEndObject();
+        WriteFormField(w, field, label, comp, span, req, ph, defVal, "", "", "");
     }
 
     /* 汇总卡片/徽章项原语（label / value，可选 tone）。 */

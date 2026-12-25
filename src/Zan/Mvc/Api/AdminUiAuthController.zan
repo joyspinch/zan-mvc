@@ -36,31 +36,215 @@ public class AdminUiAuthController : AdminController {
     [Route("/api/shell/login")]
     [Custom(Authorization = CustomAuthorization.None)]
     [Description("壳登录")]
-    public async void ShellLogin() { await HandleLogin(); }
+    public async void ShellLogin() {
+        string user = this.In("userName").Trim();
+        if (user.Length == 0) { user = this.In("username").Trim(); }
+        if (user.Length == 0) { user = this.In("user").Trim(); }
+        string pass = this.In("password");
+        if (pass.Length == 0) { pass = this.In("pass"); }
+        if (user.Length == 0 || pass.Length == 0) {
+            AdminUiProtocol.Error(this, 400, "0003", "用户名或密码不能为空");
+            return;
+        }
+        if (user.Length > 64 || pass.Length > 128) {
+            AdminUiProtocol.Error(this, 422, "1003", "用户名或密码长度超出限制");
+            return;
+        }
+
+        TenantScope ts = this.Tenant();
+        int tenantId = ts.hostTenantId;
+        string clientIp = ClientIp.Of(this.Ctx());
+        string totpCode = this.In("totpCode").Trim();
+        if (totpCode.Length == 0) { totpCode = this.In("mfaCode").Trim(); }
+        if (totpCode.Length == 0) { totpCode = this.In("recoveryCode").Trim(); }
+        string token = await AuthUser.LoginInTenant(tenantId, user, pass, clientIp, totpCode);
+        if (token.Length == 0) {
+            if (!AuthToken.Ready()) {
+                AdminUiProtocol.Error(this, 503, "1002", "认证密钥未配置（auth.secret / ZAN_AUTH_SECRET 至少 32 字符）");
+                return;
+            }
+            bool blocked = await LoginThrottle.BlockedInTenantAsync(tenantId, user)
+                || await LoginThrottle.BlockedIpAsync(clientIp);
+            if (!blocked && totpCode.Length == 0 && await AuthUser.NeedsMfaChallenge(tenantId, user, pass)) {
+                string mfaHint = "该账号已开启双因素认证(MFA)，请输入6位动态码（单框登录可在密码后加英文逗号及验证码，如 密码,123456）";
+                await RecordLogin(tenantId, user, 0, false, "MFA 二次验证挑战");
+                AdminUiProtocol.Error(this, 401, "1004", mfaHint);
+                return;
+            }
+            string reason = blocked ? "登录尝试过多，请稍后再试" : "用户名、密码或动态验证码错误";
+            await RecordLogin(tenantId, user, 0, false, reason);
+            AdminUiProtocol.Error(this, 401, "1001", reason);
+            return;
+        }
+
+        this.Ctx().SetCookie(Cfg.Auth.cookieName, token, Cfg.Auth.ttlSeconds);
+
+        SysUser me = await AuthUser.ByUsernameInTenant(tenantId, user);
+        int userId = me != null ? me.id : 0;
+        await RecordLogin(tenantId, user, userId, true, "管理后台登录");
+        string nick = me != null && me.nickname.Length > 0 ? me.nickname : user;
+        string uname = me != null && me.username.Length > 0 ? me.username : user;
+        long createdAt = me != null ? me.createdAt : 0L;
+        int roleId = await FirstRoleId(userId);
+        long expires = WebApp.NowSeconds() + (long)Cfg.Auth.ttlSeconds;
+
+        JsonWriter w = new JsonWriter();
+        w.WriteStartObject();
+        w.WriteProperty("UserID", userId);
+        w.WriteProperty("RoleID", roleId);
+        w.WriteProperty("NickName", nick);
+        w.WriteProperty("UserName", uname);
+        w.WriteProperty("TenantId", tenantId);
+        w.WriteProperty("CompanyCode", ts.companyCode != null ? ts.companyCode : "");
+        w.WriteProperty("CompanyName", ts.companyName != null ? ts.companyName : "");
+        w.WriteProperty("CreateAt", createdAt > 0 ? Convert.ToString(createdAt) : "");
+        w.WriteProperty("AccessToken", token);
+        w.WriteProperty("Expires", Convert.ToString(expires));
+        w.WriteEndObject();
+        AdminUiProtocol.Ok(this, w.ToString());
+    }
 
     [HttpPost]
     [Route("/api/shell/logout")]
     [Custom(Authorization = CustomAuthorization.None)]
     [Description("壳退出登录")]
-    public async void ShellLogout() { await HandleLogout(); }
+    public async void ShellLogout() {
+        if (this.uid != null && this.uid.Length > 0) {
+            int uidInt = Filter.ToInt(this.uid, 0);
+            if (uidInt > 0 && this.DbReady()) {
+                try {
+                    int _n = await new SysUserDao(this.Held()).BumpTokenVersion(uidInt);
+                } catch (Exception _ex) {
+                    /* 忽略数据库不可用或未建表态，仍清 Cookie。 */
+                }
+                AuthUser.Forget(this.uid);
+            } else if (MvcHooks.HasLogoutHooks() && this.DbReady()) {
+                try {
+                    await MvcHooks.RunLogoutHooks(this.Held(), this.uid);
+                } catch (Exception _ex) {
+                    /* 忽略钩子异常，仍清 Cookie。 */
+                }
+            }
+        }
+        this.Ctx().SetCookie(Cfg.Auth.cookieName, "", 0);
+        AdminUiProtocol.Ok(this);
+    }
 
     [HttpGet]
     [Route("/api/shell/me")]
     [Custom(Authorization = CustomAuthorization.Login)]
     [Description("当前用户资料")]
-    public async void ShellMe() { await HandleUserInfo(); }
+    public async void ShellMe() {
+        if (MvcHooks.HasShellUserHooks()) {
+            Dictionary<string, string> custom = new Dictionary<string, string>();
+            bool handled = await MvcHooks.RunShellUserHooks(
+                this.Ctx(), this.DbReady() ? this.Held() : null, this.uid, custom);
+            if (handled) {
+                JsonWriter cw = new JsonWriter();
+                cw.WriteStartObject();
+                foreach (string k in custom) {
+                    if (k == null || k.Length == 0) { continue; }
+                    string v = "";
+                    custom.TryGetValue(k, out v);
+                    cw.WriteRawProperty(k, (v != null && v.Length > 0) ? v : "null");
+                }
+                cw.WriteEndObject();
+                AdminUiProtocol.Ok(this, cw.ToString());
+                return;
+            }
+        }
+
+        SysUser me = null;
+        if (this.DbReady()) {
+            me = await this.Admin();
+        }
+        TenantScope ts = this.Tenant();
+        int userId = me != null ? me.id : Filter.ToInt(this.uid, 0);
+        string uname = me != null ? me.username : this.uid;
+        string nick = me != null && me.nickname.Length > 0 ? me.nickname : uname;
+        long createdAt = me != null ? me.createdAt : 0L;
+        int roleId = await FirstRoleId(userId);
+
+        JsonWriter w = new JsonWriter();
+        w.WriteStartObject();
+        w.WriteProperty("UserID", userId);
+        w.WriteProperty("RoleID", roleId);
+        w.WriteProperty("NickName", nick);
+        w.WriteProperty("UserName", uname);
+        w.WriteProperty("TenantId", ts.activeTenantId);
+        w.WriteProperty("UserTenantId", ts.userTenantId);
+        w.WriteProperty("CompanyCode", ts.companyCode != null ? ts.companyCode : "");
+        w.WriteProperty("CompanyName", ts.companyName != null ? ts.companyName : "");
+        w.WriteProperty("IsImpersonating", ts.isImpersonating);
+        w.WriteProperty("MfaEnabled", me != null && me.mfaEnabled == 1);
+        w.WriteProperty("CreateAt", createdAt > 0 ? Convert.ToString(createdAt) : "");
+        w.WriteEndObject();
+        AdminUiProtocol.Ok(this, w.ToString());
+    }
 
     [HttpGet]
     [Route("/api/shell/prefs")]
     [Custom(Authorization = CustomAuthorization.Login)]
     [Description("读取个人偏好")]
-    public async void ShellGetPrefs() { await HandleGetConfig(); }
+    public async void ShellGetPrefs() {
+        string theme = "";
+        string cfg = "";
+        int tid = this.TenantId();
+        if (this.DbReady() && this.uid.Length > 0) {
+            try {
+                SysSiteSetting sTheme = await new SysSiteSettingDao(this.Held()).ByTenantName(tid, "adminui.theme." + this.uid);
+                if (sTheme != null && sTheme.value != null) { theme = sTheme.value; }
+                SysSiteSetting sCfg = await new SysSiteSettingDao(this.Held()).ByTenantName(tid, "adminui.config." + this.uid);
+                if (sCfg != null && sCfg.value != null) { cfg = sCfg.value; }
+            } catch (Exception _ex) {
+                /* 未初始化 sys_site_setting 时降级返回空串，前端回退本地默认主题。 */
+            }
+        }
+        AdminUiProtocol.Ok(this, "Theme", theme, "Config", cfg);
+    }
 
     [HttpPost]
     [Route("/api/shell/prefs")]
     [Custom(Authorization = CustomAuthorization.Login)]
     [Description("保存个人偏好")]
-    public async void ShellSavePrefs() { await HandleSaveConfig(); }
+    public async void ShellSavePrefs() {
+        string field = this.In("field").Trim();
+        string val = this.In("value");
+        if (field != "Theme" && field != "Config") {
+            AdminUiProtocol.Error(this, 400, "0004", "不支持的配置字段");
+            return;
+        }
+        if (val.Length > 1950) {
+            AdminUiProtocol.Error(this, 400, "0004", "配置内容超出长度限制");
+            return;
+        }
+        int tid = this.TenantId();
+        if (this.DbReady() && this.uid.Length > 0) {
+            string key = (field == "Theme" ? "adminui.theme." : "adminui.config.") + this.uid;
+            long now = WebApp.NowSeconds();
+            try {
+                SysSiteSetting existing = await new SysSiteSettingDao(this.Held()).ByTenantName(tid, key);
+                if (existing != null) {
+                    int _u = await new SysSiteSettingDao(this.Held()).UpdateValueById(existing.id, val, now);
+                } else {
+                    SysSiteSetting row = new SysSiteSetting();
+                    row.tenantId = tid;
+                    row.name = key;
+                    row.value = val;
+                    row.groupName = "adminui";
+                    row.label = "AdminUI " + field + " #" + this.uid;
+                    row.kind = "textarea";
+                    row.tip = "adminUI 用户界面偏好";
+                    row.sortOrder = 999;
+                    row.updatedAt = now;
+                    int _ins = await new SysSiteSettingDao(this.Held()).Insert(row).ExecuteIdentityAsync();
+                }
+            } catch (Exception _ex) {
+                /* 降级：配置存储异常时不阻断前端正常使用。 */
+            }
+        }
+        AdminUiProtocol.Ok(this);
+    }
 
     [HttpPost]
     [Route("/api/shell/mfa/setup")]
@@ -201,22 +385,7 @@ public class AdminUiAuthController : AdminController {
             return;
         }
 
-        SysUser u = null;
-        if (userName.Length > 0) {
-            u = await new SysUserDao(this.Held()).ByTenantUsername(tenantId, userName);
-        } else {
-            IDbConnection db = this.Held();
-            if (db != null) {
-                u = await db.Select<SysUser>()
-                    .Where(a => a.tenantId == tenantId && a.email == email && a.userType == 0)
-                    .FirstAsync();
-                if (u == null && rawEmail != email) {
-                    u = await db.Select<SysUser>()
-                        .Where(a => a.tenantId == tenantId && a.email == rawEmail && a.userType == 0)
-                        .FirstAsync();
-                }
-            }
-        }
+        SysUser u = await this.FindResetUserAsync(tenantId, userName, email, rawEmail);
         bool matched = u != null && u.status == AuthUser.Active && u.userType == 0
             && u.email != null && u.email.Trim().ToLower() == email;
         if (!matched) {
@@ -295,22 +464,7 @@ public class AdminUiAuthController : AdminController {
             return;
         }
 
-        SysUser u = null;
-        if (userName.Length > 0) {
-            u = await new SysUserDao(this.Held()).ByTenantUsername(tenantId, userName);
-        } else {
-            IDbConnection db = this.Held();
-            if (db != null) {
-                u = await db.Select<SysUser>()
-                    .Where(a => a.tenantId == tenantId && a.email == email && a.userType == 0)
-                    .FirstAsync();
-                if (u == null && rawEmail != email) {
-                    u = await db.Select<SysUser>()
-                        .Where(a => a.tenantId == tenantId && a.email == rawEmail && a.userType == 0)
-                        .FirstAsync();
-                }
-            }
-        }
+        SysUser u = await this.FindResetUserAsync(tenantId, userName, email, rawEmail);
         if (u == null || u.status != AuthUser.Active || u.userType != 0
             || u.email == null || u.email.Trim().ToLower() != email) {
             await LoginThrottle.FailInTenantAsync(tenantId, throttleKey);
@@ -335,72 +489,21 @@ public class AdminUiAuthController : AdminController {
         AdminUiProtocol.Ok(this, "reset", true);
     }
 
-    private async Task HandleLogin() {
-        string user = this.In("userName").Trim();
-        if (user.Length == 0) { user = this.In("username").Trim(); }
-        if (user.Length == 0) { user = this.In("user").Trim(); }
-        string pass = this.In("password");
-        if (pass.Length == 0) { pass = this.In("pass"); }
-        if (user.Length == 0 || pass.Length == 0) {
-            AdminUiProtocol.Error(this, 400, "0003", "用户名或密码不能为空");
-            return;
+    private async SysUser FindResetUserAsync(int tenantId, string userName, string email, string rawEmail) {
+        if (userName.Length > 0) {
+            return await new SysUserDao(this.Held()).ByTenantUsername(tenantId, userName);
         }
-        if (user.Length > 64 || pass.Length > 128) {
-            AdminUiProtocol.Error(this, 422, "1003", "用户名或密码长度超出限制");
-            return;
+        IDbConnection db = this.Held();
+        if (db == null) { return null; }
+        SysUser u = await db.Select<SysUser>()
+            .Where(a => a.tenantId == tenantId && a.email == email && a.userType == 0)
+            .FirstAsync();
+        if (u == null && rawEmail != email) {
+            u = await db.Select<SysUser>()
+                .Where(a => a.tenantId == tenantId && a.email == rawEmail && a.userType == 0)
+                .FirstAsync();
         }
-
-        TenantScope ts = this.Tenant();
-        int tenantId = ts.hostTenantId;
-        string clientIp = ClientIp.Of(this.Ctx());
-        string totpCode = this.In("totpCode").Trim();
-        if (totpCode.Length == 0) { totpCode = this.In("mfaCode").Trim(); }
-        if (totpCode.Length == 0) { totpCode = this.In("recoveryCode").Trim(); }
-        string token = await AuthUser.LoginInTenant(tenantId, user, pass, clientIp, totpCode);
-        if (token.Length == 0) {
-            if (!AuthToken.Ready()) {
-                AdminUiProtocol.Error(this, 503, "1002", "认证密钥未配置（auth.secret / ZAN_AUTH_SECRET 至少 32 字符）");
-                return;
-            }
-            bool blocked = await LoginThrottle.BlockedInTenantAsync(tenantId, user)
-                || await LoginThrottle.BlockedIpAsync(clientIp);
-            if (!blocked && totpCode.Length == 0 && await AuthUser.NeedsMfaChallenge(tenantId, user, pass)) {
-                string mfaHint = "该账号已开启双因素认证(MFA)，请输入6位动态码（单框登录可在密码后加英文逗号及验证码，如 密码,123456）";
-                await RecordLogin(tenantId, user, 0, false, "MFA 二次验证挑战");
-                AdminUiProtocol.Error(this, 401, "1004", mfaHint);
-                return;
-            }
-            string reason = blocked ? "登录尝试过多，请稍后再试" : "用户名、密码或动态验证码错误";
-            await RecordLogin(tenantId, user, 0, false, reason);
-            AdminUiProtocol.Error(this, 401, "1001", reason);
-            return;
-        }
-
-        this.Ctx().SetCookie(Cfg.Auth.cookieName, token, Cfg.Auth.ttlSeconds);
-
-        SysUser me = await AuthUser.ByUsernameInTenant(tenantId, user);
-        int userId = me != null ? me.id : 0;
-        await RecordLogin(tenantId, user, userId, true, "管理后台登录");
-        string nick = me != null && me.nickname.Length > 0 ? me.nickname : user;
-        string uname = me != null && me.username.Length > 0 ? me.username : user;
-        long createdAt = me != null ? me.createdAt : 0L;
-        int roleId = await FirstRoleId(userId);
-        long expires = WebApp.NowSeconds() + (long)Cfg.Auth.ttlSeconds;
-
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("UserID", userId);
-        w.WriteProperty("RoleID", roleId);
-        w.WriteProperty("NickName", nick);
-        w.WriteProperty("UserName", uname);
-        w.WriteProperty("TenantId", tenantId);
-        w.WriteProperty("CompanyCode", ts.companyCode != null ? ts.companyCode : "");
-        w.WriteProperty("CompanyName", ts.companyName != null ? ts.companyName : "");
-        w.WriteProperty("CreateAt", createdAt > 0 ? Convert.ToString(createdAt) : "");
-        w.WriteProperty("AccessToken", token);
-        w.WriteProperty("Expires", Convert.ToString(expires));
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        return u;
     }
 
     private async Task RecordLogin(int tenantId, string user, int userId, bool ok, string message) {
@@ -419,132 +522,6 @@ public class AdminUiAuthController : AdminController {
         } catch (Exception _ex) {
             /* 登录日志写入失败不阻断登录主流程。 */
         }
-    }
-
-    private async Task HandleLogout() {
-        if (this.uid != null && this.uid.Length > 0) {
-            int uidInt = Filter.ToInt(this.uid, 0);
-            if (uidInt > 0 && this.DbReady()) {
-                try {
-                    int _n = await new SysUserDao(this.Held()).BumpTokenVersion(uidInt);
-                } catch (Exception _ex) {
-                    /* 忽略数据库不可用或未建表态，仍清 Cookie。 */
-                }
-                AuthUser.Forget(this.uid);
-            } else if (MvcHooks.HasLogoutHooks() && this.DbReady()) {
-                try {
-                    await MvcHooks.RunLogoutHooks(this.Held(), this.uid);
-                } catch (Exception _ex) {
-                    /* 忽略钩子异常，仍清 Cookie。 */
-                }
-            }
-        }
-        this.Ctx().SetCookie(Cfg.Auth.cookieName, "", 0);
-        AdminUiProtocol.Ok(this);
-    }
-
-    private async Task HandleUserInfo() {
-        if (MvcHooks.HasShellUserHooks()) {
-            Dictionary<string, string> custom = new Dictionary<string, string>();
-            bool handled = await MvcHooks.RunShellUserHooks(
-                this.Ctx(), this.DbReady() ? this.Held() : null, this.uid, custom);
-            if (handled) {
-                JsonWriter cw = new JsonWriter();
-                cw.WriteStartObject();
-                foreach (string k in custom) {
-                    if (k == null || k.Length == 0) { continue; }
-                    string v = "";
-                    custom.TryGetValue(k, out v);
-                    cw.WriteRawProperty(k, (v != null && v.Length > 0) ? v : "null");
-                }
-                cw.WriteEndObject();
-                AdminUiProtocol.Ok(this, cw.ToString());
-                return;
-            }
-        }
-
-        SysUser me = null;
-        if (this.DbReady()) {
-            me = await this.Admin();
-        }
-        TenantScope ts = this.Tenant();
-        int userId = me != null ? me.id : Filter.ToInt(this.uid, 0);
-        string uname = me != null ? me.username : this.uid;
-        string nick = me != null && me.nickname.Length > 0 ? me.nickname : uname;
-        long createdAt = me != null ? me.createdAt : 0L;
-        int roleId = await FirstRoleId(userId);
-
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("UserID", userId);
-        w.WriteProperty("RoleID", roleId);
-        w.WriteProperty("NickName", nick);
-        w.WriteProperty("UserName", uname);
-        w.WriteProperty("TenantId", ts.activeTenantId);
-        w.WriteProperty("UserTenantId", ts.userTenantId);
-        w.WriteProperty("CompanyCode", ts.companyCode != null ? ts.companyCode : "");
-        w.WriteProperty("CompanyName", ts.companyName != null ? ts.companyName : "");
-        w.WriteProperty("IsImpersonating", ts.isImpersonating);
-        w.WriteProperty("MfaEnabled", me != null && me.mfaEnabled == 1);
-        w.WriteProperty("CreateAt", createdAt > 0 ? Convert.ToString(createdAt) : "");
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
-    }
-
-    private async Task HandleGetConfig() {
-        string theme = "";
-        string cfg = "";
-        int tid = this.TenantId();
-        if (this.DbReady() && this.uid.Length > 0) {
-            try {
-                SysSiteSetting sTheme = await new SysSiteSettingDao(this.Held()).ByTenantName(tid, "adminui.theme." + this.uid);
-                if (sTheme != null && sTheme.value != null) { theme = sTheme.value; }
-                SysSiteSetting sCfg = await new SysSiteSettingDao(this.Held()).ByTenantName(tid, "adminui.config." + this.uid);
-                if (sCfg != null && sCfg.value != null) { cfg = sCfg.value; }
-            } catch (Exception _ex) {
-                /* 未初始化 sys_site_setting 时降级返回空串，前端回退本地默认主题。 */
-            }
-        }
-        AdminUiProtocol.Ok(this, "Theme", theme, "Config", cfg);
-    }
-
-    private async Task HandleSaveConfig() {
-        string field = this.In("field").Trim();
-        string val = this.In("value");
-        if (field != "Theme" && field != "Config") {
-            AdminUiProtocol.Error(this, 400, "0004", "不支持的配置字段");
-            return;
-        }
-        if (val.Length > 1950) {
-            AdminUiProtocol.Error(this, 400, "0004", "配置内容超出长度限制");
-            return;
-        }
-        int tid = this.TenantId();
-        if (this.DbReady() && this.uid.Length > 0) {
-            string key = (field == "Theme" ? "adminui.theme." : "adminui.config.") + this.uid;
-            long now = WebApp.NowSeconds();
-            try {
-                SysSiteSetting existing = await new SysSiteSettingDao(this.Held()).ByTenantName(tid, key);
-                if (existing != null) {
-                    int _u = await new SysSiteSettingDao(this.Held()).UpdateValueById(existing.id, val, now);
-                } else {
-                    SysSiteSetting row = new SysSiteSetting();
-                    row.tenantId = tid;
-                    row.name = key;
-                    row.value = val;
-                    row.groupName = "adminui";
-                    row.label = "AdminUI " + field + " #" + this.uid;
-                    row.kind = "textarea";
-                    row.tip = "adminUI 用户界面偏好";
-                    row.sortOrder = 999;
-                    row.updatedAt = now;
-                    int _ins = await new SysSiteSettingDao(this.Held()).Insert(row).ExecuteIdentityAsync();
-                }
-            } catch (Exception _ex) {
-                /* 降级：配置存储异常时不阻断前端正常使用。 */
-            }
-        }
-        AdminUiProtocol.Ok(this);
     }
 
     private async int FirstRoleId(int userId) {

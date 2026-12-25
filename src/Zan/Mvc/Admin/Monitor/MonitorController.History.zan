@@ -262,11 +262,11 @@ public partial class MonitorController : AdminController {
         w.EndArr();
 
         w.Arr("Tabs");
-        WriteTab(w, "近 24 小时", "h", "24");
-        WriteTab(w, "近 1 小时", "h", "1");
-        WriteTab(w, "近 6 小时", "h", "6");
-        WriteTab(w, "近 3 天", "h", "72");
-        WriteTab(w, "近 7 天", "h", "168");
+        AdminUiProtocol.WriteTab(w, "近 24 小时", "h", "24");
+        AdminUiProtocol.WriteTab(w, "近 1 小时", "h", "1");
+        AdminUiProtocol.WriteTab(w, "近 6 小时", "h", "6");
+        AdminUiProtocol.WriteTab(w, "近 3 天", "h", "72");
+        AdminUiProtocol.WriteTab(w, "近 7 天", "h", "168");
         w.EndArr();
 
         w.WriteEndObject();

@@ -524,21 +524,8 @@ public class UsersController : AdminController {
         }
         if (value.Length == 0) {
             if (!await this.Can(PermBit.Delete)) { this.Fail(403, "0403", "无删除权限"); return; }
-            for (int i = 0; i < rows.Count; i = i + 1) {
-                if (rows[i].isSuper == 1) {
-                    this.Fail(400, "0004", "所选账号包含超级管理员，不能批量删除");
-                    return;
-                }
-                if (me != null && rows[i].id == me.id) {
-                    this.Fail(400, "0004", "所选账号包含当前登录账号，不能批量删除");
-                    return;
-                }
-            }
-            if (me == null || me.isSuper != 1) {
-                for (int i = 0; i < rows.Count; i = i + 1) {
-                    await this.EnsureManageableUser(rows[i]);
-                }
-            }
+            if (!await this.EnsureBatchTargetsAllowed(rows, me, true,
+                "所选账号包含超级管理员，不能批量删除", "所选账号包含当前登录账号，不能批量删除")) { return; }
             await CrudOps.Delete(this, ScreenDef(), ids, "批量删除账号");
             for (int i = 0; i < rows.Count; i = i + 1) {
                 int _r = await new SysUserRoleDao(this.Held()).Delete().Where(a => a.userId == rows[i].id).ExecuteAffrowsAsync();
@@ -548,21 +535,8 @@ public class UsersController : AdminController {
             return;
         }
         if (!await this.Can(PermBit.Update)) { this.Fail(403, "0403", "无编辑权限"); return; }
-        for (int i = 0; i < rows.Count; i = i + 1) {
-            if (rows[i].isSuper == 1) {
-                this.Fail(400, "0004", "所选账号包含超级管理员，不能批量操作");
-                return;
-            }
-            if (status == 0 && me != null && rows[i].id == me.id) {
-                this.Fail(400, "0004", "所选账号包含当前登录账号，不能批量禁用");
-                return;
-            }
-        }
-        if (me == null || me.isSuper != 1) {
-            for (int i = 0; i < rows.Count; i = i + 1) {
-                await this.EnsureManageableUser(rows[i]);
-            }
-        }
+        if (!await this.EnsureBatchTargetsAllowed(rows, me, status == 0,
+            "所选账号包含超级管理员，不能批量操作", "所选账号包含当前登录账号，不能批量禁用")) { return; }
         /* 通用批量写动作：白名单（sys_user.status:int）与参数化 SQL 由
            声明供给；禁用会话失效与缓存失效是业务语义，留在屏内。 */
         await CrudOps.Batch(this, ScreenDef(), "status",
@@ -695,20 +669,27 @@ public class UsersController : AdminController {
         this.Saved("数据范围已保存");
     }
 
+    private async bool EnsureBatchTargetsAllowed(List<SysUser> rows, SysUser me, bool forbidSelf,
+                                                 string superMsg, string selfMsg) {
+        for (int i = 0; i < rows.Count; i = i + 1) {
+            if (rows[i].isSuper == 1) { this.Fail(400, "0004", superMsg); return false; }
+            if (forbidSelf && me != null && rows[i].id == me.id) { this.Fail(400, "0004", selfMsg); return false; }
+        }
+        if (me == null || me.isSuper != 1) {
+            for (int i = 0; i < rows.Count; i = i + 1) {
+                await this.EnsureManageableUser(rows[i]);
+            }
+        }
+        return true;
+    }
+
     /* 逗号分隔的 id 串 → 去重正整数列表（复选框组由前端合并为一个字段）。 */
     private List<int> IdList(string name) {
+        List<int> raw = AdminSession.ParseIds(this.In(name));
         List<int> outp = new List<int>();
         HashSet<int> seen = new HashSet<int>();
-        string csv = this.In(name);
-        int start = 0;
-        int len = csv.Length;
-        for (int i = 0; i <= len; i = i + 1) {
-            if (i < len && (csv[i] & 255) != 44) { continue; }
-            if (i > start) {
-                int v = Filter.ToInt(csv.Substring(start, i - start).Trim(), 0);
-                if (v > 0 && seen.Add(v)) { outp.Add(v); }
-            }
-            start = i + 1;
+        for (int i = 0; i < raw.Count; i = i + 1) {
+            if (seen.Add(raw[i])) { outp.Add(raw[i]); }
         }
         return outp;
     }

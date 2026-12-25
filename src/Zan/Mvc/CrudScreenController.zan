@@ -175,14 +175,7 @@ public abstract class CrudScreenController : AdminController {
         return opts;
     }
 
-    private async string LoadLookupOpts(CrudConf conf, string table, string keyCol, string labelCol,
-                                        string blankLabel, string scopeCol, StrMap cache) {
-        if (!Gen.Safe(table) || !Gen.Safe(keyCol) || !Gen.Safe(labelCol)) { return ""; }
-        string ckey = table + ":" + keyCol + ":" + labelCol + ":" + scopeCol + ":" + Convert.ToString(this.TenantId()) + ":" + (blankLabel != null ? blankLabel : "");
-        string hit = "";
-        if (cache.TryGet(ckey, out hit)) { return hit; }
-
-        DbTableQuery q = DbTable.Of(this.Held(), table).Query();
+    private async DbTableQuery ApplyLookupScopeAsync(DbTableQuery q, CrudConf conf, string scopeCol) {
         if (conf.tenantCol.Length > 0 && Gen.Safe(conf.tenantCol) && scopeCol != "-") {
             q = q.WhereEq(conf.tenantCol, (long)this.TenantId());
         }
@@ -190,6 +183,17 @@ public abstract class CrudScreenController : AdminController {
             RowScope sc = await this.ScopeRow(conf);
             if (sc != null && !sc.all) { q = q.WhereIn(scopeCol, sc.ids); }
         }
+        return q;
+    }
+
+    private async string LoadLookupOpts(CrudConf conf, string table, string keyCol, string labelCol,
+                                        string blankLabel, string scopeCol, StrMap cache) {
+        if (!Gen.Safe(table) || !Gen.Safe(keyCol) || !Gen.Safe(labelCol)) { return ""; }
+        string ckey = table + ":" + keyCol + ":" + labelCol + ":" + scopeCol + ":" + Convert.ToString(this.TenantId()) + ":" + (blankLabel != null ? blankLabel : "");
+        string hit = "";
+        if (cache.TryGet(ckey, out hit)) { return hit; }
+
+        DbTableQuery q = await this.ApplyLookupScopeAsync(DbTable.Of(this.Held(), table).Query(), conf, scopeCol);
         List<string> pick = new List<string>();
         pick.Add(keyCol);
         if (labelCol != keyCol) { pick.Add(labelCol); }
@@ -256,14 +260,8 @@ public abstract class CrudScreenController : AdminController {
 
             StrMap labelByKey = new StrMap();
             if (strKeys.Count > 0) {
-                DbTableQuery q = DbTable.Of(this.Held(), rel.targetTable).Query();
-                if (conf.tenantCol.Length > 0 && Gen.Safe(conf.tenantCol) && rel.scopeCol != "-") {
-                    q = q.WhereEq(conf.tenantCol, (long)this.TenantId());
-                }
-                if (rel.scopeCol.Length > 0 && rel.scopeCol != "-" && Gen.Safe(rel.scopeCol) && conf.scopeKey.Length > 0) {
-                    RowScope sc = await this.ScopeRow(conf);
-                    if (sc != null && !sc.all) { q = q.WhereIn(rel.scopeCol, sc.ids); }
-                }
+                DbTableQuery q = await this.ApplyLookupScopeAsync(
+                    DbTable.Of(this.Held(), rel.targetTable).Query(), conf, rel.scopeCol);
                 if (allNumeric) { q = q.WhereIn(rel.targetKeyCol, numKeys); }
                 else { q.qb.WhereIn(rel.targetKeyCol, strKeys); }
 
@@ -324,7 +322,7 @@ public abstract class CrudScreenController : AdminController {
         w.WritePropertyName("data");
         WriteRows(w, rows, this.rowKeys);
         w.WriteEndObject();
-        Env(this, w.ToString());
+        AdminUiProtocol.Ok(this, w.ToString());
     }
 
     /* 行数据（adminUI 契约 POST /edit）：id<=0 返回表单声明默认值，id>0 按租户/数据域回显单行。 */
@@ -341,7 +339,7 @@ public abstract class CrudScreenController : AdminController {
                 if (f.value.Length > 0) { dw.WriteProperty(f.name, f.value); }
             }
             dw.WriteEndObject();
-            Env(this, dw.ToString());
+            AdminUiProtocol.Ok(this, dw.ToString());
             return;
         }
         DbTable t = DbTable.Of(this.Held(), conf.table);
@@ -358,7 +356,7 @@ public abstract class CrudScreenController : AdminController {
             w.WriteProperty(this.rowKeys[j], v);
         }
         w.WriteEndObject();
-        Env(this, w.ToString());
+        AdminUiProtocol.Ok(this, w.ToString());
     }
 
     /* 表单 schema（adminUI 契约 PUT {api}/formconf）。 */
@@ -421,7 +419,7 @@ public abstract class CrudScreenController : AdminController {
         }
         w.WriteEndArray();
         w.WriteEndObject();
-        Env(this, w.ToString());
+        AdminUiProtocol.Ok(this, w.ToString());
     }
 
     /* adminUI ZanTable 表格配置（列/筛选/工具栏与列表同源产出）。 */
@@ -484,14 +482,8 @@ public abstract class CrudScreenController : AdminController {
             if (f.lookupTable.Length > 0 && present && this.DbReady()) {
                 string fkTrim = v.Trim();
                 if (fkTrim.Length > 0 && fkTrim != "0" && Gen.Safe(f.lookupTable) && Gen.Safe(f.lookupKey)) {
-                    DbTableQuery fkQ = DbTable.Of(this.Held(), f.lookupTable).Query();
-                    if (conf.tenantCol.Length > 0 && Gen.Safe(conf.tenantCol) && f.lookupScopeCol != "-") {
-                        fkQ = fkQ.WhereEq(conf.tenantCol, (long)this.TenantId());
-                    }
-                    if (f.lookupScopeCol != null && f.lookupScopeCol.Length > 0 && f.lookupScopeCol != "-" && Gen.Safe(f.lookupScopeCol) && conf.scopeKey.Length > 0) {
-                        RowScope lsc = await this.ScopeRow(conf);
-                        if (lsc != null && !lsc.all) { fkQ = fkQ.WhereIn(f.lookupScopeCol, lsc.ids); }
-                    }
+                    DbTableQuery fkQ = await this.ApplyLookupScopeAsync(
+                        DbTable.Of(this.Held(), f.lookupTable).Query(), conf, f.lookupScopeCol);
                     if (def.Get("type") == "int") { fkQ = fkQ.WhereEq(f.lookupKey, Filter.ToLong(fkTrim, 0)); }
                     else { fkQ = fkQ.WhereEq(f.lookupKey, fkTrim); }
                     if (await fkQ.CountAsync() <= 0L) {
@@ -554,6 +546,32 @@ public abstract class CrudScreenController : AdminController {
         this.Saved(Lang.T("已保存"));
     }
 
+    private int ResolveSingleId() {
+        int id = this.InInt("id", 0);
+        if (id <= 0) { id = this.JsonInt("data.id", 0); }
+        if (id <= 0) {
+            List<int> anyIds = this.IdsAny();
+            if (anyIds.Count > 0) { id = anyIds[0]; }
+        }
+        return id;
+    }
+
+    private async bool ValidateFieldWriteAsync(CrudConf conf, string field, string value) {
+        string bad = this.CheckValue(conf, field, value);
+        if (bad.Length > 0) { this.Fail(400, "0004", bad); return false; }
+        if (field == conf.scopeCol && conf.scopeKey.Length > 0) {
+            RowScope fsc = await this.ScopeRow(conf);
+            if (fsc != null && !fsc.all) {
+                long sid = Filter.ToLong(value.Trim(), 0);
+                if (sid <= 0 || !fsc.Allows(sid)) {
+                    this.Fail(403, "0403", "数据权限不允许操作该" + DataGrant.Label(conf.scopeKey));
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     /* 删除：NoDelete 门禁 → 行存在与数据域预检 → 占用钩子 → 经 CrudOps 网关删除并审计。 */
     public virtual async Task DoDelete() {
         CrudConf conf = this.Def();
@@ -562,12 +580,7 @@ public abstract class CrudScreenController : AdminController {
             this.Fail(400, "0004", conf.noDeleteMsg);
             return;
         }
-        int id = this.InInt("id", 0);
-        if (id <= 0) { id = this.JsonInt("data.id", 0); }
-        if (id <= 0) {
-            List<int> anyIds = this.IdsAny();
-            if (anyIds.Count > 0) { id = anyIds[0]; }
-        }
+        int id = this.ResolveSingleId();
         if (id <= 0) { this.Fail(400, "0004", "缺少 id"); return; }
         ListPage lp = conf.Build(false);
         DbResult r = await DbTable.Of(this.Held(), conf.table).ReadAsync("id", id);
@@ -622,20 +635,7 @@ public abstract class CrudScreenController : AdminController {
         StrMap def = CrudOps.Find(lp, batchField);
         if (def == null) { this.Fail(400, "0004", "该字段不可编辑"); return; }
 
-        if (value != "~") {
-            string bad = this.CheckValue(conf, batchField, value);
-            if (bad.Length > 0) { this.Fail(400, "0004", bad); return; }
-            if (batchField == conf.scopeCol && conf.scopeKey.Length > 0) {
-                RowScope fsc = await this.ScopeRow(conf);
-                if (fsc != null && !fsc.all) {
-                    long sid = Filter.ToLong(value.Trim(), 0);
-                    if (sid <= 0 || !fsc.Allows(sid)) {
-                        this.Fail(403, "0403", "数据权限不允许操作该" + DataGrant.Label(conf.scopeKey));
-                        return;
-                    }
-                }
-            }
-        }
+        if (value != "~" && !await this.ValidateFieldWriteAsync(conf, batchField, value)) { return; }
 
         string ruleErr = CheckStatusRules(conf, batchField, value, targetRows);
         if (ruleErr.Length > 0) { this.Fail(400, "0004", ruleErr); return; }
@@ -654,12 +654,7 @@ public abstract class CrudScreenController : AdminController {
     public virtual async Task DoField() {
         CrudConf conf = this.Def();
         await this.ResolveDicts(conf);
-        int id = this.InInt("id", 0);
-        if (id <= 0) { id = this.JsonInt("data.id", 0); }
-        if (id <= 0) {
-            List<int> anyIds = this.IdsAny();
-            if (anyIds.Count > 0) { id = anyIds[0]; }
-        }
+        int id = this.ResolveSingleId();
         if (id <= 0) { this.Fail(400, "0004", "缺少 id"); return; }
         string field = this.In("field").Trim();
         if (field.Length == 0) { this.Fail(400, "0004", "属性不能为空"); return; }
@@ -679,19 +674,8 @@ public abstract class CrudScreenController : AdminController {
         string effectiveVal = value;
         if (value == "~") {
             effectiveVal = targetRows[0].Get(field).Trim() == "1" ? "0" : "1";
-        } else {
-            string bad = this.CheckValue(conf, field, value);
-            if (bad.Length > 0) { this.Fail(400, "0004", bad); return; }
-            if (field == conf.scopeCol && conf.scopeKey.Length > 0) {
-                RowScope fsc = await this.ScopeRow(conf);
-                if (fsc != null && !fsc.all) {
-                    long sid = Filter.ToLong(value.Trim(), 0);
-                    if (sid <= 0 || !fsc.Allows(sid)) {
-                        this.Fail(403, "0403", "数据权限不允许操作该" + DataGrant.Label(conf.scopeKey));
-                        return;
-                    }
-                }
-            }
+        } else if (!await this.ValidateFieldWriteAsync(conf, field, value)) {
+            return;
         }
 
         string ruleErr = CheckStatusRules(conf, field, effectiveVal, targetRows);
@@ -1145,18 +1129,9 @@ public abstract class CrudScreenController : AdminController {
         this.rowKeys = keys;
     }
 
-    /* 分页参数兼容：自研壳 page/limit 走 query；adminUI 系 page/pageSize 走 JSON 体。 */
+    /* 分页参数兼容：直接委派 AppController.PagedAny("id", 20)。 */
     public ListQuery PagedAny() {
-        StrMap query = this.Ctx().EnsureQuery();
-        string page = this.In("page");
-        if (page.Length > 0 && query.Get("page").Length == 0) {
-            query.Set("page", page);
-        }
-        string size = this.In("pageSize");
-        if (size.Length > 0 && query.Get("limit").Length == 0) {
-            query.Set("limit", size);
-        }
-        return this.Paged("id", 20);
+        return this.PagedAny("id", 20);
     }
 
     /* 批量 id 列表：兼容 CSV、{ids:[1,2]}、{data:[{id:1}]} 与顶层 [{id:1}, ...]；上限 500。 */
@@ -1207,11 +1182,6 @@ public abstract class CrudScreenController : AdminController {
             if (single > 0) { out_.Add(single); }
         }
         return out_;
-    }
-
-    /* adminUI 统一信封：收口至 AdminUiProtocol。 */
-    private static void Env(AdminController c, string dataJson) {
-        AdminUiProtocol.Ok(c, dataJson);
     }
 
     /* 行 → JSON 数组：按显式键集序列化，值全部文本（NULL 一律空串）。 */

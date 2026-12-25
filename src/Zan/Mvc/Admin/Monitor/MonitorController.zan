@@ -381,14 +381,6 @@ public partial class MonitorController : AdminController {
         this.Json(await MetricsCluster.SeriesJson(this.InInt("sec", 120)));
     }
 
-    private static void WriteTab(JsonWriter w, string name, string field, string val) {
-        w.WriteStartObject();
-        w.WriteProperty("Name", name);
-        w.WriteProperty("Field", field);
-        w.WriteProperty("Value", val);
-        w.WriteEndObject();
-    }
-
     /* 导出与屏幕可请求的最大窗与页；查询串不得决定一次请求读取多少数据。 */
     static int MaxRows = 5000;
     static int MaxHours = 720;

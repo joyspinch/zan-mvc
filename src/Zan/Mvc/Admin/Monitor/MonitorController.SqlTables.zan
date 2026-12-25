@@ -60,9 +60,9 @@ public partial class MonitorController : AdminController {
         w.EndArr();
 
         w.Arr("Tabs");
-        WriteTab(w, "按调用次数", "by", "calls");
-        WriteTab(w, "按总耗时", "by", "time");
-        WriteTab(w, "按慢查询数", "by", "slow");
+        AdminUiProtocol.WriteTab(w, "按调用次数", "by", "calls");
+        AdminUiProtocol.WriteTab(w, "按总耗时", "by", "time");
+        AdminUiProtocol.WriteTab(w, "按慢查询数", "by", "slow");
         w.EndArr();
 
         w.WriteEndObject();

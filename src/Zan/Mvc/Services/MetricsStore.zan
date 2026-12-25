@@ -37,8 +37,6 @@ public class MetricsStore {
     private static DbPool pool = null;
     private static bool ready = false;
     private static bool flushing = false;
-    private static long loopTask = 0;
-    private static long clusterLoopTask = 0;
     /* 后台协程代号：Reset 递增，旧代 Loop 醒来即退出——否则停机/测试隔离后
      * 两个 while(true) 计时器永远挂在调度器上，进程无法自然结束。 */
     private static int loopGen = 0;
@@ -589,43 +587,72 @@ public class MetricsStore {
         await DeleteBefore<MetricRouteResource>(fsql, "minute", cut);
     }
 
+    private static async DbResult QueryMetricsAsync(string sql, DbParams prms) {
+        if (!ready) { return null; }
+        IDbConnection db = await Lease();
+        if (db == null) { return null; }
+        try {
+            return await ZanSql.FromConnection(db).QueryAsync(sql, prms);
+        } finally {
+            Give(db);
+        }
+    }
+
+    private static string AppendMinuteFilter(string sql, DbParams prms, string method, string path) {
+        if (method.Length > 0) {
+            sql = sql + " AND method = ?";
+            prms.Add(method);
+        }
+        if (path.Length > 0) {
+            sql = sql + " AND path = ?";
+            prms.Add(path);
+        }
+        return sql;
+    }
+
+    private static MetricSql ReadSqlRow(DbResult r, int i, long day) {
+        MetricSql e = new MetricSql();
+        e.day = day;
+        e.sql = r.GetString(i, 0);
+        e.calls = r.GetLong(i, 1);
+        e.slow = r.GetLong(i, 2);
+        e.totalUs = r.GetLong(i, 3);
+        e.maxUs = r.GetLong(i, 4);
+        return e;
+    }
+
+    private static MetricMinute ReadMinuteRow(DbResult r, int i, long minute, string method, string path, int off) {
+        MetricMinute b = new MetricMinute();
+        b.minute = minute;
+        b.method = method;
+        b.path = path;
+        b.calls = r.GetLong(i, off);
+        b.errors = r.GetLong(i, off + 1);
+        b.totalUs = r.GetLong(i, off + 2);
+        b.maxUs = r.GetLong(i, off + 3);
+        b.p95Us = r.GetLong(i, off + 4);
+        b.frames = r.GetLong(i, off + 5);
+        b.bytes = r.GetLong(i, off + 6);
+        return b;
+    }
+
     /* 查询窗口内 SQL 模板聚合，按调用/耗时/慢次数排序，数据库端聚合，无原始行入内存。 */
     public static async List<MetricSql> SqlTotals(long from, long to, int limit,
                                            string rank) {
         List<MetricSql> outp = new List<MetricSql>();
-        if (!ready) { return outp; }
-        IDbConnection db = await Lease();
-        if (db == null) { return outp; }
-        IZanSql fsql = ZanSql.FromConnection(db);
         long a0 = Day(from);
         long b0 = Day(to);
-        int order = 2;
-        if (rank == "time") {
-            order = 4;
-        } else if (rank == "slow") {
-            order = 3;
-        }
+        int order = rank == "time" ? 4 : (rank == "slow" ? 3 : 2);
         int safeLimit = limit < 1 ? 50 : (limit > 10000 ? 10000 : limit);
         string sql = "SELECT sql, SUM(calls), SUM(slow), SUM(total_us), "
             + "MAX(max_us) FROM metrics_sql_day "
             + "WHERE day >= ? AND day <= ? "
             + "GROUP BY sql ORDER BY " + Convert.ToString(order)
             + " DESC LIMIT ?";
-        DbParams prms = new DbParams().AddLong(a0).AddLong(b0).AddInt(safeLimit);
-        try {
-            DbResult r = await fsql.QueryAsync(sql, prms);
-            for (int i = 0; i < r.RowCount(); i = i + 1) {
-                MetricSql e = new MetricSql();
-                e.day = a0;
-                e.sql = r.GetString(i, 0);
-                e.calls = r.GetLong(i, 1);
-                e.slow = r.GetLong(i, 2);
-                e.totalUs = r.GetLong(i, 3);
-                e.maxUs = r.GetLong(i, 4);
-                outp.Add(e);
-            }
-        } finally {
-            Give(db);
+        DbResult r = await QueryMetricsAsync(sql, new DbParams().AddLong(a0).AddLong(b0).AddInt(safeLimit));
+        if (r == null) { return outp; }
+        for (int i = 0; i < r.RowCount(); i = i + 1) {
+            outp.Add(ReadSqlRow(r, i, a0));
         }
         return outp;
     }
@@ -700,32 +727,14 @@ public class MetricsStore {
     /* 详情只接受窗口内已持久化的规范化模板；调用方传入的文本只是定位键，
  不命中当前窗口时返回 null，避免详情端点变成任意回显接口。 */
     public static async MetricSql SqlOne(long from, long to, string shape) {
-        if (!ready || shape.Length == 0) { return null; }
-        IDbConnection db = await Lease();
-        if (db == null) { return null; }
-        IZanSql fsql = ZanSql.FromConnection(db);
-        MetricSql outp = null;
+        if (shape.Length == 0) { return null; }
         long a0 = Day(from);
         long b0 = Day(to);
         string sql = "SELECT sql, SUM(calls), SUM(slow), SUM(total_us), "
             + "MAX(max_us) FROM metrics_sql_day WHERE day >= ? AND day <= ? "
             + "AND sql = ? GROUP BY sql LIMIT 1";
-        DbParams prms = new DbParams().AddLong(a0).AddLong(b0).Add(shape);
-        try {
-            DbResult r = await fsql.QueryAsync(sql, prms);
-            if (r.RowCount() > 0) {
-                outp = new MetricSql();
-                outp.day = a0;
-                outp.sql = r.GetString(0, 0);
-                outp.calls = r.GetLong(0, 1);
-                outp.slow = r.GetLong(0, 2);
-                outp.totalUs = r.GetLong(0, 3);
-                outp.maxUs = r.GetLong(0, 4);
-            }
-        } finally {
-            Give(db);
-        }
-        return outp;
+        DbResult r = await QueryMetricsAsync(sql, new DbParams().AddLong(a0).AddLong(b0).Add(shape));
+        return (r != null && r.RowCount() > 0) ? ReadSqlRow(r, 0, a0) : null;
     }
 
     /* 聚合历史：按 stepSec 分桶（分钟/小时/天），可按 method/path 过滤。 */
@@ -736,42 +745,17 @@ public class MetricsStore {
         if (stepSec < 1) { stepSec = 60; }
         if (stepSec > 86400) { stepSec = 86400; }
         int safeLimit = limit < 1 ? 100 : (limit > 10000 ? 10000 : limit);
-        string sql = "SELECT minute - (minute % ?), SUM(calls), SUM(errors), SUM(total_us), MAX(max_us), "
-            + "MAX(p95_us), SUM(frames), SUM(bytes) FROM metrics_minute "
-            + "WHERE minute >= ? AND minute <= ?";
         DbParams prms = new DbParams().AddLong(stepSec).AddLong(from).AddLong(to);
-        if (method.Length > 0) {
-            sql = sql + " AND method = ?";
-            prms.Add(method);
-        }
-        if (path.Length > 0) {
-            sql = sql + " AND path = ?";
-            prms.Add(path);
-        }
-        sql = sql + " GROUP BY minute - (minute % ?) ORDER BY 1 DESC LIMIT ?";
+        string sql = AppendMinuteFilter(
+            "SELECT minute - (minute % ?), SUM(calls), SUM(errors), SUM(total_us), MAX(max_us), "
+            + "MAX(p95_us), SUM(frames), SUM(bytes) FROM metrics_minute "
+            + "WHERE minute >= ? AND minute <= ?", prms, method, path)
+            + " GROUP BY minute - (minute % ?) ORDER BY 1 DESC LIMIT ?";
         prms.AddLong(stepSec).AddInt(safeLimit);
-        if (!ready) { return outp; }
-        IDbConnection db = await Lease();
-        if (db == null) { return outp; }
-        IZanSql fsql = ZanSql.FromConnection(db);
-        try {
-            DbResult r = await fsql.QueryAsync(sql, prms);
-            for (int i = 0; i < r.RowCount(); i = i + 1) {
-                MetricMinute b = new MetricMinute();
-                b.minute = r.GetLong(i, 0);
-                b.method = method;
-                b.path = path;
-                b.calls = r.GetLong(i, 1);
-                b.errors = r.GetLong(i, 2);
-                b.totalUs = r.GetLong(i, 3);
-                b.maxUs = r.GetLong(i, 4);
-                b.p95Us = r.GetLong(i, 5);
-                b.frames = r.GetLong(i, 6);
-                b.bytes = r.GetLong(i, 7);
-                outp.Add(b);
-            }
-        } finally {
-            Give(db);
+        DbResult r = await QueryMetricsAsync(sql, prms);
+        if (r == null) { return outp; }
+        for (int i = 0; i < r.RowCount(); i = i + 1) {
+            outp.Add(ReadMinuteRow(r, i, r.GetLong(i, 0), method, path, 1));
         }
         return outp;
     }
@@ -780,8 +764,7 @@ public class MetricsStore {
     public static async List<MetricMinute> RouteTotals(long from, long to,
                                                 string method, string path,
                                                 int limit) {
-        return await RouteTotalsBy(from, to, method, path, limit,
-            "calls");
+        return await RouteTotalsBy(from, to, method, path, limit, "calls");
     }
 
     /* 按接口聚合，可按调用次数或耗时排序。 */
@@ -789,51 +772,22 @@ public class MetricsStore {
                                                   string method, string path,
                                                   int limit, string rank) {
         List<MetricMinute> outp = new List<MetricMinute>();
-        int firstOrder = 3;
-        int secondOrder = 5;
-        if (rank == "time") {
-            firstOrder = 5;
-            secondOrder = 3;
-        }
-        string sql = "SELECT method, path, SUM(calls), SUM(errors), "
-            + "SUM(total_us), MAX(max_us), MAX(p95_us), SUM(frames), "
-            + "SUM(bytes) FROM metrics_minute WHERE minute >= ? AND minute <= ?";
+        int firstOrder = rank == "time" ? 5 : 3;
+        int secondOrder = rank == "time" ? 3 : 5;
         DbParams prms = new DbParams().AddLong(from).AddLong(to);
-        if (method.Length > 0) {
-            sql = sql + " AND method = ?";
-            prms.Add(method);
-        }
-        if (path.Length > 0) {
-            sql = sql + " AND path = ?";
-            prms.Add(path);
-        }
         int safeLimit = limit < 1 ? 100 : (limit > 10000 ? 10000 : limit);
-        sql = sql + " GROUP BY method, path ORDER BY "
+        string sql = AppendMinuteFilter(
+            "SELECT method, path, SUM(calls), SUM(errors), "
+            + "SUM(total_us), MAX(max_us), MAX(p95_us), SUM(frames), "
+            + "SUM(bytes) FROM metrics_minute WHERE minute >= ? AND minute <= ?", prms, method, path)
+            + " GROUP BY method, path ORDER BY "
             + Convert.ToString(firstOrder) + " DESC, "
             + Convert.ToString(secondOrder) + " DESC LIMIT ?";
         prms.AddInt(safeLimit);
-        if (!ready) { return outp; }
-        IDbConnection db = await Lease();
-        if (db == null) { return outp; }
-        IZanSql fsql = ZanSql.FromConnection(db);
-        try {
-            DbResult r = await fsql.QueryAsync(sql, prms);
-            for (int i = 0; i < r.RowCount(); i = i + 1) {
-                MetricMinute e = new MetricMinute();
-                e.minute = 0;
-                e.method = r.GetString(i, 0);
-                e.path = r.GetString(i, 1);
-                e.calls = r.GetLong(i, 2);
-                e.errors = r.GetLong(i, 3);
-                e.totalUs = r.GetLong(i, 4);
-                e.maxUs = r.GetLong(i, 5);
-                e.p95Us = r.GetLong(i, 6);
-                e.frames = r.GetLong(i, 7);
-                e.bytes = r.GetLong(i, 8);
-                outp.Add(e);
-            }
-        } finally {
-            Give(db);
+        DbResult r = await QueryMetricsAsync(sql, prms);
+        if (r == null) { return outp; }
+        for (int i = 0; i < r.RowCount(); i = i + 1) {
+            outp.Add(ReadMinuteRow(r, i, 0, r.GetString(i, 0), r.GetString(i, 1), 2));
         }
         return outp;
     }
@@ -845,34 +799,19 @@ public class MetricsStore {
         b.minute = from;
         b.method = method;
         b.path = path;
-        if (!ready) { return b; }
-        string sql = "SELECT SUM(calls), SUM(errors), SUM(total_us), "
-            + "MAX(max_us), SUM(frames), SUM(bytes) FROM metrics_minute "
-            + "WHERE minute >= ? AND minute <= ?";
         DbParams prms = new DbParams().AddLong(from).AddLong(to);
-        if (method.Length > 0) {
-            sql = sql + " AND method = ?";
-            prms.Add(method);
-        }
-        if (path.Length > 0) {
-            sql = sql + " AND path = ?";
-            prms.Add(path);
-        }
-        IDbConnection db = await Lease();
-        if (db == null) { return b; }
-        IZanSql fsql = ZanSql.FromConnection(db);
-        try {
-            DbResult r = await fsql.QueryAsync(sql, prms);
-            if (r.RowCount() > 0) {
-                b.calls = r.GetLong(0, 0);
-                b.errors = r.GetLong(0, 1);
-                b.totalUs = r.GetLong(0, 2);
-                b.maxUs = r.GetLong(0, 3);
-                b.frames = r.GetLong(0, 4);
-                b.bytes = r.GetLong(0, 5);
-            }
-        } finally {
-            Give(db);
+        string sql = AppendMinuteFilter(
+            "SELECT SUM(calls), SUM(errors), SUM(total_us), "
+            + "MAX(max_us), SUM(frames), SUM(bytes) FROM metrics_minute "
+            + "WHERE minute >= ? AND minute <= ?", prms, method, path);
+        DbResult r = await QueryMetricsAsync(sql, prms);
+        if (r != null && r.RowCount() > 0) {
+            b.calls = r.GetLong(0, 0);
+            b.errors = r.GetLong(0, 1);
+            b.totalUs = r.GetLong(0, 2);
+            b.maxUs = r.GetLong(0, 3);
+            b.frames = r.GetLong(0, 4);
+            b.bytes = r.GetLong(0, 5);
         }
         return b;
     }

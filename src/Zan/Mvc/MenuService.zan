@@ -35,11 +35,6 @@ public class MenuService {
         }
     }
 
-    private static CacheContext ActiveCache() {
-        AppServices svc = AppServices.Current();
-        return svc != null ? svc.Cache() : null;
-    }
-
     /* 启动 / 手动幂等同步：将带 [Custom(IsMenu = true)] 的 GET 路由写入 sys_menu。 */
     public static async bool SyncRoutes(WebApp app, IDbConnection db = null, CacheContext cache = null) {
         if (app == null) { return false; }
