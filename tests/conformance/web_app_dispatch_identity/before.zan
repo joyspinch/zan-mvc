@@ -6,9 +6,7 @@ namespace Zan.Mvc.Identity;
 class BeforeController : AppController {
     public override async bool OnBeforeAsync() {
         await Task.Delay(1);
-        ViewData data = new ViewData();
-        data.Set("message", "before-view-awaited");
-        this.View(data);
+        this.Text("<aside>before-view-awaited</aside>");
         return false;
     }
 

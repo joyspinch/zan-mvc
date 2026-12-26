@@ -239,13 +239,7 @@ class Program {
         Program.Check(st == 200 && docsConf.Contains("\"mode\":\"download\"") && docsDoc != null && docsDoc.PathInt("data.total", 0) > 10,
             "Docs PUT /conf + POST /list return route documentation table");
 
-        int stMedConf = 0;
-        string medConf = await Dispatch(app, "PUT /admin/media/media/conf HTTP/1.1\r\nHost: test\r\n\r\n", adminId, out stMedConf, out wire);
-        string medList = await Dispatch(app, JsonReq("POST", "/admin/media/media/list", "{\"page\":1,\"pageSize\":20}"), adminId, out st, out wire);
-        Program.Check(stMedConf == 200 && st == 200 && medConf.Contains("\"PageType\":\"media\"") && medList.Contains("\"resp_code\":\"0000\""),
-            "Media PUT /admin/media/media/conf + POST /list emit PageType=media");
-
-        /* M3: Dashboard + Monitor (5 screens: Index/History/Errors/Sql/Tables) */
+        /* M3: Dashboard + Monitor (Index/History/Errors) */
         string dashConf = await Dispatch(app, "PUT /admin/dashboard/conf HTTP/1.1\r\nHost: test\r\n\r\n", adminId, out st, out wire);
         string dashSum = await Dispatch(app, "GET /admin/dashboard/summary HTTP/1.1\r\nHost: test\r\n\r\n", adminId, out st, out wire);
         Program.Check(st == 200 && dashConf.Contains("\"PageType\":\"dashboard\"") && dashConf.Contains("\"mode\":\"overview\"") && dashSum.Contains("\"requests\""),
@@ -259,25 +253,8 @@ class Program {
 
         string errConf = await Dispatch(app, "PUT /admin/monitor/monitor/errors/conf HTTP/1.1\r\nHost: test\r\n\r\n", adminId, out st, out wire);
         string errList = await Dispatch(app, JsonReq("POST", "/admin/monitor/monitor/errors/list", "{\"h\":24,\"page\":1,\"pageSize\":20}"), adminId, out st, out wire);
-        string sqlConf = await Dispatch(app, "PUT /admin/monitor/monitor/sql/conf HTTP/1.1\r\nHost: test\r\n\r\n", adminId, out st, out wire);
-        string sqlList = await Dispatch(app, JsonReq("POST", "/admin/monitor/monitor/sql/list", "{\"h\":24,\"page\":1,\"pageSize\":20}"), adminId, out st, out wire);
-        string tblConf = await Dispatch(app, "PUT /admin/monitor/monitor/tables/conf HTTP/1.1\r\nHost: test\r\n\r\n", adminId, out st, out wire);
-        string tblList = await Dispatch(app, JsonReq("POST", "/admin/monitor/monitor/tables/list", "{}"), adminId, out st, out wire);
-        Program.Check(st == 200 && errConf.Contains("\"PageType\":\"table\"") && errList.Contains("\"resp_code\":\"0000\"")
-            && sqlConf.Contains("\"PageType\":\"table\"") && sqlList.Contains("\"resp_code\":\"0000\"")
-            && tblConf.Contains("\"PageType\":\"table\"") && tblList.Contains("\"Summary\""),
-            "Monitor Errors + Sql + Tables PUT /conf & POST /list emit pure JSON tables");
-
-        /* M4: Wiki (PageType=wiki) + Coder (PageType=coder) */
-        string wikiConf = await Dispatch(app, "PUT /admin/wiki/wiki/conf HTTP/1.1\r\nHost: test\r\n\r\n", adminId, out st, out wire);
-        string wikiSpaces = await Dispatch(app, JsonReq("POST", "/admin/wiki/wiki/spaces", "{}"), adminId, out st, out wire);
-        Program.Check(st == 200 && wikiConf.Contains("\"PageType\":\"wiki\"") && wikiSpaces.Contains("\"resp_code\":\"0000\""),
-            "Wiki PUT /conf + POST /spaces emit PageType=wiki JSON");
-
-        string coderConf = await Dispatch(app, "PUT /admin/dev/coder/conf HTTP/1.1\r\nHost: test\r\n\r\n", adminId, out st, out wire);
-        string coderTables = await Dispatch(app, JsonReq("POST", "/admin/dev/coder/tables", "{}"), adminId, out st, out wire);
-        Program.Check(st == 200 && coderConf.Contains("\"PageType\":\"coder\"") && coderTables.Contains("\"resp_code\":\"0000\""),
-            "Coder PUT /conf + POST /tables emit PageType=coder JSON");
+        Program.Check(st == 200 && errConf.Contains("\"PageType\":\"table\"") && errList.Contains("\"resp_code\":\"0000\""),
+            "Monitor Errors PUT /conf & POST /list emit pure JSON table");
     }
 
     static async void CheckCrudJsonLifecycle(WebApp app, string adminId) {

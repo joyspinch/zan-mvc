@@ -306,8 +306,8 @@ class Program {
         for (int i = 0; i < routes.Count; i = i + 1) {
             Route r = routes[i];
             if (r.Action() == dataAction) { hasDataAction = true; }
-            if (r.Pattern() == "/admin/dev/txprobe/sum") { hasSum = true; }
-            if (r.Pattern() == "/admin/dev/txprobe/disable"
+            if (r.Pattern() == "/admin/txprobe/sum") { hasSum = true; }
+            if (r.Pattern() == "/admin/txprobe/disable"
                 || r.Action() == typeof(Zan.Mvc.Admin.TxProbeController).FullName + ".Disable") { hasDisable = true; }
             if (r.Pattern() == "/admin/monitor/data" && r.InMenu()) { bareDataMenu = true; }
             if (r.Pattern() == "/admin/monitor/sql/detail") {

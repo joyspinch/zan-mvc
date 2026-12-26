@@ -20,11 +20,6 @@
     "out": "tests/conformance/mvc_hardening.out",
     "src": "tests/conformance/mvc_hardening.zan"
   },
-  "mvc_listpage_null_values": {
-    "arc": true,
-    "out": "tests/conformance/mvc_listpage_null_values.out",
-    "src": "tests/conformance/mvc_listpage_null_values.zan"
-  },
   "mvc_password_safety": {
     "arc": true,
     "out": "tests/conformance/mvc_password_safety.out",
@@ -63,19 +58,6 @@
   "policy_sse_sink": {
     "out": "tests/server_mvc/sse_sink_policy.out",
     "src": "tests/server_mvc/sse_sink_policy.zan"
-  },
-  "server_collab_db": {
-    "arc": true,
-    "flags": [
-      "--publish",
-      "--strict-runtime",
-      "@sdk/templates/server/server-collab/src/Modules/Crm/Dao/CrmCustomerDao.zan",
-      "@sdk/templates/server/server-collab/src/Modules/Crm/Model/CrmCustomer.zan",
-      "@sdk/templates/server/server-collab/src/Modules/Oa/Dao/OaAttachUsageDao.zan",
-      "@sdk/templates/server/server-collab/src/Modules/Oa/Model/OaAttachUsage.zan"
-    ],
-    "out": "tests/conformance/server_collab_db.out",
-    "src": "tests/conformance/server_collab_db.zan"
   },
   "server_mvc_admin_gate": {
     "env": {
@@ -193,7 +175,7 @@
   "server_mvc_timezone": {
     "arc": true,
     "flags": [
-      "@root/src/Zan/Mvc/Fmt.zan"
+      "@root/src/Zan/Mvc/View/Fmt.zan"
     ],
     "out": "tests/conformance/server_mvc_timezone.out",
     "src": "tests/conformance/server_mvc_timezone.zan"

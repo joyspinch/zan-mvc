@@ -30,7 +30,6 @@ class Program {
 
     static async void Run(string views) {
         WebApp app = new WebApp("127.0.0.1", 0);
-        app.Views(views);
         MvcRoutes.Register(app);
         string siteKey = typeof(Zan.Mvc.Index.Index).FullName + ".Index";
         string apiKey = typeof(RouteRegression.Api_Index.Index).FullName + ".Index";

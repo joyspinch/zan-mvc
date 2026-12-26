@@ -459,7 +459,8 @@ public abstract class CrudScreenController : AdminController {
             if (isNew && v.Trim().Length == 0 && f.value.Length > 0 && (!present || def.Get("type") == "int" || f.kind == "select")) {
                 v = f.value;
             }
-            if (f.lookupTable.Length > 0 && present && this.DbReady()) {
+            if (f.lookupTable.Length > 0 && present && this.DbReady()
+                && (conf.tenantCol.Length > 0 || conf.scopeKey.Length > 0)) {
                 string fkTrim = v.Trim();
                 if (fkTrim.Length > 0 && fkTrim != "0" && Gen.Safe(f.lookupTable) && Gen.Safe(f.lookupKey)) {
                     DbTableQuery fkQ = await this.ApplyLookupScopeAsync(

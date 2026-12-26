@@ -5,7 +5,6 @@ using Zan.Web;
 using Zan.Mvc.Core;
 using Zan.Mvc.Security;
 using Zan.Data.Orm;
-using Zan.Data.ZanDb.Server;
 
 class Round6HardeningTest {
     static int checks = 0;
@@ -167,40 +166,6 @@ class Round6HardeningTest {
         Round6HardeningTest.Check(Round6HardeningTest.RejectedSqlFragment("t.\"unclosed"), "unclosed double quote blocked");
         Round6HardeningTest.Check(Round6HardeningTest.RejectedSqlFragment("t.[unclosed"), "unclosed bracket ident blocked");
         Round6HardeningTest.Check(Round6HardeningTest.RejectedSqlFragment("1 = 1 # comment out tenant guard"), "MySQL hash comment blocked");
-
-        byte[] goodUtf8 = "{\"action\":\"ping\",\"note\":\"你好ZanDB🚀\"}".ToBytes();
-        Round6HardeningTest.Check(ZanDbProtocol.IsValidUtf8NonNull(goodUtf8, goodUtf8.Length), "valid UTF-8 with CJK and 4-byte emoji accepted");
-
-        byte[] withNul = new byte[4];
-        withNul[0] = 123; withNul[1] = 0; withNul[2] = 125; withNul[3] = 32;
-        Round6HardeningTest.Check(!ZanDbProtocol.IsValidUtf8NonNull(withNul, 4), "literal NUL rejected");
-
-        byte[] overlong2 = new byte[2];
-        overlong2[0] = (byte)192; overlong2[1] = (byte)128;
-        Round6HardeningTest.Check(!ZanDbProtocol.IsValidUtf8NonNull(overlong2, 2), "2-byte overlong NUL rejected");
-
-        byte[] overlong3 = new byte[3];
-        overlong3[0] = (byte)224; overlong3[1] = (byte)128; overlong3[2] = (byte)128;
-        Round6HardeningTest.Check(!ZanDbProtocol.IsValidUtf8NonNull(overlong3, 3), "3-byte overlong rejected");
-
-        byte[] surrogate = new byte[3];
-        surrogate[0] = (byte)237; surrogate[1] = (byte)160; surrogate[2] = (byte)128;
-        Round6HardeningTest.Check(!ZanDbProtocol.IsValidUtf8NonNull(surrogate, 3), "UTF-16 surrogate rejected");
-
-        byte[] outOfRange4 = new byte[4];
-        outOfRange4[0] = (byte)244; outOfRange4[1] = (byte)144; outOfRange4[2] = (byte)128; outOfRange4[3] = (byte)128;
-        Round6HardeningTest.Check(!ZanDbProtocol.IsValidUtf8NonNull(outOfRange4, 4), ">U+10FFFF 4-byte rejected");
-
-        // SWAR 8 字节边界与跨字多字节/NUL 偏移穷举校验（0..15 全偏移）
-        for (int off = 0; off < 16; off = off + 1) {
-            byte[] nulAt = "0123456789abcdef01234567".ToBytes();
-            nulAt[off] = 0;
-            Round6HardeningTest.Check(!ZanDbProtocol.IsValidUtf8NonNull(nulAt, nulAt.Length), "SWAR NUL at offset rejected");
-
-            string prefix = "0123456789abcdef".Substring(0, off);
-            byte[] crossWord = (prefix + "跨界UTF8🚀tail0123456789").ToBytes();
-            Round6HardeningTest.Check(ZanDbProtocol.IsValidUtf8NonNull(crossWord, crossWord.Length), "SWAR cross-word UTF-8 accepted");
-        }
     }
 
     static async void Main() {

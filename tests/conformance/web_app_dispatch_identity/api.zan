@@ -8,9 +8,7 @@ class Index : AppController {
     [Route("/identity-metrics")]
     public async void Index() {
         await Task.Delay(1);
-        ViewData data = new ViewData();
-        data.Set("message", "api-metrics-awaited");
-        this.View(data);
+        this.Text("<article>api-metrics-awaited</article>");
     }
 
     [HttpGet]

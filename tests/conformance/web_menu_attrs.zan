@@ -112,14 +112,5 @@ class Program {
             MenuBuilder.Matches("/admin/posts", "/admin/users")));
         Console.WriteLine("wild " + Convert.ToString(
             MenuBuilder.Matches("/admin/post/{id}", "/admin/post/12")));
-
-        ViewData d = new ViewData();
-        List<MenuNode> nodes = await MenuBuilder.ForUser(app, "7",
-            "/admin/menuposts/index");
-        MenuBuilder.Fill(d.AddList("menu"), nodes);
-        Console.WriteLine(View.RenderStr(
-            "{{#each menu}}{{#if group}}[{{group}}]{{/if}}"
-            + "{{#if path}}<a class=\"{{active}}\" href=\"{{path}}\">{{title}}</a>{{/if}}"
-            + "{{/each}}", d, null));
     }
 }

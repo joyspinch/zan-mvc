@@ -323,6 +323,7 @@ class Program {
             AppServices.Use(new AppServices(DbContext.Of(pool), null));
             Environment.SetEnvironmentVariable(ProfileCapacity, "3");
             app = new WebApp("127.0.0.1", port);
+            app.UseEnvRequestProfiler();
             MvcRoutes.RegisterFramework(app);
             MvcRoutes.Register(app);
             await Program.GrantMonitorView(app);
@@ -336,6 +337,7 @@ class Program {
 
             Environment.SetEnvironmentVariable(ProfileCapacity, "0");
             app = new WebApp("127.0.0.1", port);
+            app.UseEnvRequestProfiler();
             MvcRoutes.RegisterFramework(app);
             MvcRoutes.Register(app);
             app.ScopedPermissionResolver(AuthUser.AllowInScope);

@@ -10,9 +10,7 @@ class Index : AppController {
     [Route("/")]
     public async void Index() {
         await Task.Delay(1);
-        ViewData data = new ViewData();
-        data.Set("message", "site-home-awaited");
-        this.View(data);
+        this.Text("<main>site-home-awaited</main>");
     }
 
     [HttpGet]

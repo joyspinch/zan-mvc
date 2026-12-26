@@ -117,9 +117,6 @@ public class DepartmentsController : AdminController {
         w.WriteEndObject();
     }
 
-    [HttpPost]
-    [Custom(Perm = PermBit.View)]
-    [Description("部门树数据")]
     private async List<SysDepartment> ScopedDeptsAsync(int tenantId, DataScope sc) {
         List<int> scoped = sc.Depts();
         int myDept = (await this.Admin()).departmentId;
@@ -130,6 +127,9 @@ public class DepartmentsController : AdminController {
             .OrderBy(a => a.sortOrder).OrderBy(a => a.id).ToListAsync();
     }
 
+    [HttpPost]
+    [Custom(Perm = PermBit.View)]
+    [Description("部门树数据")]
     public async void Tree() {
         if (!this.DataReady()) { return; }
         int tenantId = this.TenantId();

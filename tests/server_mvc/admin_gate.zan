@@ -61,7 +61,7 @@ class Program {
         bool dashboardServed = false;
         for (int i = 0; i < all.Count; i = i + 1) {
             Route r = all[i];
-            if (r.Pattern() == "/admin/dev/coder/index" && r.NeedsAuth()) {
+            if (r.Pattern() == "/admin/system/roles/index" && r.NeedsAuth()) {
                 aliasGrant = true;
             }
             if (r.Pattern() == "/admin/dashboard" && r.NeedsLogin() && r.InMenu()) {

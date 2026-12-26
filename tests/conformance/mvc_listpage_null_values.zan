@@ -1,7 +1,7 @@
 using System;
 using Zan.Web;
 using Zan.Mvc;
-using Zan.Mvc.Modules.Crud.Engine;
+using Zan.Mvc.View;
 
 class Program {
     static void Check(string got, string want, string label) {
