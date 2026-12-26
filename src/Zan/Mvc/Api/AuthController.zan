@@ -5,6 +5,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Account;
 using Zan.Mvc.Core;
 using Zan.Mvc.Dao;
 using Zan.Mvc.Security;
