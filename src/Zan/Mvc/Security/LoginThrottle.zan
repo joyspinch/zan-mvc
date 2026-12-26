@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
-
-
+using System.Threading;
 
 using Zan.Mvc.Core;
 using Zan.Mvc.Services;
@@ -29,10 +28,95 @@ public class LoginThrottle {
     /* 键内存上限：Dictionary O(1) 索引，超限先清过期再淘汰最旧窗口。 */
     public static const int MaxKeys = 4096;
 
+    private static const long RW_WRITER_ACTIVE = 4611686018427387904L;
+    private static const long RW_READER_MASK = 4611686018427387903L;
+
     private static Dictionary<string, LoginThrottleEntry> entries = new Dictionary<string, LoginThrottleEntry>();
+    private static long entryCount = 0L;
+    private static long rwState = 0L;
+
+    [AlwaysInline]
+    private static void EnterRead() {
+        if ((Atomic.Load(ref LoginThrottle.rwState, MemoryOrder.Relaxed) & LoginThrottle.RW_WRITER_ACTIVE) == 0L) {
+            long prev = Atomic.FetchAdd(ref LoginThrottle.rwState, 1L, MemoryOrder.Acquire);
+            if ((prev & LoginThrottle.RW_WRITER_ACTIVE) == 0L) {
+                return;
+            }
+            long _back = Atomic.FetchAdd(ref LoginThrottle.rwState, 0L - 1L, MemoryOrder.Relaxed);
+        }
+        LoginThrottle.EnterReadContended();
+    }
+
+    [NoInline]
+    private static void EnterReadContended() {
+        int spins = 0;
+        while (true) {
+            while ((Atomic.Load(ref LoginThrottle.rwState, MemoryOrder.Relaxed) & LoginThrottle.RW_WRITER_ACTIVE) != 0L) {
+                if (spins < 64) {
+                    Atomic.Pause();
+                    spins = spins + 1;
+                } else {
+                    Thread.Sleep(0);
+                    spins = 0;
+                }
+            }
+            long prev = Atomic.FetchAdd(ref LoginThrottle.rwState, 1L, MemoryOrder.Acquire);
+            if ((prev & LoginThrottle.RW_WRITER_ACTIVE) == 0L) {
+                return;
+            }
+            long _back = Atomic.FetchAdd(ref LoginThrottle.rwState, 0L - 1L, MemoryOrder.Relaxed);
+        }
+    }
+
+    [AlwaysInline]
+    private static void ExitRead() {
+        long _prev = Atomic.FetchAdd(ref LoginThrottle.rwState, 0L - 1L, MemoryOrder.Release);
+    }
+
+    private static void EnterWrite() {
+        int spins = 0;
+        while (true) {
+            long cur = Atomic.Load(ref LoginThrottle.rwState, MemoryOrder.Relaxed);
+            if ((cur & LoginThrottle.RW_WRITER_ACTIVE) == 0L) {
+                if (Atomic.CompareExchange(ref LoginThrottle.rwState, cur, cur | LoginThrottle.RW_WRITER_ACTIVE, MemoryOrder.Acquire, MemoryOrder.Relaxed) == cur) {
+                    break;
+                }
+            } else if (spins < 64) {
+                Atomic.Pause();
+                spins = spins + 1;
+            } else {
+                Thread.Sleep(0);
+                spins = 0;
+            }
+        }
+        spins = 0;
+        while ((Atomic.Load(ref LoginThrottle.rwState, MemoryOrder.Acquire) & LoginThrottle.RW_READER_MASK) != 0L) {
+            if (spins < 64) {
+                Atomic.Pause();
+                spins = spins + 1;
+            } else {
+                Thread.Sleep(0);
+                spins = 0;
+            }
+        }
+    }
+
+    private static void ExitWrite() {
+        long _prev = Atomic.FetchAdd(ref LoginThrottle.rwState, 0L - LoginThrottle.RW_WRITER_ACTIVE, MemoryOrder.Release);
+    }
 
     public static string Norm(string user) {
         if (user == null) { return ""; }
+        int n = user.Length;
+        if (n == 0) { return ""; }
+        if (n <= 64 && (user[0] & 255) > 32 && (user[n - 1] & 255) > 32) {
+            bool lower = true;
+            for (int i = 0; i < n; i = i + 1) {
+                int c = user[i] & 255;
+                if (c >= 65 && c <= 90) { lower = false; break; }
+            }
+            if (lower) { return user; }
+        }
         string s = user.Trim().ToLower();
         if (s.Length > 64) { s = s.Substring(0, 64); }
         return s;
@@ -46,27 +130,47 @@ public class LoginThrottle {
 
     /* 该账号当前是否还允许尝试。 */
     public static bool Allowed(string user) {
+        if (Atomic.Load(ref LoginThrottle.entryCount, MemoryOrder.Acquire) == 0L) { return true; }
         return AllowedKey(Norm(user), MaxFails);
     }
 
     public static bool AllowedInTenant(int tenantId, string user) {
+        if (Atomic.Load(ref LoginThrottle.entryCount, MemoryOrder.Acquire) == 0L) { return true; }
         return AllowedKey(KeyFor(tenantId, user), MaxFails);
     }
 
     private static bool AllowedKey(string key, int limit) {
         if (key.Length == 0) { return true; }
+        if (Atomic.Load(ref LoginThrottle.entryCount, MemoryOrder.Acquire) == 0L) { return true; }
         Dictionary<string, LoginThrottleEntry> map = LoginThrottle.entries;
         if (map == null) { return true; }
         int now = WebApp.NowSeconds();
-        lock (map) {
+        bool expired = false;
+        LoginThrottle.EnterRead();
+        try {
             LoginThrottleEntry e = null;
             if (!map.TryGetValue(key, out e) || e == null) { return true; }
             if (now - e.windowStart >= WindowSec) {
-                map.Remove(key);
-                return true;
+                expired = true;
+            } else {
+                return e.count < limit;
             }
-            return e.count < limit;
+        } finally {
+            LoginThrottle.ExitRead();
         }
+        if (expired) {
+            LoginThrottle.EnterWrite();
+            try {
+                LoginThrottleEntry e2 = null;
+                if (map.TryGetValue(key, out e2) && e2 != null && now - e2.windowStart >= WindowSec) {
+                    map.Remove(key);
+                    Atomic.Store(ref LoginThrottle.entryCount, (long)map.Count, MemoryOrder.Release);
+                }
+            } finally {
+                LoginThrottle.ExitWrite();
+            }
+        }
+        return true;
     }
 
     /* 记一次失败；新键占用若触顶先清过期项再淘汰最旧。 */
@@ -83,7 +187,8 @@ public class LoginThrottle {
         Dictionary<string, LoginThrottleEntry> map = LoginThrottle.entries;
         if (map == null) { return; }
         int now = WebApp.NowSeconds();
-        lock (map) {
+        LoginThrottle.EnterWrite();
+        try {
             LoginThrottleEntry e = null;
             if (map.TryGetValue(key, out e) && e != null) {
                 if (now - e.windowStart >= WindowSec) {
@@ -115,24 +220,34 @@ public class LoginThrottle {
                 }
             }
             map[key] = new LoginThrottleEntry(1, now);
+            Atomic.Store(ref LoginThrottle.entryCount, (long)map.Count, MemoryOrder.Release);
+        } finally {
+            LoginThrottle.ExitWrite();
         }
     }
 
     /* 成功登录清零该账号。 */
     public static void Clear(string user) {
+        if (Atomic.Load(ref LoginThrottle.entryCount, MemoryOrder.Acquire) == 0L) { return; }
         ClearKey(Norm(user));
     }
 
     public static void ClearInTenant(int tenantId, string user) {
+        if (Atomic.Load(ref LoginThrottle.entryCount, MemoryOrder.Acquire) == 0L) { return; }
         ClearKey(KeyFor(tenantId, user));
     }
 
     private static void ClearKey(string key) {
         if (key.Length == 0) { return; }
+        if (Atomic.Load(ref LoginThrottle.entryCount, MemoryOrder.Acquire) == 0L) { return; }
         Dictionary<string, LoginThrottleEntry> map = LoginThrottle.entries;
         if (map == null) { return; }
-        lock (map) {
+        LoginThrottle.EnterWrite();
+        try {
             map.Remove(key);
+            Atomic.Store(ref LoginThrottle.entryCount, (long)map.Count, MemoryOrder.Release);
+        } finally {
+            LoginThrottle.ExitWrite();
         }
     }
 

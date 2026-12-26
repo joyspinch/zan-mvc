@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 using Zan.Json;
 using Zan.Web;
 
@@ -19,7 +20,14 @@ public class ThemeEngine {
     private Dictionary<string, ThemeGlobalFn> globalProviders;
     private JsonValue staticGlobals;
     private string assetsUrlPrefix;
-    private object gate;
+    private ThemeRwLock rw;
+    private long _pad0; private long _pad1; private long _pad2; private long _pad3;
+    private long _pad4; private long _pad5; private long _pad6; private long _pad7;
+    private long _pad8; private long _pad9; private long _pad10; private long _pad11;
+    private long _pad12; private long _pad13; private long _pad14; private long _pad15;
+    private long staticGlobalCount;
+    private long dynGlobalCount;
+    private long queryCount;
 
     public ThemeEngine(string themesDir, string defaultTheme = "default") {
         this.registry = new ThemeRegistry(themesDir, defaultTheme);
@@ -29,7 +37,10 @@ public class ThemeEngine {
         this.globalProviders = new Dictionary<string, ThemeGlobalFn>();
         this.staticGlobals = JsonValue.NewObject();
         this.assetsUrlPrefix = "/themes";
-        this.gate = new object();
+        this.rw = new ThemeRwLock();
+        this.staticGlobalCount = 0L;
+        this.dynGlobalCount = 0L;
+        this.queryCount = 0L;
     }
 
     public ThemeRegistry Registry() { return this.registry; }
@@ -59,22 +70,41 @@ public class ThemeEngine {
 
     public ThemeEngine RegisterQuery(string name, ThemeQueryFn fn) {
         if (name != null && name.Length > 0 && fn != null) {
-            lock (this.gate) { this.queries[name] = fn; }
+            ThemeRwLock lk = this.rw;
+            lk.EnterWrite();
+            try {
+                this.queries[name] = fn;
+                Atomic.Store(ref this.queryCount, (long)this.queries.Count, MemoryOrder.Release);
+            } finally {
+                lk.ExitWrite();
+            }
         }
         return this;
     }
 
     public ThemeEngine RegisterGlobal(string key, ThemeGlobalFn fn) {
         if (key != null && key.Length > 0 && fn != null) {
-            lock (this.gate) { this.globalProviders[key] = fn; }
+            ThemeRwLock lk = this.rw;
+            lk.EnterWrite();
+            try {
+                this.globalProviders[key] = fn;
+                Atomic.Store(ref this.dynGlobalCount, (long)this.globalProviders.Count, MemoryOrder.Release);
+            } finally {
+                lk.ExitWrite();
+            }
         }
         return this;
     }
 
     public ThemeEngine SetGlobal(string key, JsonValue val) {
         if (key != null && key.Length > 0) {
-            lock (this.gate) {
+            ThemeRwLock lk = this.rw;
+            lk.EnterWrite();
+            try {
                 this.staticGlobals.Set(key, val != null ? val : JsonValue.NullVal);
+                Atomic.Store(ref this.staticGlobalCount, (long)this.staticGlobals.Count(), MemoryOrder.Release);
+            } finally {
+                lk.ExitWrite();
             }
         }
         return this;
@@ -190,35 +220,70 @@ public class ThemeEngine {
         }
         ctx.Set("theme", themeObj);
 
-        List<string> staticKeys = new List<string>();
-        List<JsonValue> staticVals = new List<JsonValue>();
-        List<string> dynKeys = new List<string>();
-        List<ThemeGlobalFn> dynFns = new List<ThemeGlobalFn>();
-        lock (this.gate) {
-            int sc = this.staticGlobals.Count();
-            for (int i = 0; i < sc; i = i + 1) {
-                staticKeys.Add(this.staticGlobals.KeyAt(i));
-                staticVals.Add(this.staticGlobals.ValAt(i));
-            }
-            foreach (string k in this.globalProviders) {
-                ThemeGlobalFn fn = null;
-                if (this.globalProviders.TryGetValue(k, out fn) && fn != null) {
-                    dynKeys.Add(k);
-                    dynFns.Add(fn);
+        bool hasStatic = Atomic.Load(ref this.staticGlobalCount, MemoryOrder.Acquire) != 0L;
+        bool hasDyn = Atomic.Load(ref this.dynGlobalCount, MemoryOrder.Acquire) != 0L;
+        if (!hasStatic && !hasDyn) { return; }
+
+        List<string> staticKeys = hasStatic ? new List<string>() : null;
+        List<JsonValue> staticVals = hasStatic ? new List<JsonValue>() : null;
+        List<string> dynKeys = hasDyn ? new List<string>() : null;
+        List<ThemeGlobalFn> dynFns = hasDyn ? new List<ThemeGlobalFn>() : null;
+        this.SnapshotGlobals(hasStatic, hasDyn, staticKeys, staticVals, dynKeys, dynFns);
+        if (staticKeys != null) {
+            for (int i = 0; i < staticKeys.Count; i = i + 1) {
+                if (!ctx.Root().Has(staticKeys[i])) {
+                    ctx.Set(staticKeys[i], staticVals[i]);
                 }
             }
         }
-        for (int i = 0; i < staticKeys.Count; i = i + 1) {
-            if (!ctx.Root().Has(staticKeys[i])) {
-                ctx.Set(staticKeys[i], staticVals[i]);
+        if (dynKeys != null) {
+            for (int i = 0; i < dynKeys.Count; i = i + 1) {
+                if (!ctx.Root().Has(dynKeys[i])) {
+                    JsonValue v = await dynFns[i]();
+                    ctx.Set(dynKeys[i], v);
+                }
             }
         }
-        for (int i = 0; i < dynKeys.Count; i = i + 1) {
-            if (!ctx.Root().Has(dynKeys[i])) {
-                JsonValue v = await dynFns[i]();
-                ctx.Set(dynKeys[i], v);
+    }
+
+    private void SnapshotGlobals(bool hasStatic, bool hasDyn,
+                                 List<string> staticKeys, List<JsonValue> staticVals,
+                                 List<string> dynKeys, List<ThemeGlobalFn> dynFns) {
+        ThemeRwLock lk = this.rw;
+        lk.EnterRead();
+        try {
+            if (hasStatic) {
+                int sc = this.staticGlobals.Count();
+                for (int i = 0; i < sc; i = i + 1) {
+                    staticKeys.Add(this.staticGlobals.KeyAt(i));
+                    staticVals.Add(this.staticGlobals.ValAt(i));
+                }
             }
+            if (hasDyn) {
+                foreach (string k in this.globalProviders) {
+                    ThemeGlobalFn fn = null;
+                    if (this.globalProviders.TryGetValue(k, out fn) && fn != null) {
+                        dynKeys.Add(k);
+                        dynFns.Add(fn);
+                    }
+                }
+            }
+        } finally {
+            lk.ExitRead();
         }
+    }
+
+    private ThemeQueryFn LookupQuery(string name) {
+        if (Atomic.Load(ref this.queryCount, MemoryOrder.Acquire) == 0L) { return null; }
+        ThemeQueryFn qfn = null;
+        ThemeRwLock lk = this.rw;
+        lk.EnterRead();
+        try {
+            this.queries.TryGetValue(name, out qfn);
+        } finally {
+            lk.ExitRead();
+        }
+        return qfn;
     }
 
     private async string RenderFile(string fullPath, ThemeData ctx, int depth, bool autoEscape) {
@@ -320,7 +385,7 @@ public class ThemeEngine {
             if (nd.filters != null) {
                 for (int i = 0; i < nd.filters.Count; i = i + 1) {
                     ThemeFilterCall fc = nd.filters[i];
-                    if (fc.name.ToLower() == "raw" || fc.name.ToLower() == "safe") {
+                    if (ThemeEngine.IsRawOrSafe(fc.name)) {
                         hasRawFilter = true;
                         continue;
                     }
@@ -369,10 +434,7 @@ public class ThemeEngine {
         }
         if (k == ThemeNodeKind.Query) {
             if (nd.varName.Length == 0 || nd.text.Length == 0) { return; }
-            ThemeQueryFn qfn = null;
-            lock (this.gate) {
-                this.queries.TryGetValue(nd.text, out qfn);
-            }
+            ThemeQueryFn qfn = this.LookupQuery(nd.text);
             if (qfn == null) {
                 ctx.SetLocal(nd.varName, JsonValue.NewArray());
                 return;
@@ -431,6 +493,30 @@ public class ThemeEngine {
                 ctx.PopScope();
             }
         }
+    }
+
+    private static bool IsRawOrSafe(string name) {
+        if (name == null) { return false; }
+        int n = name.Length;
+        if (n == 3) {
+            char c0 = name[0];
+            char c1 = name[1];
+            char c2 = name[2];
+            return (c0 == 'r' || c0 == 'R')
+                && (c1 == 'a' || c1 == 'A')
+                && (c2 == 'w' || c2 == 'W');
+        }
+        if (n == 4) {
+            char c0 = name[0];
+            char c1 = name[1];
+            char c2 = name[2];
+            char c3 = name[3];
+            return (c0 == 's' || c0 == 'S')
+                && (c1 == 'a' || c1 == 'A')
+                && (c2 == 'f' || c2 == 'F')
+                && (c3 == 'e' || c3 == 'E');
+        }
+        return false;
     }
 
     private JsonValue EvalExpr(string expr, ThemeData ctx) {
