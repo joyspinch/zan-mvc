@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading;
 using Zan.Json;
 
 namespace Zan.Mvc.Theme;
@@ -8,31 +9,58 @@ namespace Zan.Mvc.Theme;
 // 模板管道过滤器注册表与内置 CMS/Blog 过滤器集合。
 public class ThemeFilters {
     private Dictionary<string, ThemeFilterFn> custom;
-    private object gate;
+    private ThemeRwLock rw;
+    private long customCount;
 
     public ThemeFilters() {
         this.custom = new Dictionary<string, ThemeFilterFn>();
-        this.gate = new object();
+        this.rw = new ThemeRwLock();
+        this.customCount = 0L;
+    }
+
+    private static string NormalizeKeyFast(string name) {
+        int n = name.Length;
+        if (n == 0) { return name; }
+        if ((name[0] & 255) <= 32 || (name[n - 1] & 255) <= 32) {
+            return name.Trim().ToLower();
+        }
+        for (int i = 0; i < n; i = i + 1) {
+            int c = name[i] & 255;
+            if (c >= 65 && c <= 90) { return name.ToLower(); }
+        }
+        return name;
     }
 
     public void Register(string name, ThemeFilterFn fn) {
         if (name == null || name.Length == 0 || fn == null) { return; }
-        lock (this.gate) {
-            this.custom[name.ToLower()] = fn;
+        string k = ThemeFilters.NormalizeKeyFast(name);
+        ThemeRwLock lk = this.rw;
+        lk.EnterWrite();
+        try {
+            this.custom[k] = fn;
+            Atomic.Store(ref this.customCount, (long)this.custom.Count, MemoryOrder.Release);
+        } finally {
+            lk.ExitWrite();
         }
     }
 
     public string Apply(string name, string value, string arg, JsonValue rawVal) {
         if (name == null || name.Length == 0) { return value != null ? value : ""; }
-        string key = name.Trim().ToLower();
+        string key = ThemeFilters.NormalizeKeyFast(name);
         string s = value != null ? value : "";
         string a = arg != null ? arg : "";
 
-        ThemeFilterFn fn = null;
-        lock (this.gate) {
-            this.custom.TryGetValue(key, out fn);
+        if (Atomic.Load(ref this.customCount, MemoryOrder.Acquire) != 0L) {
+            ThemeFilterFn fn = null;
+            ThemeRwLock lk = this.rw;
+            lk.EnterRead();
+            try {
+                this.custom.TryGetValue(key, out fn);
+            } finally {
+                lk.ExitRead();
+            }
+            if (fn != null) { return fn(s, a); }
         }
-        if (fn != null) { return fn(s, a); }
 
         if (key == "escape" || key == "e") { return ThemeFilters.HtmlEscape(s); }
         if (key == "upper") { return s.ToUpper(); }
@@ -71,11 +99,12 @@ public class ThemeFilters {
         }
         if (first < 0) { return s; }
         StringBuilder sb = new StringBuilder(len + 16);
+        nint sp = (nint)s;
         int start = 0;
         for (int i = first; i < len; i = i + 1) {
             int b = s[i] & 255;
             if (b == 34 || b == 38 || b == 39 || b == 60 || b == 62) {
-                if (i > start) { sb.Append(s.Substring(start, i - start)); }
+                if (i > start) { sb.Append(new StringView(sp + (nint)start, i - start)); }
                 if (b == 34) { sb.Append("&quot;"); }
                 else if (b == 38) { sb.Append("&amp;"); }
                 else if (b == 39) { sb.Append("&#39;"); }
@@ -84,7 +113,7 @@ public class ThemeFilters {
                 start = i + 1;
             }
         }
-        if (len > start) { sb.Append(s.Substring(start, len - start)); }
+        if (len > start) { sb.Append(new StringView(sp + (nint)start, len - start)); }
         return sb.ToString();
     }
 

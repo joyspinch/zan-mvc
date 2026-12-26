@@ -82,14 +82,14 @@ public class ThemeRegistry {
     private string defaultTheme;
     private string activeTheme;
     private Dictionary<string, ThemeManifest> manifests;
-    private object gate;
+    private ThemeRwLock rw;
 
     public ThemeRegistry(string themesDir, string defaultTheme = "default") {
         this.themesDir = ThemeRegistry.TrimTrailingSlash(themesDir != null ? themesDir : "themes");
         this.defaultTheme = (defaultTheme != null && defaultTheme.Length > 0) ? defaultTheme : "default";
         this.activeTheme = this.defaultTheme;
         this.manifests = new Dictionary<string, ThemeManifest>();
-        this.gate = new object();
+        this.rw = new ThemeRwLock();
         this.Reload();
     }
 
@@ -97,27 +97,39 @@ public class ThemeRegistry {
     public string DefaultTheme() { return this.defaultTheme; }
 
     public string ActiveTheme() {
-        lock (this.gate) {
+        ThemeRwLock lk = this.rw;
+        lk.EnterRead();
+        try {
             return this.activeTheme;
+        } finally {
+            lk.ExitRead();
         }
     }
 
     // 运行期热换肤：原子切换当前激活主题（支持热扫描新解压进来的主题目录）。
     public bool SetActive(string themeId) {
         if (!ThemeRegistry.IsSafeThemeId(themeId)) { return false; }
-        lock (this.gate) {
+        ThemeRwLock lk = this.rw;
+        lk.EnterWrite();
+        try {
             if (!this.manifests.ContainsKey(themeId)) {
                 this.ScanLocked();
             }
             if (!this.manifests.ContainsKey(themeId)) { return false; }
             this.activeTheme = themeId;
             return true;
+        } finally {
+            lk.ExitWrite();
         }
     }
 
     public void Reload() {
-        lock (this.gate) {
+        ThemeRwLock lk = this.rw;
+        lk.EnterWrite();
+        try {
             this.ScanLocked();
+        } finally {
+            lk.ExitWrite();
         }
     }
 
@@ -137,31 +149,43 @@ public class ThemeRegistry {
 
     public ThemeManifest Get(string themeId) {
         if (themeId == null || themeId.Length == 0) { return null; }
-        lock (this.gate) {
+        ThemeRwLock lk = this.rw;
+        lk.EnterRead();
+        try {
             ThemeManifest m = null;
             if (this.manifests.TryGetValue(themeId, out m)) { return m; }
             return null;
+        } finally {
+            lk.ExitRead();
         }
     }
 
     public ThemeManifest ActiveManifest() {
-        lock (this.gate) {
+        ThemeRwLock lk = this.rw;
+        lk.EnterRead();
+        try {
             ThemeManifest m = null;
             if (this.manifests.TryGetValue(this.activeTheme, out m)) { return m; }
             if (this.manifests.TryGetValue(this.defaultTheme, out m)) { return m; }
             return null;
+        } finally {
+            lk.ExitRead();
         }
     }
 
     public List<ThemeManifest> ListAll() {
         List<ThemeManifest> list = new List<ThemeManifest>();
-        lock (this.gate) {
+        ThemeRwLock lk = this.rw;
+        lk.EnterRead();
+        try {
             foreach (string k in this.manifests) {
                 ThemeManifest m = null;
                 if (this.manifests.TryGetValue(k, out m) && m != null) {
                     list.Add(m);
                 }
             }
+        } finally {
+            lk.ExitRead();
         }
         return list;
     }
@@ -170,7 +194,9 @@ public class ThemeRegistry {
     public List<ThemeManifest> ResolveChain() {
         List<ThemeManifest> chain = new List<ThemeManifest>();
         List<string> seen = new List<string>();
-        lock (this.gate) {
+        ThemeRwLock lk = this.rw;
+        lk.EnterRead();
+        try {
             string cur = this.activeTheme;
             int guard = 0;
             while (cur != null && cur.Length > 0 && guard < 8) {
@@ -191,6 +217,8 @@ public class ThemeRegistry {
                     chain.Add(def);
                 }
             }
+        } finally {
+            lk.ExitRead();
         }
         return chain;
     }
