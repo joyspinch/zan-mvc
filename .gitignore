@@ -22,3 +22,4 @@ zan_crash.log
 *.lib
 *.pdb
 *.DS_Store
+.zan-cache/
