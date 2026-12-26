@@ -189,11 +189,18 @@ public class AdminUiProtocol {
 
     /* 通用列表分页数据信封（单遍零中间字符串流式直出）：{ total, data: [...] } */
     public static void WriteListData(Controller c, int total, string rowsArrayJson) {
+        WriteListData(c, total, rowsArrayJson, "");
+    }
+
+    public static void WriteListData(Controller c, int total, string rowsArrayJson, string summaryArrayJson) {
         JsonWriter w = new JsonWriter();
         StartEnvelope(w, OkCode, 200, "ok");
         w.Obj("data");
         w.WriteProperty("total", total);
         w.WriteRawProperty("data", rowsArrayJson != null && rowsArrayJson.Length > 0 ? rowsArrayJson : "[]");
+        if (summaryArrayJson != null && summaryArrayJson.Length > 0) {
+            w.WriteRawProperty("Summary", summaryArrayJson);
+        }
         w.EndObj();
         w.WriteEndObject();
         c.Json(w.ToString());
