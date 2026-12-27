@@ -100,7 +100,7 @@ public class Mailer {
                 return MailResult.Fail("SMTP 端口不受支持");
             }
         } else {
-            ExternalTarget mt = ExternalTarget.Parse("https://" + host);
+            ExternalTarget? mt = ExternalTarget.Parse("https://" + host);
             if (mt == null || !ExternalTargetPolicy.IsAllowedTarget(mt, false, false)) {
                 return MailResult.Fail("SMTP 主机不在公网允许列表");
             }
@@ -119,7 +119,7 @@ public class Mailer {
             return MailResult.Fail("邮件参数包含非法控制字符");
         }
 
-        TcpClient tcp = await TcpClient.ConnectAsync(host, port, 8000);
+        TcpClient? tcp = await TcpClient.ConnectAsync(host, port, 8000);
         if (tcp == null) { return MailResult.Fail("无法连接邮件服务器"); }
 
         MailSession s = new MailSession();
@@ -129,7 +129,7 @@ public class Mailer {
         if (direct) {
             TlsContext ctx = TlsContext.CreateClient();
             if (ctx == null) { s.Close(); return MailResult.Fail("TLS 初始化失败"); }
-            TlsStream stream = await TlsStream.ConnectAsync(ctx, tcp.GetSocket(), host);
+            TlsStream? stream = await TlsStream.ConnectAsync(ctx, tcp.GetSocket(), host);
             if (stream == null) { s.Close(); return MailResult.Fail("TLS 握手失败"); }
             s.tls = stream;
         }
@@ -155,7 +155,7 @@ public class Mailer {
             if (!Is(up, "220")) { return MailResult.Fail("邮件服务器拒绝 STARTTLS"); }
             TlsContext ctx = TlsContext.CreateClient();
             if (ctx == null) { return MailResult.Fail("TLS 初始化失败"); }
-            TlsStream stream = await TlsStream.ConnectAsync(ctx, s.tcp.GetSocket(), host);
+            TlsStream? stream = await TlsStream.ConnectAsync(ctx, s.tcp.GetSocket(), host);
             if (stream == null) { return MailResult.Fail("TLS 握手失败"); }
             s.tls = stream;
             string again = await s.Say("EHLO zanweb");

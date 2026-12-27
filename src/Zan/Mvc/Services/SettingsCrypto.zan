@@ -27,7 +27,7 @@ public class SettingsCrypto {
         byte[]? iv = RandomNumberGenerator.GetBytes(12);
         if (iv == null) { throw new InvalidOperationException("Settings encryption IV failed"); }
         byte[] tag = new byte[16];
-        byte[] cipher = AesGcm.Encrypt(key, 32, iv, Aad, Aad.Length, plain, plain.Length, tag);
+        byte[]? cipher = AesGcm.Encrypt(key, 32, iv, Aad, Aad.Length, plain, plain.Length, tag);
         if (cipher == null) { throw new InvalidOperationException("Settings encryption failed"); }
         byte[] packed = new byte[12 + cipher.Length + 16];
         Buffer.BlockCopy(iv, 0, packed, 0, 12);
@@ -58,7 +58,7 @@ public class SettingsCrypto {
         Buffer.BlockCopy(packed, 12 + cipherLen, tag, 0, 16);
         byte[] key = AuthKeyUtil.Key();
         List<int> ok = new List<int>(); ok.Add(0);
-        byte[] plainBytes = AesGcm.Decrypt(key, 32, iv, Aad, Aad.Length, cipher, cipherLen, tag, ok);
+        byte[]? plainBytes = AesGcm.Decrypt(key, 32, iv, Aad, Aad.Length, cipher, cipherLen, tag, ok);
         if (ok[0] == 0 || plainBytes == null) {
             if (plainBytes != null && plainBytes.Length > 0) {
                 Buffer.Fill(plainBytes, 0, plainBytes.Length, (byte)0);

@@ -37,7 +37,7 @@ public class OidcService {
         if (rawUrl == null) { return null; }
         string s = rawUrl.Trim();
         if (s.Length == 0) { return null; }
-        ExternalTarget t = ExternalTarget.Parse(s);
+        ExternalTarget? t = ExternalTarget.Parse(s);
         if (t == null) { return null; }
         if (t.IsLoopback()) {
             if (!OidcService.AllowLocalHttp()) { return null; }

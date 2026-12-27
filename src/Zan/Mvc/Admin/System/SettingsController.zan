@@ -346,7 +346,7 @@ public class SettingsController : AdminController {
                     bool allowLocalMail = Environment.GetEnvironmentVariable("ZAN_MAIL_ALLOW_LOCAL") == "1"
                         && rawVal == "127.0.0.1";
                     if (!allowLocalMail) {
-                        ExternalTarget mt = ExternalTarget.Parse("https://" + rawVal);
+                        ExternalTarget? mt = ExternalTarget.Parse("https://" + rawVal);
                         if (mt == null || !ExternalTargetPolicy.IsAllowedTarget(mt, false, false)) {
                             this.Fail(400, "0004", "SMTP 主机仅支持公网域名或公网 IP（禁止回环与内网地址）");
                             return;
@@ -383,7 +383,7 @@ public class SettingsController : AdminController {
                 }
             } else if (s.name == SettingKeys.StorageEndpoint) {
                 if (rawVal.Length > 0) {
-                    ExternalTarget et = ExternalTarget.Parse(rawVal);
+                    ExternalTarget? et = ExternalTarget.Parse(rawVal);
                     bool allowLocalEp = Environment.GetEnvironmentVariable("ZAN_STORAGE_ALLOW_LOCAL") == "1"
                         && et != null && ExternalTargetPolicy.IsLocalTarget(et, true);
                     bool allowPrivEp = tenantId <= 0 && Cfg.Storage.allowPrivateEndpoint;
@@ -526,7 +526,7 @@ public class SettingsController : AdminController {
                     return;
                 }
                 if (ep.Length > 0) {
-                    ExternalTarget et = ExternalTarget.Parse(ep);
+                    ExternalTarget? et = ExternalTarget.Parse(ep);
                     if (et == null || (!Cfg.Storage.allowPrivateEndpoint && !ExternalTargetPolicy.IsAllowedTarget(et, false, false))) {
                         this.Fail(400, "0004", "对象存储 endpoint 格式非法或违反内网安全策略");
                         return;

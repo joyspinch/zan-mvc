@@ -27,7 +27,7 @@ public class AiEndpointPolicy {
         && url != "https://open.bigmodel.cn/api/paas/v4"
         && url != "https://api.moonshot.cn/v1"
         && url != "https://apihub.agnes-ai.com/v1") { return null; }
-        ExternalTarget target = ExternalTarget.Parse(url);
+        ExternalTarget? target = ExternalTarget.Parse(url);
         if (target == null || !ExternalTargetPolicy.IsAllowedTarget(target, false, false)
         || target.Canonical() != url) { return null; }
         return target;
@@ -43,7 +43,7 @@ public class AiEndpointPolicy {
     }
 
     private static ExternalTarget ParseLocalTarget(string url) {
-        ExternalTarget target = ExternalTarget.Parse(url);
+        ExternalTarget? target = ExternalTarget.Parse(url);
         if (target == null || !ExternalTargetPolicy.IsLocalTarget(target, true)) { return null; }
         string canonical = target.Canonical();
         if (canonical == "http://127.0.0.1:11434/v1") { return target; }

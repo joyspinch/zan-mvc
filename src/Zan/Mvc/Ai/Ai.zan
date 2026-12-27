@@ -285,7 +285,7 @@ public class Ai {
             return await CompleteRawFor(tenantId, systemPrompt, userPrompt);
         }
         if (!safeImg.StartsWith("data:image/")) {
-            ExternalTarget imgTarget = ExternalTarget.Parse(safeImg);
+            ExternalTarget? imgTarget = ExternalTarget.Parse(safeImg);
             if (imgTarget == null || !ExternalTargetPolicy.IsAllowedTarget(imgTarget, false, false)) {
                 return AiReply.Bad("图片地址须为公网 HTTPS 或 data:image/*");
             }

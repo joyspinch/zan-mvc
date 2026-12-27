@@ -59,7 +59,7 @@ public class AuthToken {
         if (iv == null) { return ""; }
         byte[] tag = new byte[16];
         string aad = "zan.auth.cookie.v1";
-        byte[] cipher = AesGcm.Encrypt(key, 32, iv, aad, aad.Length,
+        byte[]? cipher = AesGcm.Encrypt(key, 32, iv, aad, aad.Length,
             plain, plain.Length, tag);
         if (cipher == null) { return ""; }
         byte[] packed = new byte[12 + cipher.Length + 16];
@@ -120,7 +120,7 @@ public class AuthToken {
         byte[] key = Key();
         List<int> ok = new List<int>(); ok.Add(0);
         string aad = "zan.auth.cookie.v1";
-        byte[] plainBytes = AesGcm.Decrypt(key, 32, iv, aad, aad.Length,
+        byte[]? plainBytes = AesGcm.Decrypt(key, 32, iv, aad, aad.Length,
             cipher, cipherLen, tag, ok);
         if (ok[0] == 0 || plainBytes == null) { return false; }
         string plain = plainBytes.ToStr(0, cipherLen);
