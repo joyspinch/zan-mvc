@@ -284,10 +284,9 @@ public abstract class CrudScreenController : AdminController {
     /* 列表数据（adminUI 契约 POST /list）：分页行 JSON + total + 可选 summary 汇总卡片。 */
     public virtual async Task DoListData() {
         CrudConf conf = this.Def();
-        await this.ResolveDicts(conf);
-        ListPage lp = conf.Build(false);
         if (!this.DataReady()) { return; }
-        List<OrmCond> conds = lp.Collect(this);
+        conf.Seal();
+        List<OrmCond> conds = ListPage.CollectFilters(conf.fs, this);
         long total = await this.CountRows(conf, conds);
         ListQuery q = this.PagedAny();
         List<StrMap> rows = await this.LoadRows(conf, conds, q);
@@ -563,7 +562,6 @@ public abstract class CrudScreenController : AdminController {
         }
         int id = this.ResolveSingleId();
         if (id <= 0) { this.Fail(400, "0004", "缺少 id"); return; }
-        ListPage lp = conf.Build(false);
         DbResult r = await DbTable.Of(this.Held(), conf.table).ReadAsync("id", id);
         if (r == null || r.RowCount() == 0) { this.Fail(404, "0404", "记录不存在"); return; }
         if (!await this.RowAllowed(conf, r)) { this.Fail(404, "0404", "记录不存在"); return; }
@@ -571,7 +569,7 @@ public abstract class CrudScreenController : AdminController {
         if (why.Length > 0) { this.Fail(400, "0004", why); return; }
         List<int> allowed = new List<int>();
         allowed.Add(id);
-        await CrudOps.Delete(this, lp, allowed, conf.title + "·删除");
+        await CrudOps.DeleteRows(this, conf.table, allowed, conf.title + "·删除");
         await this.OnDeleted(id);
     }
 
@@ -579,7 +577,7 @@ public abstract class CrudScreenController : AdminController {
        目标行一律经单条 WhereIn 批量预载，消除逐行 ReadAsync 的 N+1 查询。 */
     public virtual async Task DoBatch() {
         CrudConf conf = this.Def();
-        await this.ResolveDicts(conf);
+        conf.Seal();
         string value = this.In("value");
         bool isDeleteOp = value.Length == 0;
         if (!await this.Can(isDeleteOp ? (int)PermBit.Delete : (int)PermBit.Update)) {
@@ -598,18 +596,18 @@ public abstract class CrudScreenController : AdminController {
         }
 
         if (isDeleteOp) {
-            ListPage delLp = conf.Build(false);
             for (int i = 0; i < checkedIds.Count; i = i + 1) {
                 string why = await this.OnDeleting(checkedIds[i]);
                 if (why.Length > 0) { this.Fail(400, "0004", why); return; }
             }
-            await CrudOps.Delete(this, delLp, checkedIds, conf.title + "·批量删除");
+            await CrudOps.DeleteRows(this, conf.table, checkedIds, conf.title + "·批量删除");
             for (int i = 0; i < checkedIds.Count; i = i + 1) {
                 await this.OnDeleted(checkedIds[i]);
             }
             return;
         }
 
+        await this.ResolveDicts(conf);
         ListPage lp = conf.Build(true);
         string batchField = this.In("field").Trim();
         if (batchField.Length == 0) { batchField = conf.toggleField; }
@@ -677,9 +675,8 @@ public abstract class CrudScreenController : AdminController {
             this.Fail(403, "0403", "无导出权限"); return;
         }
         await this.ResolveDicts(conf);
-        ListPage lp = conf.Build(false);
         if (!this.DataReady()) { return; }
-        List<OrmCond> conds = lp.Collect(this);
+        List<OrmCond> conds = ListPage.CollectFilters(conf.fs, this);
         int cap = conf.maxExportRows > 0 ? conf.maxExportRows : 5000;
         if (cap > 50000) { cap = 50000; }
 
@@ -1143,7 +1140,7 @@ public abstract class CrudScreenController : AdminController {
     }
 
     /* 行 → JSON 数组：按显式键集序列化，值全部文本（NULL 一律空串）。 */
-    private static void WriteRows(JsonWriter w, List<StrMap> rows, List<string> keys) {
+    internal static void WriteRows(JsonWriter w, List<StrMap> rows, List<string> keys) {
         w.WriteStartArray();
         for (int i = 0; i < rows.Count; i = i + 1) {
             w.WriteStartObject();

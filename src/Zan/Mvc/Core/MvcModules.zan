@@ -10,8 +10,9 @@ namespace Zan.Mvc.Core;
 public class MvcModules {
     private static object syncLock = new object();
     private static List<MvcModule> modules = new List<MvcModule>();
-    private static HashSet<string> appliedNames = new HashSet<string>();
-    private static HashSet<int> appliedUnnamed = new HashSet<int>();
+    private static int configured = 0;
+    private static bool configuring = false;
+    private static bool failed = false;
 
     public static void Register(MvcModule module) {
         if (module == null) { return; }
@@ -44,35 +45,41 @@ public class MvcModules {
 
     public static void Clear() {
         lock (syncLock) {
+            if (configuring) { throw new InvalidOperationException("模块装配中，不能清空注册表"); }
             modules.Clear();
-            appliedNames.Clear();
-            appliedUnnamed.Clear();
+            configured = 0;
+            failed = false;
         }
     }
 
     /* 幂等应用全部已注册模块的 Models / Configure / SeedAsync（由 Boot.Run 在 Schema.Ensure 前调用）。 */
     public static void ApplyConfigure() {
+        // Register 已按名称去重，列表只追加。回调可注册新模块，留给下一轮处理。
         List<MvcModule> pending = new List<MvcModule>();
         lock (syncLock) {
-            for (int i = 0; i < modules.Count; i = i + 1) {
-                MvcModule m = modules[i];
-                string name = m.Name();
-                if (name != null && name.Length > 0) {
-                    if (!appliedNames.Add(name)) { continue; }
-                } else {
-                    if (!appliedUnnamed.Add(i)) { continue; }
-                }
-                pending.Add(m);
+            if (failed) { throw new InvalidOperationException("模块装配曾失败，请重新启动应用"); }
+            if (configuring) { throw new InvalidOperationException("模块装配中，不能重复调用"); }
+            for (int i = configured; i < modules.Count; i = i + 1) {
+                pending.Add(modules[i]);
             }
+            configuring = true;
         }
-        for (int i = 0; i < pending.Count; i = i + 1) {
-            MvcModule m = pending[i];
-            Meta[] models = m.Models();
-            if (models != null && models.Length > 0) {
-                Schema.AddModels(models);
+        bool complete = false;
+        try {
+            for (int i = 0; i < pending.Count; i = i + 1) {
+                MvcModule m = pending[i];
+                Schema.AddModels(m.Models());
+                m.Configure();
+                Schema.AddSeeder(m.SeedAsync);
             }
-            m.Configure();
-            Schema.AddSeeder(m.SeedAsync);
+            complete = true;
+        } finally {
+            // 模型、种子和业务回调可能已经生效，异常后不能静默继续或重放。
+            lock (syncLock) {
+                configuring = false;
+                failed = !complete;
+                if (complete) { configured = configured + pending.Count; }
+            }
         }
     }
 

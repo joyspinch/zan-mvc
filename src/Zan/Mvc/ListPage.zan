@@ -303,9 +303,13 @@ public class ListPage {
        全部项）不算条件。时间两端独立——只填一端就只出半开区间。走
        In：adminUI 系前端以 JSON 体提交筛选，自研壳走表单编码。 */
     public List<OrmCond> Collect(AppController c) {
+        return CollectFilters(this.fs, c);
+    }
+
+    internal static List<OrmCond> CollectFilters(List<ListFilter> filters, AppController c) {
         List<OrmCond> out_ = new List<OrmCond>();
-        for (int i = 0; i < this.fs.Count; i = i + 1) {
-            ListFilter f = this.fs[i];
+        for (int i = 0; i < filters.Count; i = i + 1) {
+            ListFilter f = filters[i];
             if (f.type == "text") {
                 string v = c.In(f.name).Trim();
                 if (v.Length > 0) {

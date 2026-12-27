@@ -1,0 +1,52 @@
+using System;
+using Zan.Mvc.Core;
+
+class TestModule : MvcModule {
+    public string key = "";
+    public int calls = 0;
+    public bool fail = false;
+
+    public override string Name() { return this.key; }
+
+    public override void Configure() {
+        this.calls++;
+        if (this.fail) { throw new Exception("configure failed"); }
+    }
+}
+
+class Program {
+    static void Main() {
+        MvcModules.Clear();
+        TestModule a = new TestModule();
+        a.key = "a";
+        TestModule duplicate = new TestModule();
+        duplicate.key = "a";
+        MvcModules.Register(a);
+        MvcModules.Register(duplicate);
+        MvcModules.ApplyConfigure();
+        MvcModules.ApplyConfigure();
+        if (a.calls != 1 || duplicate.calls != 0) { throw new Exception("named module replayed"); }
+
+        TestModule b = new TestModule();
+        TestModule c = new TestModule();
+        b.fail = true;
+        MvcModules.Register(b);
+        MvcModules.Register(c);
+        bool failed = false;
+        try { MvcModules.ApplyConfigure(); }
+        catch (Exception ex) { failed = ex.Message == "configure failed"; }
+        if (!failed) { throw new Exception("lost configure error"); }
+        b.fail = false;
+        bool refused = false;
+        try { MvcModules.ApplyConfigure(); }
+        catch (InvalidOperationException) { refused = true; }
+        if (!refused || a.calls != 1 || b.calls != 1 || c.calls != 0) {
+            throw new Exception("partially configured modules reused");
+        }
+        MvcModules.Clear();
+        MvcModules.Register(c);
+        MvcModules.ApplyConfigure();
+        if (c.calls != 1) { throw new Exception("clear did not reset module state"); }
+        Console.WriteLine("mvc modules ok");
+    }
+}

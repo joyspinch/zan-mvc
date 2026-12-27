@@ -67,8 +67,12 @@ public class CrudOps {
        缓存失效）是业务语义，留在调用方——本方法只对声明的主表负责。 */
     public static async void Delete(AdminController c, ListPage lp,
                              List<int> allowed, string title) {
+        await DeleteRows(c, lp.TableName(), allowed, title);
+    }
+
+    internal static async void DeleteRows(AdminController c, string table, List<int> allowed, string title) {
         if (allowed.Count == 0) { c.Fail(400, "0004", "未选择记录"); return; }
-        int n = await DbTable.Of(c.Held(), lp.TableName()).Query()
+        int n = await DbTable.Of(c.Held(), table).Query()
             .WhereIn("id", allowed)
             .ExecuteDeleteAsync();
         await c.Note(title, Convert.ToString(allowed.Count) + " 条", n > 0, "");
