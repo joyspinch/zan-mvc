@@ -245,15 +245,21 @@ partial class MvcRoutesGenerator {
             handleRef = handler;
         } else {
             code.Append("    static async void " + handler + "(HttpContext ctx) {\n"
-                + "        await __AttrRoutes.RunSyncActionAsync(new " + type + "(), ctx, " + Quote(view + "." + name)
+                + "        Controller? pending = __AttrRoutes.TakePendingController(ctx);\n"
+                + "        Controller inst = pending != null ? pending : new " + type + "();\n"
+                + "        await __AttrRoutes.RunSyncActionAsync(inst, ctx, " + Quote(view + "." + name)
                 + ", " + (readOnly ? "true" : "false") + ", " + (transaction ? "true" : "false") + ", " + wrapper
                 + ", " + (lifecycleKind != 0 ? "true" : "false") + ");\n    }\n");
             handleRef = handler;
-            if (!transaction && lifecycleKind != 0) {
+            if (!transaction && lifecycleKind == 1) {
+                code.Append("    static void " + syncHandler + "(HttpContext ctx) {\n"
+                    + "        __AttrRoutes.RunDirectSyncAction(new " + type + "(), ctx, "
+                    + (readOnly ? "true" : "false") + ", " + wrapper + ");\n    }\n");
+                syncChain = ".SyncAction(" + syncHandler + ")";
+            } else if (!transaction && lifecycleKind != 0) {
                 code.Append("    static bool " + syncHandler + "(HttpContext ctx) {\n"
                     + "        return __AttrRoutes.TryRunSyncAction(new " + type + "(), ctx, "
-                    + Quote(view + "." + name) + ", " + (readOnly ? "true" : "false") + ", "
-                    + (lifecycleKind == 1 ? "true" : "false") + ", " + wrapper + ");\n    }\n");
+                    + Quote(view + "." + name) + ", " + (readOnly ? "true" : "false") + ", false, " + wrapper + ");\n    }\n");
                 syncChain = ".Sync(" + syncHandler + ")";
             }
         }
