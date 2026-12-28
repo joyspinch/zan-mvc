@@ -14,7 +14,7 @@ namespace Zan.Mvc;
 
 /* /api 下 JSON 端点基类：统一返回 {code, msg, data, traceId} 响应信封。拒绝时以 HTTP 状态码或业务错误码直接拒绝（绝不重定向到登录表单）。*/
 public abstract class ApiController : AppController {
-    private SysUser noteUser;
+    private SysUser? noteUser = null;
     private bool noteUserLoaded;
 
     /* 获取当前请求的 TraceId（从请求头或响应头获取）。*/
@@ -172,9 +172,10 @@ public abstract class ApiController : AppController {
                 this.noteUser = null;
             }
         }
-        if (this.noteUser != null) {
-            userId = this.noteUser.id;
-            username = this.noteUser.username;
+        SysUser? nu = this.noteUser;
+        if (nu != null) {
+            userId = nu.id;
+            username = nu.username;
         }
         await AdminSession.WriteNote(db, this.Ctx(), this.Tenant(),
             this.TenantId(), userId, username, title, target, ok, message);

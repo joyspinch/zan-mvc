@@ -17,7 +17,7 @@ public class SysJobLog : RowView {
     public int jobId;
 
     [Column(StringLength = 64)]
-    public string jobName;
+    public string jobName = "";
 
     /* 执行开始的秒级时间。 */
     public long startedAt;
@@ -27,7 +27,7 @@ public class SysJobLog : RowView {
     public int ok;
 
     [Column(StringLength = 255)]
-    public string message;
+    public string message = "";
 
     /* 视图行自述投影：执行日志行共用的键集。 */
     public void ToRow(StrMap row) {

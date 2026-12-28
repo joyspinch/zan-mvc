@@ -1,4 +1,5 @@
 using System;
+using Zan.Data;
 using Zan.Data.Orm;
 
 
@@ -9,25 +10,26 @@ namespace Zan.Mvc.Services;
 
 /* 应用服务根：Db、Cache、ZanSql ORM 与外部 HTTP 客户端连接池由 main.zan 一次性装配并通过构造注入（依赖注入，无惰性静态发现）。单例通过 Use() 安装，通过 Current() 读取。*/
 public class AppServices {
-    static AppServices current;
+    static AppServices? current = null;
 
     DbContext db;
     CacheContext cache;
-    IZanSql zsql;
+    IZanSql? zsql;
     EndpointHttpPool httpPool;
 
     public AppServices(DbContext db, CacheContext cache) {
         this.db = db;
         this.cache = cache;
         this.httpPool = new EndpointHttpPool();
-        if (db != null && db.Pool() != null) {
-            this.zsql = ZanSql.FromPool(db.Pool());
+        DbPool? p = db != null ? db.Pool() : null;
+        if (p != null) {
+            this.zsql = ZanSql.FromPool(p);
         } else {
             this.zsql = null;
         }
     }
 
-    public AppServices(DbContext db, CacheContext cache, IZanSql zsql) {
+    public AppServices(DbContext db, CacheContext cache, IZanSql? zsql) {
         this.db = db;
         this.cache = cache;
         this.zsql = zsql;
@@ -35,32 +37,35 @@ public class AppServices {
     }
 
     public void SetAsCurrent() {
-        if (current != null && current != this && current.httpPool != null) {
-            current.httpPool.Close();
+        AppServices? prev = current;
+        if (prev != null && prev != this && prev.httpPool != null) {
+            prev.httpPool.Close();
         }
         current = this;
-        if (this.Orm() != null) {
-            ZanSql.SetDefault(this.Orm());
+        IZanSql? orm = this.Orm();
+        if (orm != null) {
+            ZanSql.SetDefault(orm);
             ZanSql.SetProvider(delegate() {
-                AppServices s = AppServices.Current();
+                AppServices? s = AppServices.Current();
                 if (s == null) { return null; }
                 return s.Orm();
             });
         }
     }
 
-    public static void Use(AppServices services) {
+    public static void Use(AppServices? services) {
         if (services != null) {
             services.SetAsCurrent();
         } else {
-            if (current != null && current.httpPool != null) {
-                current.httpPool.Close();
+            AppServices? prev = current;
+            if (prev != null && prev.httpPool != null) {
+                prev.httpPool.Close();
             }
             current = null;
         }
     }
 
-    public static AppServices Current() {
+    public static AppServices? Current() {
         return current;
     }
 
@@ -72,7 +77,7 @@ public class AppServices {
         return this.cache;
     }
 
-    public IZanSql Orm() {
+    public IZanSql? Orm() {
         return this.zsql;
     }
 

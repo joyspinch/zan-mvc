@@ -42,7 +42,7 @@ public class AuthToken {
         return Issue(uid, tokenVersion, now, null);
     }
 
-    public static string Issue(string uid, int tokenVersion, int now, Dictionary<string, string> claims) {
+    public static string Issue(string uid, int tokenVersion, int now, Dictionary<string, string>? claims) {
         if (!Ready() || uid == null || uid.Length == 0) { return ""; }
         for (int ui = 0; ui < uid.Length; ui = ui + 1) {
             int uc = uid[ui] & 255;
@@ -71,7 +71,7 @@ public class AuthToken {
         return EncodeUrl(packed, packed.Length);
     }
 
-    private static string EncodeClaims(Dictionary<string, string> claims) {
+    private static string EncodeClaims(Dictionary<string, string>? claims) {
         if (claims == null || claims.Count == 0) { return ""; }
         StringBuilder sb = new StringBuilder();
         foreach (string k in claims) {
@@ -86,7 +86,7 @@ public class AuthToken {
         return sb.ToString();
     }
 
-    private static void DecodeClaims(string raw, Dictionary<string, string> outClaims) {
+    private static void DecodeClaims(string raw, Dictionary<string, string>? outClaims) {
         if (outClaims == null || raw == null || raw.Length == 0) { return; }
         List<string> pairs = raw.Split("&");
         for (int i = 0; i < pairs.Count; i = i + 1) {
@@ -102,7 +102,7 @@ public class AuthToken {
     }
 
     private static bool TryDecryptPayload(string token, out string uid, out int carriedVersion,
-                                          Dictionary<string, string> outClaims) {
+                                          Dictionary<string, string>? outClaims) {
         uid = "";
         carriedVersion = -1;
         if (!Ready() || token == null || token.Length < 50 || token.Length > 2048) { return false; }
@@ -154,12 +154,12 @@ public class AuthToken {
     }
 
     /* 解密并校验签名及有效期（免二次查库），供请求上下文提取已验证声明。 */
-    public static bool ParseClaims(string token, string expectedUid, Dictionary<string, string> outClaims) {
+    public static bool ParseClaims(string token, string expectedUid, Dictionary<string, string>? outClaims) {
         int carried = -1;
         return ParseClaimsWithVersion(token, expectedUid, out carried, outClaims);
     }
 
-    public static bool ParseClaimsWithVersion(string token, string expectedUid, out int carriedVersion, Dictionary<string, string> outClaims) {
+    public static bool ParseClaimsWithVersion(string token, string expectedUid, out int carriedVersion, Dictionary<string, string>? outClaims) {
         string parsedUid = "";
         carriedVersion = -1;
         if (!TryDecryptPayload(token, out parsedUid, out carriedVersion, outClaims)) { return false; }
@@ -174,7 +174,7 @@ public class AuthToken {
         return await ResolveClaims(token, null);
     }
 
-    public static async string ResolveClaims(string token, Dictionary<string, string> outClaims) {
+    public static async string ResolveClaims(string token, Dictionary<string, string>? outClaims) {
         string uid = "";
         int carried = -1;
         if (!TryDecryptPayload(token, out uid, out carried, outClaims)) { return ""; }

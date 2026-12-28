@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading;
 using Zan.Json;
 using Zan.Net;
@@ -15,20 +16,21 @@ public class MetricsCluster {
     public static const int FreshSeconds = 30;
     private static const int MaxWorkers = 64;
 
-    private static SharedTable liveTable = null;
+    private static SharedTable? liveTable = null;
     private static object liveLock = new object();
 
     public static bool Open() {
         lock (liveLock) {
-            if (liveTable != null && liveTable.IsOpen()) { return true; }
+            SharedTable? cur = liveTable;
+            if (cur != null && cur.IsOpen()) { return true; }
             long h = Worker.InheritedHandle(ShareLive);
             bool attach = h != 0 || ProcessHost.IsWorker();
             if (attach && h == 0) { return false; }
-            SharedTable t = null;
+            SharedTable? t = null;
             try {
                 if (attach) {
                     t = SharedTable.Attach(h);
-                    if (!t.IsOpen()) { return false; }
+                    if (t == null || !t.IsOpen()) { return false; }
                 } else {
                     t = new SharedTable("", MaxWorkers);
                     t.KeySize(16);
@@ -39,6 +41,7 @@ public class MetricsCluster {
                     if (!t.CreateAnonymous()) { return false; }
                     Worker.ShareHandle(ShareLive, t.OsHandle());
                 }
+                if (t == null) { return false; }
                 t.Label("web mvc metrics live");
                 liveTable = t;
                 t = null;
@@ -50,7 +53,8 @@ public class MetricsCluster {
     }
 
     private static bool EnsureOpen() {
-        if (liveTable != null && liveTable.IsOpen()) { return true; }
+        SharedTable? cur = liveTable;
+        if (cur != null && cur.IsOpen()) { return true; }
         return Open();
     }
 
@@ -76,30 +80,34 @@ public class MetricsCluster {
 
     /* 覆写本 worker 的共享内存实时行（快照 + 时序），零 DB 写入。 */
     public static async void Publish() {
-        WebApp app = WebHost.Current();
+        WebApp? app = WebHost.Current();
         if (app == null || !EnsureOpen()) { return; }
+        SharedTable? tbl = liveTable;
+        if (tbl == null) { return; }
         string k = WorkerKey(ProcessHost.WorkerId());
-        bool _p = liveTable.SetInt(k, "pid", (long)ProcessHost.Pid());
-        bool _u = liveTable.SetInt(k, "updated", (long)WebApp.NowSeconds());
-        bool _s1 = liveTable.SetString(k, "snapshot", app.MetricsJson());
-        bool _s2 = liveTable.SetString(k, "series", app.MetricsSeriesJson(120));
+        bool _p = tbl.SetInt(k, "pid", (long)ProcessHost.Pid());
+        bool _u = tbl.SetInt(k, "updated", (long)WebApp.NowSeconds());
+        bool _s1 = tbl.SetString(k, "snapshot", app.MetricsJson());
+        bool _s2 = tbl.SetString(k, "series", app.MetricsSeriesJson(120));
     }
 
     /* 读取所有 worker 发布的指定列（snapshot 或 series）及年龄，可选时效过滤。 */
     public static async List<LiveRow> LiveRows(string col, int maxAgeSec) {
         List<LiveRow> outp = new List<LiveRow>();
         if (!EnsureOpen()) { return outp; }
+        SharedTable? tbl = liveTable;
+        if (tbl == null) { return outp; }
         long now = (long)WebApp.NowSeconds();
         long cut = now - (long)maxAgeSec;
         bool fresh = maxAgeSec > 0;
         string colName = col == "series" ? "series" : "snapshot";
         for (int wid = 0; wid < MaxWorkers; wid = wid + 1) {
             string k = WorkerKey(wid);
-            if (!liveTable.Exists(k)) { continue; }
-            long upd = liveTable.GetInt(k, "updated");
+            if (!tbl.Exists(k)) { continue; }
+            long upd = tbl.GetInt(k, "updated");
             if (upd <= 0L) { continue; }
             if (fresh && upd < cut) { continue; }
-            string json = liveTable.GetString(k, colName);
+            string json = tbl.GetString(k, colName);
             if (json.Length == 0) { continue; }
             LiveRow w = new LiveRow();
             w.worker = wid;
@@ -113,7 +121,7 @@ public class MetricsCluster {
 
     /* 合并所有 worker 的快照，追加 workers/processes/worker_list 字段。 */
     public static async string SnapshotJson() {
-        WebApp app = WebHost.Current();
+        WebApp? app = WebHost.Current();
         await Publish();  // 本 worker 始终保持最新
         List<LiveRow> rows = await LiveRows("snapshot", 0);
         List<JsonDoc> ms = new List<JsonDoc>();
@@ -121,17 +129,17 @@ public class MetricsCluster {
         int live = 0;
         for (int i = 0; i < rows.Count; i = i + 1) {
             LiveRow w = rows[i];
-            JsonDoc m = JsonDoc.Parse(w.json);
+            JsonDoc? m = JsonDoc.Parse(w.json);
             if (m == null) { continue; }
             ms.Add(m);
             kept.Add(w);
             if (w.age <= (long)FreshSeconds) { live = live + 1; }
         }
 
-        string own = app.MetricsJson();
+        string own = app != null ? app.MetricsJson() : "{}";
         if (ms.Count <= 1) {
             /* 单进程场景：自身快照即服务器全貌。 */
-            JsonDoc ownDoc = JsonDoc.Parse(own);
+            JsonDoc? ownDoc = JsonDoc.Parse(own);
             if (ownDoc == null) { return own; }
             List<JsonDoc> self = new List<JsonDoc>();
             self.Add(ownDoc);
@@ -314,7 +322,7 @@ public class MetricsCluster {
         int p = doc.FirstChild(arr);
         for (int i = 0; i < count && p >= 0; i = i + 1) {
             string k = doc.StrAt(doc.Get(p, itemKey), "");
-            ClusterTopEntry hit = null;
+            ClusterTopEntry? hit = null;
             for (int j = 0; j < merged.Count; j = j + 1) {
                 if (merged[j].key == k) { hit = merged[j]; break; }
             }
@@ -388,10 +396,10 @@ public class MetricsCluster {
 
     /* 合并秒级时序：请求/错误相加，延迟按请求数加权，p95/max 取最值，CPU/RSS 相加。 */
     public static async string SeriesJson(int seconds) {
-        WebApp app = WebHost.Current();
+        WebApp? app = WebHost.Current();
         List<LiveRow> rows = await LiveRows("series",
             FreshSeconds);
-        if (rows.Count <= 1) { return app.MetricsSeriesJson(seconds); }
+        if (rows.Count <= 1) { return app != null ? app.MetricsSeriesJson(seconds) : "{\"points\":[]}"; }
         int want = seconds;
         if (want <= 0) { want = 120; }
         long[] req = new long[want];
@@ -407,7 +415,7 @@ public class MetricsCluster {
         int[] rssSamples = new int[want];
         int merged = 0;
         for (int i = 0; i < rows.Count; i = i + 1) {
-            JsonDoc s = JsonDoc.Parse(rows[i].json);
+            JsonDoc? s = JsonDoc.Parse(rows[i].json);
             if (s == null) { continue; }
             int pts = s.Get("points");
             if (pts < 0 || s.KindAt(pts) != 4) { continue; }
@@ -447,7 +455,7 @@ public class MetricsCluster {
                 p = s.NextSibling(p);
             }
         }
-        if (merged <= 1) { return app.MetricsSeriesJson(seconds); }
+        if (merged <= 1) { return app != null ? app.MetricsSeriesJson(seconds) : "{\"points\":[]}"; }
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
         w.WriteProperty("step_ms", 1000L);

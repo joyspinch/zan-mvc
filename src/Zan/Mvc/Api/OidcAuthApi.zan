@@ -37,7 +37,7 @@ public class OidcAuthApi : ApiController {
     [Route("/api/auth/oidc/meta")]
     [Description("OIDC单点登录元数据")]
     public async void Meta() {
-        IDbConnection db = await this.Conn();
+        IDbConnection? db = await this.Conn();
         int tenantId = this.Tenant().hostTenantId;
         OidcConfig cfg = db != null ? await OidcService.LoadConfigAsync(db, tenantId) : new OidcConfig();
         JsonWriter w = new JsonWriter();
@@ -58,7 +58,7 @@ public class OidcAuthApi : ApiController {
             this.FailJson(503, "Service Unavailable", 503, "请先配置至少 32 位 [auth].secret", "null");
             return;
         }
-        IDbConnection db = await this.Conn();
+        IDbConnection? db = await this.Conn();
         if (db == null) {
             this.FailJson(503, "Service Unavailable", 503, "数据库不可用", "null");
             return;
@@ -147,7 +147,7 @@ public class OidcAuthApi : ApiController {
             return;
         }
 
-        IDbConnection db = await this.Conn();
+        IDbConnection? db = await this.Conn();
         if (db == null) {
             this.FailJson(503, "Service Unavailable", 503, "数据库不可用", "null");
             return;
@@ -171,20 +171,21 @@ public class OidcAuthApi : ApiController {
             return;
         }
 
-        OidcIdentity ident = null;
+        OidcIdentity ident = new OidcIdentity();
         string uiErr = await OidcService.FetchUserInfoAsync(cfg, accessToken, out ident);
-        if (uiErr.Length > 0 || ident == null) {
+        if (uiErr.Length > 0 || ident.sub.Length == 0) {
             this.FailJson(401, "Unauthorized", 401, uiErr.Length > 0 ? uiErr : "获取 OIDC 用户信息失败", "null");
             return;
         }
 
         OidcProvisionResult prov = await OidcService.ResolveOrProvisionUserAsync(db, tenantId, cfg, ident);
-        if (prov.user == null) {
+        SysUser? provUser = prov.user;
+        if (provUser == null) {
             this.FailJson(prov.httpStatus, prov.httpStatus == 403 ? "Forbidden" : "Unauthorized",
                 prov.httpStatus, prov.error, "null");
             return;
         }
-        SysUser user = prov.user;
+        SysUser user = provUser;
 
         Dictionary<string, string> claims = new Dictionary<string, string>();
         claims["cid"] = Convert.ToString(user.tenantId);

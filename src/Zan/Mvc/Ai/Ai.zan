@@ -112,7 +112,7 @@ public class Ai {
         bool needDaily = limit > 0;
         if (!needBilling && !needHook && !needDaily) { return ""; }
 
-        IDbConnection db = await AuthUser.Lease();
+        IDbConnection? db = await AuthUser.Lease();
         if (db == null) {
             return (needDaily || needBilling) ? "配额服务暂不可用，请稍后再试" : "";
         }
@@ -141,7 +141,7 @@ public class Ai {
 
     private static async void SettleTenantBilling(int tenantId, string endpoint, string modelCode, string rawResponseJson, int promptChars, int completionChars, bool isPerRequest) {
         if (tenantId <= 0 || !MvcHooks.HasAiBillingSettles()) { return; }
-        IDbConnection db = await AuthUser.Lease();
+        IDbConnection? db = await AuthUser.Lease();
         if (db == null) { return; }
         try {
             StrMap ownSettings = await Settings.OwnAllForConn(db, tenantId);
@@ -155,7 +155,7 @@ public class Ai {
 
     /* 解析有效的 AI 运行配置：tenantId > 0 时若租户自配了 ai.baseUrl 但未配 ai.apiKey，
        绝不继承平台 ai.apiKey（防止平台主密钥被发往租户指定的其他网关）；其余字段在非自建池时继承平台 AI 算力池。 */
-    private static async StrMap ResolveEffectiveMapFor(IDbConnection db, int tenantId) {
+    private static async StrMap ResolveEffectiveMapFor(IDbConnection? db, int tenantId) {
         if (tenantId <= 0) {
             return await Settings.AllForConn(db, 0);
         }
@@ -241,8 +241,9 @@ public class Ai {
         c.model = cfg.Get(SettingKeys.AiModel).Trim();
         string temp = cfg.Get(SettingKeys.AiTemperature).Trim();
         c.temp = temp.Length > 0 ? temp : "0.3";
-        c.ep = AiEndpoint.Parse(baseUrl);
-        if (c.ep == null) { c.error = "服务地址不合法"; return c; }
+        AiEndpoint? parsedEp = AiEndpoint.Parse(baseUrl);
+        if (parsedEp == null) { c.error = "服务地址不合法"; return c; }
+        c.ep = parsedEp;
         c.error = await CheckTenantQuotaForModel(tenantId, c.model, false);
         return c;
     }
@@ -340,7 +341,7 @@ public class Ai {
         if (imgModel.Length == 0) {
             return AiImageReply.Bad("当前 AI 供应商未配置生图模型（ai.imageModel）");
         }
-        AiEndpoint ep = AiEndpoint.Parse(baseUrl);
+        AiEndpoint? ep = AiEndpoint.Parse(baseUrl);
         if (ep == null) { return AiImageReply.Bad("服务地址不合法"); }
         string quotaErr = await CheckTenantQuotaForModel(tenantId, imgModel, true);
         if (quotaErr.Length > 0) { return AiImageReply.Bad(quotaErr); }
@@ -363,7 +364,7 @@ public class Ai {
         string raw = res.body;
         if (raw == null || raw.Length == 0) { return AiImageReply.Bad("生图服务没有返回内容"); }
 
-        JsonDoc doc = null;
+        JsonDoc? doc = null;
         try {
             doc = JsonDoc.Parse(raw);
         } catch (Exception) {
@@ -411,7 +412,7 @@ public class Ai {
         if (embedModel.Length == 0) {
             return AiEmbedReply.Bad("当前 AI 供应商未配置向量模型（ai.embedModel）");
         }
-        AiEndpoint ep = AiEndpoint.Parse(baseUrl);
+        AiEndpoint? ep = AiEndpoint.Parse(baseUrl);
         if (ep == null) { return AiEmbedReply.Bad("服务地址不合法"); }
         string quotaErr = await CheckTenantQuotaForModel(tenantId, embedModel, false);
         if (quotaErr.Length > 0) { return AiEmbedReply.Bad(quotaErr); }
@@ -433,7 +434,7 @@ public class Ai {
         string raw = res.body;
         if (raw == null || raw.Length == 0) { return AiEmbedReply.Bad("向量服务没有返回内容"); }
 
-        JsonDoc doc = null;
+        JsonDoc? doc = null;
         try {
             doc = JsonDoc.Parse(raw);
         } catch (Exception) {
@@ -482,7 +483,7 @@ public class Ai {
         w.WriteProperty("role", "system");
         w.WriteProperty("content", agent.prompt);
         w.WriteEndObject();
-        JsonDoc hist = null;
+        JsonDoc? hist = null;
         try {
             hist = JsonDoc.Parse(historyJson);
         } catch (Exception e) {
@@ -567,7 +568,7 @@ public class Ai {
         string raw = res.body;
         if (raw == null || raw.Length == 0) { return AiReply.Bad("AI 服务没有返回内容"); }
 
-        JsonDoc root = null;
+        JsonDoc? root = null;
         try {
             root = JsonDoc.Parse(raw);
         } catch (Exception e) {
@@ -731,7 +732,7 @@ public class Ai {
         if (!line.StartsWith("data:")) { return AiStreamFrame.Skip(); }
         string payload = line.Substring(5).Trim();
         if (payload.Length == 0 || payload == "[DONE]") { return AiStreamFrame.Skip(); }
-        JsonDoc doc = null;
+        JsonDoc? doc = null;
         try {
             doc = JsonDoc.Parse(payload);
         } catch (Exception e) {
@@ -795,13 +796,13 @@ public class Ai {
     /* 读取服务商 /models 端点返回的模型列表。 */
     public static async List<string> Models(string baseUrl, string key) {
         List<string> ids = new List<string>();
-        AiEndpoint ep = AiEndpoint.Parse(baseUrl);
+        AiEndpoint? ep = AiEndpoint.Parse(baseUrl);
         if (ep == null) { return ids; }
         AiHttpRes res = await SendPooledJsonAsync(ep, "GET", "/models", key, "");
         if (res.error.Length > 0) { return ids; }
         string raw = res.body;
         if (raw == null || raw.Length == 0) { return ids; }
-        JsonDoc root = null;
+        JsonDoc? root = null;
         try {
             root = JsonDoc.Parse(raw);
         } catch (Exception e) {
@@ -869,7 +870,7 @@ public class Ai {
         if (Ai.ContainsForbiddenSqlToken(norm)) {
             return AiReply.Bad("仅允许纯列定义 CREATE TABLE，禁止 AS SELECT / 子查询 / ATTACH / PRAGMA / 危险函数");
         }
-        IDbConnection db = await AuthUser.Lease();
+        IDbConnection? db = await AuthUser.Lease();
         if (db == null) { return AiReply.Bad("数据库不可用"); }
         try {
             int _n = await db.ExecuteAsync(s);
@@ -928,7 +929,7 @@ public class Ai {
 
 internal class AiCallCtx {
     public int tenantId;
-    public AiEndpoint ep;
+    public AiEndpoint ep = new AiEndpoint();
     public string key = "";
     public string model = "";
     public string temp = "0.3";

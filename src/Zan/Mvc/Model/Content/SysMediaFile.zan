@@ -22,18 +22,18 @@ public class SysMediaFile : RowView {
     public int tenantId = 0;
 
     [Column(StringLength = 255, IsNullable = false)]
-    public string name;
+    public string name = "";
 
     [Column(StringLength = 128, IsNullable = false)]
-    public string path;
+    public string path = "";
 
     [Column(StringLength = 16, IsNullable = false)]
-    public string ext;
+    public string ext = "";
 
     public long size;
 
     [Column(StringLength = 64)]
-    public string uploadedBy;
+    public string uploadedBy = "";
 
     public long createdAt;
 

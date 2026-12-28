@@ -19,9 +19,9 @@ public class HealthController : AppController {
     public async void Index() {
         long uptimeMs = 0L;
         long reqCount = 0L;
-        WebApp app = WebHost.Current();
+        WebApp? app = WebHost.Current();
         if (app != null) {
-            JsonDoc m = JsonDoc.Parse(app.MetricsJson());
+            JsonDoc? m = JsonDoc.Parse(app.MetricsJson());
             if (m != null) {
                 uptimeMs = m.PathLong("uptime_ms", 0L);
                 reqCount = m.PathLong("requests.count", 0L);

@@ -81,7 +81,7 @@ public class AdminUiAuthController : AdminController {
 
         this.Ctx().SetCookie(Cfg.Auth.cookieName, token, Cfg.Auth.ttlSeconds);
 
-        SysUser me = await AuthUser.ByUsernameInTenant(tenantId, user);
+        SysUser? me = await AuthUser.ByUsernameInTenant(tenantId, user);
         int userId = me != null ? me.id : 0;
         await RecordLogin(tenantId, user, userId, true, "管理后台登录");
         string nick = me != null && me.nickname.Length > 0 ? me.nickname : user;
@@ -150,7 +150,7 @@ public class AdminUiAuthController : AdminController {
             }
         }
 
-        SysUser me = null;
+        SysUser? me = null;
         if (this.DbReady()) {
             me = await this.Admin();
         }
@@ -183,9 +183,9 @@ public class AdminUiAuthController : AdminController {
         if (this.DbReady() && this.uid.Length > 0) {
             try {
                 SysSiteSettingDao dao = new SysSiteSettingDao(this.Held());
-                SysSiteSetting sTheme = await dao.ByTenantName(tid, "adminui.theme." + this.uid);
+                SysSiteSetting? sTheme = await dao.ByTenantName(tid, "adminui.theme." + this.uid);
                 if (sTheme != null && sTheme.value != null) { theme = sTheme.value; }
-                SysSiteSetting sCfg = await dao.ByTenantName(tid, "adminui.config." + this.uid);
+                SysSiteSetting? sCfg = await dao.ByTenantName(tid, "adminui.config." + this.uid);
                 if (sCfg != null && sCfg.value != null) { cfg = sCfg.value; }
             } catch (Exception _ex) {
                 /* 未初始化 sys_site_setting 时降级返回空串，前端回退本地默认主题。 */
@@ -215,7 +215,7 @@ public class AdminUiAuthController : AdminController {
             long now = WebApp.NowSeconds();
             try {
                 SysSiteSettingDao dao = new SysSiteSettingDao(this.Held());
-                SysSiteSetting existing = await dao.ByTenantName(tid, key);
+                SysSiteSetting? existing = await dao.ByTenantName(tid, key);
                 if (existing != null) {
                     int _u = await dao.UpdateValueById(existing.id, val, now);
                 } else {
@@ -257,7 +257,7 @@ public class AdminUiAuthController : AdminController {
     [Custom(Authorization = CustomAuthorization.Login)]
     [Description("校验并开启 TOTP 双因素认证")]
     public async void ShellMfaEnable() {
-        SysUser me = await this.RequireAuthedMfaUserAsync();
+        SysUser? me = await this.RequireAuthedMfaUserAsync();
         if (me == null) { return; }
         if (me.mfaEnabled == 1) {
             AdminUiProtocol.Error(this, 400, "0004", "请先验证并关闭现有双因素认证");
@@ -289,7 +289,7 @@ public class AdminUiAuthController : AdminController {
     [Custom(Authorization = CustomAuthorization.Login)]
     [Description("关闭 TOTP 双因素认证")]
     public async void ShellMfaDisable() {
-        SysUser me = await this.RequireAuthedMfaUserAsync();
+        SysUser? me = await this.RequireAuthedMfaUserAsync();
         if (me == null) { return; }
         string code = this.FirstIn("totpCode", "code");
         if (me.mfaEnabled == 1) {
@@ -314,8 +314,8 @@ public class AdminUiAuthController : AdminController {
         w.WriteProperty("CompanyName", ts.companyName != null ? ts.companyName : "");
     }
 
-    private async SysUser RequireAuthedMfaUserAsync() {
-        SysUser me = await this.Admin();
+    private async SysUser? RequireAuthedMfaUserAsync() {
+        SysUser? me = await this.Admin();
         if (me == null || !this.DbReady()) {
             AdminUiProtocol.Error(this, 401, "1001", "请先登录");
             return null;
@@ -379,8 +379,8 @@ public class AdminUiAuthController : AdminController {
             return;
         }
 
-        SysUser u = await this.FindResetUserAsync(tenantId, userName, email, rawEmail);
-        if (!MatchesResetUser(u, email)) {
+        SysUser? u = await this.FindResetUserAsync(tenantId, userName, email, rawEmail);
+        if (u == null || !MatchesResetUser(u, email)) {
             AdminUiProtocol.Ok(this, "sent", true);
             return;
         }
@@ -451,8 +451,8 @@ public class AdminUiAuthController : AdminController {
             return;
         }
 
-        SysUser u = await this.FindResetUserAsync(tenantId, userName, email, rawEmail);
-        if (!MatchesResetUser(u, email)) {
+        SysUser? u = await this.FindResetUserAsync(tenantId, userName, email, rawEmail);
+        if (u == null || !MatchesResetUser(u, email)) {
             await LoginThrottle.FailInTenantAsync(tenantId, throttleKey);
             await AdminSession.WriteNote(this.Held(), this.Ctx(), ts, tenantId,
                 0, email, "自助重设密码(API)", email, false, "未找到匹配账号");
@@ -475,7 +475,7 @@ public class AdminUiAuthController : AdminController {
         AdminUiProtocol.Ok(this, "reset", true);
     }
 
-    private static bool MatchesResetUser(SysUser u, string email) {
+    private static bool MatchesResetUser(SysUser? u, string email) {
         return u != null && u.status == AuthUser.Active && u.userType == 0
             && u.email != null && u.email.Trim().ToLower() == email;
     }
@@ -490,13 +490,13 @@ public class AdminUiAuthController : AdminController {
         if (clientIp.Length > 0) { await LoginThrottle.FailIpAsync(prefix + clientIp); }
     }
 
-    private async SysUser FindResetUserAsync(int tenantId, string userName, string email, string rawEmail) {
+    private async SysUser? FindResetUserAsync(int tenantId, string userName, string email, string rawEmail) {
         if (userName.Length > 0) {
             return await new SysUserDao(this.Held()).ByTenantUsername(tenantId, userName);
         }
-        IDbConnection db = this.Held();
+        IDbConnection? db = this.Held();
         if (db == null) { return null; }
-        SysUser u = await db.Select<SysUser>()
+        SysUser? u = await db.Select<SysUser>()
             .Where(a => a.tenantId == tenantId && a.email == email && a.userType == 0)
             .FirstAsync();
         if (u == null && rawEmail != email) {

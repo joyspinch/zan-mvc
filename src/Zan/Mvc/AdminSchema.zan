@@ -72,7 +72,7 @@ public class AdminSchema {
     /* 空库仅在明确配置强口令时创建引导账号（归属 tenantId=0 平台全域组织）；无配置则拒绝启动。*/
     public static async bool SeedAdmin(IZanSql fsql) {
         SysUserDao dao = new SysUserDao(fsql);
-        SysUser legacy = await dao.ByTenantUsername(0, "admin");
+        SysUser? legacy = await dao.ByTenantUsername(0, "admin");
         string password = Cfg.Auth.bootstrapPassword;
         if (legacy != null) {
             if (legacy.isSuper == 1 &&
@@ -100,13 +100,13 @@ public class AdminSchema {
         admin.createdAt = WebApp.NowSeconds();
         int _id = await fsql.Insert<SysUser>(admin).ExecuteIdentityAsync();
         if (_id <= 0) { return false; }
-        SysUser created = await dao.ByTenantUsername(0, "admin");
+        SysUser? created = await dao.ByTenantUsername(0, "admin");
         return created != null && created.id == _id && created.isSuper == 1;
     }
 
     private static async bool SeedRoles(IZanSql fsql) {
         SysRoleDao dao = new SysRoleDao(fsql);
-        SysRole admin = await dao.ByTenantCode(0, "admin");
+        SysRole? admin = await dao.ByTenantCode(0, "admin");
         if (admin == null) {
             int id = await AddRole(fsql, "系统管理员", "admin", 1,
                 "除超级管理员外的全部管理权限", DataScope.RoleAll);
@@ -370,11 +370,11 @@ public class AdminSchema {
     }
 
     public static async bool SyncRoleGrants(WebApp app) {
-        IDbConnection db = await AuthUser.Lease();
+        IDbConnection? db = await AuthUser.Lease();
         if (db == null) { return false; }
         IZanSql fsql = ZanSql.FromConnection(db);
         try {
-            SysRole admin = await fsql.Select<SysRole>()
+            SysRole? admin = await fsql.Select<SysRole>()
                 .Where(a => a.tenantId == 0 && a.code == "admin").FirstAsync();
             if (admin == null) { return true; }
 

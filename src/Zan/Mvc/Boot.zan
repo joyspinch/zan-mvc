@@ -25,7 +25,8 @@ namespace Zan.Mvc;
    组合根不随之变动。 */
 public partial class Boot {
     /* 应用侧经 Boot.OnRoutes 注册的路由表执行入口。 */
-    static RouteFn routes;
+    private static Meta[] emptyAppModels = new Meta[0];
+    static RouteFn? routes = null;
     /* 启动分层预设（默认 Admin 全量能力，可通过 Boot.UseApi() 切换为轻量 API 模式）。 */
     static MvcPreset preset = MvcPreset.Admin();
 
@@ -63,17 +64,17 @@ public partial class Boot {
 
     /* 注册路由表挂点。应用侧传调用 MvcRoutes.Register 的回调：
        Boot.OnRoutes(Program.RegisterRoutes); */
-    public static void OnRoutes(RouteFn fn) {
+    public static void OnRoutes(RouteFn? fn) {
         routes = fn;
     }
 
     /* 迁移与业务种子共用 Schema 的互斥租约和连接，不能在回调里另借连接。
        before 在自动建表和系统种子之前，after 在全部系统种子之后。 */
-    public static void OnBeforeSchema(SchemaHookFn fn) {
+    public static void OnBeforeSchema(SchemaHookFn? fn) {
         Schema.OnBeforeSchema(fn);
     }
 
-    public static void OnAfterSchema(SchemaHookFn fn) {
+    public static void OnAfterSchema(SchemaHookFn? fn) {
         Schema.OnAfterSchema(fn);
     }
 
@@ -85,9 +86,9 @@ public partial class Boot {
     }
 
     /* WebApp 应用侧接线挂点：调用时机见 AppFn 注释。 */
-    static AppFn appFn;
+    static AppFn? appFn = null;
 
-    public static void OnApp(AppFn fn) {
+    public static void OnApp(AppFn? fn) {
         appFn = fn;
     }
 
@@ -203,14 +204,18 @@ public partial class Boot {
         return "";
     }
 
-    static List<string> extraStaticDirs;
-    static List<string> resolvedStaticDirs;
+    static List<string>? extraStaticDirs = null;
+    static List<string>? resolvedStaticDirs = null;
 
     /* 注册基础静态资源目录（应用 Cfg.Server.staticDir 优先命中，缺失时再回退基础目录）。 */
     public static void AddStaticDir(string dir) {
         if (dir == null || dir.Length == 0) { return; }
-        if (extraStaticDirs == null) { extraStaticDirs = new List<string>(); }
-        extraStaticDirs.Add(dir);
+        List<string>? dirs = extraStaticDirs;
+        if (dirs == null) {
+            dirs = new List<string>();
+            extraStaticDirs = dirs;
+        }
+        dirs.Add(dir);
     }
 
     /* 生产环境默认即最优自适应基线：业务方无需手工填写大量防线参数，
@@ -257,8 +262,12 @@ public partial class Boot {
         return "";
     }
 
+    public static async int Run() {
+        return await Run(Boot.emptyAppModels);
+    }
+
     /* 引导并运行服务器；返回值即进程退出码（start/stop/restart 命令语义）。 */
-    public static async int Run(Meta[] appModels = null) {
+    public static async int Run(Meta[] appModels) {
         /* 进程需位于发布目录，按相对路径读取 config/views/wwwroot/数据库 */
         bool _cd = ProcessHost.UseAppDir("config/app.json");
         Cfg.Load("config/app.json");
@@ -281,9 +290,9 @@ public partial class Boot {
         /* 依赖注入：本机跨 Worker 热数据固定走 MvcTables（SharedTable），跨机分布式缓存/锁直连 RedisPool */
         bool _kv = MvcTables.Open();
         DbPool pool = Db.OpenPool();
-        DbPool readPool = Db.OpenReadOnlyPool();
+        DbPool? readPool = Db.OpenReadOnlyPool();
         DbContext db = (readPool != null) ? DbContext.Of(pool, readPool) : DbContext.Of(pool);
-        RedisPool redis = Db.OpenRedis();
+        RedisPool? redis = Db.OpenRedis();
         CacheContext cache = CacheContext.Of(redis);
         AppServices services = new AppServices(db, cache);
         AppServices.Use(services);
@@ -374,8 +383,9 @@ public partial class Boot {
             /* 通用前端 SPA 壳静态托管（如 adminUI/dist）：仅当 server.spaDir 配置且目录存在时生效。 */
             MountAdminSpa(app);
             /* 可换肤主题静态资源挂载（仅当应用通过 Boot.UseThemes / Theme.Configure 启用主题引擎时生效）。 */
-            if (Theme.Current() != null) {
-                Theme.Current().HotReload(!Cfg.IsProduction());
+            ThemeEngine? curTheme = Theme.Current();
+            if (curTheme != null) {
+                curTheme.HotReload(!Cfg.IsProduction());
                 Theme.Mount(app, "", Cfg.Server.staticMaxAge > 0 ? Cfg.Server.staticMaxAge : 86400);
             }
         } else {
@@ -428,11 +438,13 @@ public partial class Boot {
 
         /* 路由：编译期从控制器属性生成，优先应用侧 Boot.OnRoutes，否则使用 [ModuleInitializer] 自注册表 */
         MvcModules.ApplyApp(app);
-        if (appFn != null) {
-            appFn(app);
+        AppFn? afn = appFn;
+        if (afn != null) {
+            afn(app);
         }
-        if (routes != null) {
-            routes(app);
+        RouteFn? rfn = routes;
+        if (rfn != null) {
+            rfn(app);
         } else {
             __AttrRoutes.ApplyAutoRoutes(app);
         }
@@ -488,7 +500,7 @@ public partial class Boot {
                 bool _menuSynced = await MenuService.SyncRoutes(app);
             }
             if (!ProcessHost.IsWorker() && MvcHooks.HasPermissionsReadyHooks()) {
-                IDbConnection hookDb = await AuthUser.Lease();
+                IDbConnection? hookDb = await AuthUser.Lease();
                 if (hookDb != null) {
                     try { await MvcHooks.RunPermissionsReadyHooks(hookDb); }
                     finally { AuthUser.Give(hookDb); }
@@ -505,9 +517,11 @@ public partial class Boot {
             }
         }
         if (ready && !ProcessHost.IsWorker()) {
-            IZanSql orm = AuthUser.Orm();
-            try { await PermTable.LoadRolesWithRetry(orm, orm); }
-            catch (Exception ex) { Log.Warn("[rbac] initial role load failed: " + ex.Message); }
+            IZanSql? orm = AuthUser.Orm();
+            if (orm != null) {
+                try { await PermTable.LoadRolesWithRetry(orm, orm); }
+                catch (Exception ex) { Log.Warn("[rbac] initial role load failed: " + ex.Message); }
+            }
         }
     }
 

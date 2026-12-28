@@ -75,7 +75,7 @@ public class JobHost {
             await Reload();
         }
         long now = WebApp.NowSeconds();
-        List<int> dueIds = null;
+        List<int>? dueIds = null;
         lock (jobsLock) {
             for (int i = 0; i < jobs.Count; i = i + 1) {
                 SysJob j = jobs[i];
@@ -93,7 +93,8 @@ public class JobHost {
     }
 
     public static async void Reload() {
-        IZanSql fsql = AppServices.Current()?.Orm();
+        AppServices? sv = AppServices.Current();
+        IZanSql? fsql = sv != null ? sv.Orm() : null;
         if (fsql == null) { return; }
         try {
             List<SysJob> loaded = await fsql.Select<SysJob>()
@@ -110,10 +111,11 @@ public class JobHost {
 
 
     private static async void FireDue(int jobId, long now) {
-        IZanSql fsql = AppServices.Current()?.Orm();
+        AppServices? sv = AppServices.Current();
+        IZanSql? fsql = sv != null ? sv.Orm() : null;
         if (fsql == null) { return; }
         try {
-            SysJob j = await fsql.Select<SysJob>().WherePk(jobId).FirstAsync();
+            SysJob? j = await fsql.Select<SysJob>().WherePk(jobId).FirstAsync();
             if (j == null || j.enabled != 1) { return; }
             if (now - j.lastRunAt < j.intervalSec) { return; }
             int claimed = await Claim(fsql, j.id, j.lastRunAt, now, true);

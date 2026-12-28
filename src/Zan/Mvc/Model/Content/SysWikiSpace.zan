@@ -19,20 +19,20 @@ public class SysWikiSpace : RowView {
     public int tenantId = 0;
 
     [Column(StringLength = 64, IsNullable = false)]
-    public string name;
+    public string name = "";
 
     [Column(StringLength = 255)]
-    public string description;
+    public string description = "";
 
     [Column(StringLength = 32)]
-    public string icon;
+    public string icon = "";
 
     public int departmentId;
     public int sortOrder;
     public int status;
 
     [Column(StringLength = 64)]
-    public string createdBy;
+    public string createdBy = "";
 
     public long createdAt;
     public long updatedAt;

@@ -570,7 +570,7 @@ public class CoderController : AdminController {
         AiReply r = await Ai.CompleteRawFor(tid, DesignPrompt(),
             DesignAsk(t, desc, cols, dicts, tables));
         if (!r.ok) { this.Fail(400, "0005", r.text); return; }
-        JsonDoc root = DesignJson(r.text);
+        JsonDoc? root = DesignJson(r.text);
         if (root == null || root.KindAt(root.root) != 5) {
             this.Fail(400, "0005", "AI 返回的内容无法解析为字段设计，请重试或换个描述"); return;
         }
@@ -650,7 +650,7 @@ public class CoderController : AdminController {
             .Where(a => a.tableId == id).OrderBy(a => a.sortOrder).ToListAsync();
         if (cols.Count == 0) { this.Fail(400, "0004", "先添加字段"); return; }
         if (!Gen.Valid(t, cols)) { this.Fail(400, "0004", "表或字段设计不合法"); return; }
-        IDbConnection db = await this.Conn();
+        IDbConnection? db = await this.Conn();
         if (db == null) { this.Fail(503, "2001", "数据库不可用"); return; }
         if (t.migrated != 1 && await DbSchema.TableExistsAsync(db, t.tableName)) {
             this.Fail(409, "0004", "数据库中已存在同名表，不能由设计器接管"); return;
@@ -954,7 +954,7 @@ public class CoderController : AdminController {
     }
 
     /* 模型答语 → JSON 对象：剥掉可能的代码围栏与前后闲话，取首个 { 到末个 }。 */
-    private static JsonDoc DesignJson(string raw) {
+    private static JsonDoc? DesignJson(string raw) {
         int a = raw.IndexOf("{");
         int b = raw.LastIndexOf("}");
         if (a < 0 || b <= a) { return null; }

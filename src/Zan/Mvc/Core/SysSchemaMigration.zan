@@ -11,16 +11,16 @@ public class SysSchemaMigration {
     public int id;
 
     [Column(StringLength = 64)]
-    public string version;
+    public string version = "";
 
     [Column(StringLength = 160)]
-    public string name;
+    public string name = "";
 
     [Column(StringLength = 64)]
-    public string checksum;
+    public string checksum = "";
 
     [Column(StringLength = 16)]
-    public string status;
+    public string status = "";
 
     public long durationMs;
 

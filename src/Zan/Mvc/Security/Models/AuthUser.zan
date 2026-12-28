@@ -17,20 +17,23 @@ namespace Zan.Mvc.Security;
 
 public class AuthUser {
     private static const string RecoveryAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static SysDepartment emptyDept = new SysDepartment();
     /* 可登录账号的状态值。*/
     public static const int Active = 1;
 
     /* 为单次认证查询借出连接；token/权限解析在请求协程上运行（delegate 为 async），协程挂起而非阻塞 worker。null 表示数据库不可达，调用方一律降级为匿名。RBAC 阶段从共享权限表读，请求路径零查询。*/
-    public static async IDbConnection Lease() {
-        AppServices s = AppServices.Current();
-        if (s == null) { return null; }
-        return await s.Db().Acquire();
+    public static async IDbConnection? Lease() {
+        AppServices? s = AppServices.Current();
+        DbContext? sdb = s != null ? s.Db() : null;
+        if (sdb == null) { return null; }
+        return await sdb.Acquire();
     }
 
-    public static void Give(IDbConnection db) {
-        AppServices s = AppServices.Current();
-        if (s == null) { return; }
-        s.Db().Release(db);
+    public static void Give(IDbConnection? db) {
+        AppServices? s = AppServices.Current();
+        DbContext? sdb = s != null ? s.Db() : null;
+        if (sdb == null || db == null) { return; }
+        sdb.Release(db);
     }
 
     /* PBKDF2-HMAC-SHA256（stdlib Pbkdf2，默认 30 万轮 ≈ 0.17s/次，
@@ -62,21 +65,21 @@ public class AuthUser {
     }
 
     /* ZanSql 门面：认证单操作经门面逐次取还池连接，等价于一次性借还。*/
-    public static IZanSql Orm() {
-        AppServices s = AppServices.Current();
+    public static IZanSql? Orm() {
+        AppServices? s = AppServices.Current();
         if (s == null) { return null; }
         return s.Orm();
     }
 
-    public static async SysUser ByUsername(string username) {
+    public static async SysUser? ByUsername(string username) {
         return await new SysUserDao().ByUsername(username);
     }
 
-    public static async SysUser ByUsernameInTenant(int tenantId, string username) {
+    public static async SysUser? ByUsernameInTenant(int tenantId, string username) {
         return await new SysUserDao().ByTenantUsername(tenantId, username);
     }
 
-    public static async SysUser ById(string uid) {
+    public static async SysUser? ById(string uid) {
         int id = ToInt(uid);
         if (id <= 0) { return null; }
         return await new SysUserDao().ById(id);
@@ -97,7 +100,7 @@ public class AuthUser {
                                              string clientIp, string totpCode) {
         if (!await LoginThrottle.AllowedInTenantAsync(tenantId, username)) { return ""; }
         if (clientIp != null && clientIp.Length > 0 && !await LoginThrottle.AllowedIpAsync(clientIp)) { return ""; }
-        SysUser row = await ByUsernameInTenant(tenantId, username);
+        SysUser? row = await ByUsernameInTenant(tenantId, username);
         if (row == null || row.status != Active || row.userType != 0) {
             await RecordLoginFailAsync(tenantId, username, clientIp);
             return "";
@@ -129,7 +132,7 @@ public class AuthUser {
         claims["cid"] = Convert.ToString(row.tenantId);
         claims["acid"] = Convert.ToString(row.tenantId);
         if (MvcHooks.HasLoginGuards() || MvcHooks.HasLoginEvents() || MvcHooks.HasTokenClaimHooks()) {
-            IDbConnection db = await Lease();
+            IDbConnection? db = await Lease();
             if (db == null) {
                 if (MvcHooks.HasLoginGuards()) { return ""; }
             } else {
@@ -238,7 +241,7 @@ public class AuthUser {
         }
         if (!matched) { return false; }
 
-        IDbConnection db = await Lease();
+        IDbConnection? db = await Lease();
         if (db == null) { return false; }
         try {
             int uid = row.id;
@@ -262,14 +265,14 @@ public class AuthUser {
     /* 判断已核验密码正确的账号是否因尚未提交 TOTP 动态码而需要二阶段 MFA 挑战。 */
     public static async bool NeedsMfaChallenge(int tenantId, string username, string password) {
         if (username == null || username.Length == 0 || password == null || password.Length == 0) { return false; }
-        SysUser row = await ByUsernameInTenant(tenantId, username);
+        SysUser? row = await ByUsernameInTenant(tenantId, username);
         if (row == null || row.status != Active || row.userType != 0 || row.mfaEnabled != 1) { return false; }
         return Verify(password, row.passwordHash);
     }
 
     /* 认证以数据库中的持久化版本与状态为准，不使用进程内短 TTL 缓存。 */
     public static async int TokenVersion(string uid) {
-        SysUser row = await ById(uid);
+        SysUser? row = await ById(uid);
         if (row == null || row.status != Active) { return -1; }
         return row.tokenVersion;
     }
@@ -329,7 +332,7 @@ public class AuthUser {
         return await Allow(null, uid, action);
     }
 
-    public static async bool AllowInScope(string uid, string action, object scope) {
+    public static async bool AllowInScope(string uid, string action, object? scope) {
         if (scope == null) { return await Allow(uid, action); }
         return await Allow((IDbConnection)scope, uid, action);
     }
@@ -337,7 +340,7 @@ public class AuthUser {
     /* 带租约的权限解析：db 传调用方已持有的请求租约（Held()），角色
        未命中时的回填查询直接跑在它上面，不再二次借连接；传 null 则
        自行借还一次（调用方未持有任何连接时）。 */
-    public static async bool Allow(IDbConnection db, string uid, string action) {
+    public static async bool Allow(IDbConnection? db, string uid, string action) {
         if (action.Length == 0) { return false; }
         long version = PermTable.UserVersion(uid);
         string roleIds = await RolesOf(db, uid);
@@ -351,7 +354,7 @@ public class AuthUser {
     }
 
     /* 带租约的按钮掩码：语义同 <see cref="Allow"/> 的带连接重载。 */
-    public static async int MaskOf(IDbConnection db, string uid, string screen) {
+    public static async int MaskOf(IDbConnection? db, string uid, string screen) {
         if (screen.Length == 0) { return 0; }
         long version = PermTable.UserVersion(uid);
         string roleIds = await RolesOf(db, uid);
@@ -369,7 +372,7 @@ public class AuthUser {
        并发数一旦达到池上限，「每人都持一条、每人都等第二条」就是
        循环等待，谁也不释放（实测过的全站假死形态）。db 为 null 才
        自行借还一次，此时本协程未持有任何连接，顺序借用是安全的。*/
-    public static async string RolesOf(IDbConnection db, string uid) {
+    public static async string RolesOf(IDbConnection? db, string uid) {
         int id = ToInt(uid);
         long version = PermTable.UserVersion(uid);
         if (id <= 0 || version == 0) { return ""; }
@@ -378,20 +381,23 @@ public class AuthUser {
         string hit = PermTable.UserRoles(uid);
         if (hit.Length > 0) { return hit; }
 
-        IDbConnection owned = null;
-        if (db == null) {
+        IDbConnection? owned = null;
+        IDbConnection activeConn;
+        if (db != null) {
+            activeConn = db;
+        } else {
             owned = await Lease();
             if (owned == null) { return ""; }
-            db = owned;
+            activeConn = owned;
         }
         try {
             if (PermTable.UserVersion(uid) != version) { return ""; }
-            SysUser me = await db.Select<SysUser>().WherePk(id).FirstAsync();
+            SysUser? me = await activeConn.Select<SysUser>().WherePk(id).FirstAsync();
             if (me == null || me.status != Active) { return ""; }
             if (me.isSuper == 1) {
                 return PermTable.SetUserIfCurrent(uid, true, "", version) ? "*" : "";
             }
-            string joined = await RoleIds(db, me);
+            string joined = await RoleIds(activeConn, me);
             return PermTable.SetUserIfCurrent(uid, false, joined, version) ? joined : "";
         } finally {
             if (owned != null) { Give(owned); }
@@ -418,8 +424,8 @@ public class AuthUser {
             int curId = dept;
             bool isDirect = true;
             while (curId > 0 && visited.Add(curId)) {
-                SysDepartment cur = null;
-                if (!deptById.TryGetValue(curId, out cur) || cur == null) { break; }
+                SysDepartment cur = AuthUser.emptyDept;
+                if (!deptById.TryGetValue(curId, out cur)) { break; }
                 int dId = cur.id;
                 List<SysDepartmentRole> byDept = await db.Select<SysDepartmentRole>()
                     .WhereEq(a => a.departmentId, dId).ToListAsync();

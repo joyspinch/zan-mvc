@@ -14,13 +14,13 @@ public class AiEndpointPolicy {
         return ParseRemoteTarget(url) != null;
     }
 
-    internal static ExternalTarget ParseAllowedTarget(string url) {
-        ExternalTarget remote = ParseRemoteTarget(url);
+    internal static ExternalTarget? ParseAllowedTarget(string url) {
+        ExternalTarget? remote = ParseRemoteTarget(url);
         if (remote != null) { return remote; }
         return ParseLocalTarget(url);
     }
 
-    private static ExternalTarget ParseRemoteTarget(string url) {
+    private static ExternalTarget? ParseRemoteTarget(string url) {
         if (url != "https://api.deepseek.com/v1"
         && url != "https://api.openai.com/v1"
         && url != "https://dashscope.aliyuncs.com/compatible-mode/v1"
@@ -42,12 +42,12 @@ public class AiEndpointPolicy {
         return ParseLocalTarget(url) != null;
     }
 
-    private static ExternalTarget ParseLocalTarget(string url) {
+    private static ExternalTarget? ParseLocalTarget(string url) {
         ExternalTarget? target = ExternalTarget.Parse(url);
         if (target == null || !ExternalTargetPolicy.IsLocalTarget(target, true)) { return null; }
         string canonical = target.Canonical();
         if (canonical == "http://127.0.0.1:11434/v1") { return target; }
-        string allowLocal = Environment.GetEnvironmentVariable("ZAN_AI_GATEWAY_ALLOW_LOCAL");
+        string? allowLocal = Environment.GetEnvironmentVariable("ZAN_AI_GATEWAY_ALLOW_LOCAL");
         if (allowLocal == "1" && canonical.StartsWith("http://127.0.0.1:") && canonical.EndsWith("/v1")) {
             return target;
         }

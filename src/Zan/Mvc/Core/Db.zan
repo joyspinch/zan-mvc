@@ -15,6 +15,10 @@ public delegate DbPool DbPoolFactoryFn(string sqlitePath, string host, int port,
 
 /* 数据库/Redis 启动引导，由 config/app.json 的 [database] 和 [cache] 段驱动。主进程调用 OpenPool/OpenRedis，注入 DbContext/CacheContext。内置支持 sqlite / mysql / mariadb / postgres / postgresql / kingbase / opengauss / sqlserver / mssql / odbc / oracle / dm，亦可通过 Db.RegisterDriver 注册自定义或扩展驱动。*/
 public class Db {
+    private static DbPool DummyDriver(string sqlitePath, string host, int port,
+        string name, string user, string password, string dsn, bool tls, int size) {
+        return SqliteConnector.Pool(":memory:", 1);
+    }
     private static object driverLock = new object();
     private static Dictionary<string, DbPoolFactoryFn> customDrivers = new Dictionary<string, DbPoolFactoryFn>();
 
@@ -30,11 +34,12 @@ public class Db {
             string name, string user, string password, string dsn, bool tls, int size) {
         if (size < 1) { size = 1; }
         string drv = driver != null ? driver.Trim().ToLower() : "sqlite";
-        DbPoolFactoryFn custom = null;
+        DbPoolFactoryFn custom = Db.DummyDriver;
+        bool hasCustom = false;
         lock (Db.driverLock) {
-            Db.customDrivers.TryGetValue(drv, out custom);
+            hasCustom = Db.customDrivers.TryGetValue(drv, out custom);
         }
-        if (custom != null) {
+        if (hasCustom) {
             return custom(sqlitePath, host, port, name, user, password, dsn, tls, size);
         }
         if (drv == "mysql" || drv == "mariadb") {
@@ -67,7 +72,7 @@ public class Db {
     }
 
     /* 若配置并启用了 [database.readOnly]，创建只读从库连接池；否则返回 null（上层自动回退复用主库池）。*/
-    public static DbPool OpenReadOnlyPool() {
+    public static DbPool? OpenReadOnlyPool() {
         if (!Cfg.Db.readOnly.enabled) { return null; }
         return BuildPool(Cfg.Db.readOnly.driver, Cfg.Db.readOnly.sqlitePath,
             Cfg.Db.readOnly.host, Cfg.Db.readOnly.port, Cfg.Db.readOnly.name,
@@ -84,7 +89,7 @@ public class Db {
     }
 
     /* 配置了 [redis].host 时直连创建 RedisPool，未配置返回 null（纯单机模式）。*/
-    public static RedisPool OpenRedis() {
+    public static RedisPool? OpenRedis() {
         string host = Cfg.Redis.host != null ? Cfg.Redis.host.Trim() : "";
         if (host.Length == 0) { return null; }
         RedisOptions opts = new RedisOptions();

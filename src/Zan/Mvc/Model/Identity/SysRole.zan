@@ -17,10 +17,10 @@ public class SysRole : RowView {
     public int tenantId;
 
     [Column(StringLength = 64, IsNullable = false)]
-    public string name;
+    public string name = "";
 
     [Column(StringLength = 64, IsNullable = false)]
-    public string code;
+    public string code = "";
 
     public int rank;
     public int status;
@@ -30,9 +30,9 @@ public class SysRole : RowView {
 
     /* dataScope=5 对应的部门，格式如 ",3,7,"，与 sys_user_role 集合缓存格式相同。用列而非关联表，按角色读为字符串，不按部门查询。 */
     [Column(StringLength = 255)]
-    public string scopeDepts;
+    public string scopeDepts = "";
 
-    public string description;
+    public string description = "";
     public long createdAt;
     public long updatedAt;
 

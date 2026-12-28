@@ -34,7 +34,9 @@ public class MetricsStore {
     private static int maxErrors = MaxErrors;
     private static int maxSqlShapes = MaxSqlShapes;
     public static const string OtherSql = "(其他语句)";
-    private static DbPool pool = null;
+    private static MinuteBucket emptyBucket = new MinuteBucket();
+    private static MetricSql emptySql = new MetricSql();
+    private static DbPool? pool = null;
     private static bool ready = false;
     private static bool flushing = false;
     /* 后台协程代号：Reset 递增，旧代 Loop 醒来即退出——否则停机/测试隔离后
@@ -66,20 +68,20 @@ public class MetricsStore {
         }
     }
 
-    public static DbPool Pool() { return pool; }
+    public static DbPool? Pool() { return pool; }
 
-    public static void UsePool(DbPool nextPool) { pool = nextPool; }
+    public static void UsePool(DbPool? nextPool) { pool = nextPool; }
 
     public static bool IsFlushActive() {
         lock (batchLock) { return flushActive; }
     }
 
-    public static void EnqueueBucket(MinuteBucket bucket) {
+    public static void EnqueueBucket(MinuteBucket? bucket) {
         if (bucket == null) { return; }
         lock (batchLock) { buckets.Add(bucket); }
     }
 
-    public static void EnqueueSql(MetricSql sql) {
+    public static void EnqueueSql(MetricSql? sql) {
         if (sql == null) { return; }
         lock (batchLock) { sqlBuckets.Add(sql); }
     }
@@ -96,7 +98,7 @@ public class MetricsStore {
 
     public static int RouteDiagnosticEvery() {
         if (configuredRouteEvery >= 0) { return configuredRouteEvery; }
-        string configured = Environment.GetEnvironmentVariable("ZAN_ROUTE_DIAGNOSTICS_EVERY");
+        string? configured = Environment.GetEnvironmentVariable("ZAN_ROUTE_DIAGNOSTICS_EVERY");
         int every = 0;
         if (configured != null && int.TryParse(configured, out every) && every >= 0) {
             return every;
@@ -109,9 +111,11 @@ public class MetricsStore {
         if (!Cfg.Metrics.enabled) { return false; }
         string drv = Cfg.Metrics.driver != null ? Cfg.Metrics.driver.Trim().ToLower() : "sqlite";
         if (drv == "primary") {
-            AppServices sv = AppServices.Current();
-            if (sv != null && sv.Db() != null && sv.Db().Pool() != null) {
-                pool = sv.Db().Pool();
+            AppServices? sv = AppServices.Current();
+            DbContext? svDb = sv != null ? sv.Db() : null;
+            DbPool? svPool = svDb != null ? svDb.Pool() : null;
+            if (svPool != null) {
+                pool = svPool;
             } else {
                 pool = Db.OpenPool();
             }
@@ -119,7 +123,7 @@ public class MetricsStore {
             Db.EnsureFileDir(Cfg.Metrics.path);
             pool = SqliteConnector.Pool(Cfg.Metrics.path, 1);
         }
-        IDbConnection db = await Lease();
+        IDbConnection? db = await Lease();
         if (db == null) { return false; }
         try {
             if (db.GetProvider() == DbProvider.SQLite) {
@@ -143,19 +147,21 @@ public class MetricsStore {
         return true;
     }
 
-    public static async IDbConnection Lease() {
-        if (pool == null) { return null; }
-        IDbConnection db = await pool.AcquireAsync();
+    public static async IDbConnection? Lease() {
+        DbPool? p = pool;
+        if (p == null) { return null; }
+        IDbConnection? db = await p.AcquireAsync();
         if (db == null || !db.IsConnected()) {
-            pool.Release(db);
+            p.Release(db);
             return null;
         }
         return db;
     }
 
-    public static void Give(IDbConnection db) {
-        if (pool == null || db == null) { return; }
-        pool.Release(db);
+    public static void Give(IDbConnection? db) {
+        DbPool? p = pool;
+        if (p == null || db == null) { return; }
+        p.Release(db);
     }
 
     /* 截断到分钟的 epoch 秒。 */
@@ -231,7 +237,7 @@ public class MetricsStore {
         }
     }
 
-    public static void RecordRouteDiagnostics(RequestTrace trace) {
+    public static void RecordRouteDiagnostics(RequestTrace? trace) {
         if (!ready || configuredRouteEvery == 0 || trace == null) { return; }
         if (!routeDiagnostics.Record(trace, Minute((long)WebApp.NowSeconds()))) { return; }
         if (!flushing) {
@@ -242,8 +248,8 @@ public class MetricsStore {
     public static async string RouteDiagnostics(int hours, string method, string route) {
         int every = RouteDiagnosticEvery();
         bool available = ready;
-        IDbConnection db = null;
-        RouteDiagnosticReport report = null;
+        IDbConnection? db = null;
+        RouteDiagnosticReport? report = null;
         try {
             if (available) { db = await Lease(); }
             /* Holding the only metrics lease keeps a local commit from moving rows
@@ -259,6 +265,9 @@ public class MetricsStore {
             }
         } finally {
             Give(db);
+        }
+        if (report == null) {
+            report = new RouteDiagnosticReport(hours, Minute((long)WebApp.NowSeconds()), method, route);
         }
         return report.ToJson(available && every > 0, every);
     }
@@ -375,7 +384,7 @@ public class MetricsStore {
 
     /* 在 batchLock 内、开始任何 await 之前合并；重试期间同键只留一行。 P95 与数据库冲突更新一致，取各摘取批次的最大值，而非重算分位数。 容量按每个队列限制，活动队列仍独立接收刷新期间的新记录。 */
     public static void MergeRetry() {
-        Dictionary<string, MinuteBucket> retryIdx = null;
+        Dictionary<string, MinuteBucket>? retryIdx = null;
         if (buckets.Count > 0) {
             retryIdx = new Dictionary<string, MinuteBucket>();
             for (int j = 0; j < retryBuckets.Count; j = j + 1) {
@@ -387,12 +396,13 @@ public class MetricsStore {
             MinuteBucket add = buckets[i];
             add.row.p95Us = HistP95(add.hist, add.row.calls,
                 add.row.maxUs);
-            MinuteBucket hit = null;
+            MinuteBucket hit = emptyBucket;
+            bool foundHit = false;
             string bkey = retryIdx != null ? BucketKey(add.row.minute, add.row.method, add.row.path) : "";
             if (retryIdx != null) {
-                retryIdx.TryGetValue(bkey, out hit);
+                foundHit = retryIdx.TryGetValue(bkey, out hit);
             }
-            if (hit == null) {
+            if (!foundHit) {
                 retryBuckets.Add(add);
                 if (retryIdx != null) { retryIdx[bkey] = add; }
             } else {
@@ -443,8 +453,8 @@ public class MetricsStore {
             errors = new List<MetricError>();
             sqlBuckets = new List<MetricSql>();
         }
-        IDbConnection db = null;
-        DbPool leasedPool = pool;
+        IDbConnection? db = null;
+        DbPool? leasedPool = pool;
         bool discard = false;
         int written = 0;
         try {
@@ -526,7 +536,9 @@ public class MetricsStore {
                     /* 先摘除池内租约并释放槽位；Close 自身抛错也不能
  把未知事务状态的连接回池或永久占住唯一槽位。 */
                     discard = true;
-                    leasedPool.core.Drop(db);
+                    if (leasedPool != null) {
+                        leasedPool.core.Drop(db);
+                    }
                     string rbMsg = rollbackEx != null && rollbackEx.Message != null ? rollbackEx.Message : "";
                     Console.WriteLine("[metrics] rollback failed: "
                         + rbMsg);
@@ -587,9 +599,9 @@ public class MetricsStore {
         await DeleteBefore<MetricRouteResource>(fsql, "minute", cut);
     }
 
-    private static async DbResult QueryMetricsAsync(string sql, DbParams prms) {
+    private static async DbResult? QueryMetricsAsync(string sql, DbParams prms) {
         if (!ready) { return null; }
-        IDbConnection db = await Lease();
+        IDbConnection? db = await Lease();
         if (db == null) { return null; }
         try {
             return await ZanSql.FromConnection(db).QueryAsync(sql, prms);
@@ -649,7 +661,7 @@ public class MetricsStore {
             + "WHERE day >= ? AND day <= ? "
             + "GROUP BY sql ORDER BY " + Convert.ToString(order)
             + " DESC LIMIT ?";
-        DbResult r = await QueryMetricsAsync(sql, new DbParams().AddLong(a0).AddLong(b0).AddInt(safeLimit));
+        DbResult? r = await QueryMetricsAsync(sql, new DbParams().AddLong(a0).AddLong(b0).AddInt(safeLimit));
         if (r == null) { return outp; }
         for (int i = 0; i < r.RowCount(); i = i + 1) {
             outp.Add(ReadSqlRow(r, i, a0));
@@ -686,8 +698,8 @@ public class MetricsStore {
                     if (cur == null || cur.day != today || cur.sql == null || cur.sql.Length == 0 || cur.slow <= 0L) {
                         continue;
                     }
-                    MetricSql hit = null;
-                    if (!merged.TryGetValue(cur.sql, out hit) || hit == null) {
+                    MetricSql hit = emptySql;
+                    if (!merged.TryGetValue(cur.sql, out hit)) {
                         hit = new MetricSql();
                         hit.day = today;
                         hit.sql = cur.sql;
@@ -702,8 +714,8 @@ public class MetricsStore {
         }
         List<MetricSql> all = new List<MetricSql>();
         foreach (string k in merged) {
-            MetricSql item = null;
-            if (merged.TryGetValue(k, out item) && item != null && item.slow > 0L) {
+            MetricSql item = emptySql;
+            if (merged.TryGetValue(k, out item) && item.slow > 0L) {
                 all.Add(item);
             }
         }
@@ -726,14 +738,14 @@ public class MetricsStore {
 
     /* 详情只接受窗口内已持久化的规范化模板；调用方传入的文本只是定位键，
  不命中当前窗口时返回 null，避免详情端点变成任意回显接口。 */
-    public static async MetricSql SqlOne(long from, long to, string shape) {
+    public static async MetricSql? SqlOne(long from, long to, string shape) {
         if (shape.Length == 0) { return null; }
         long a0 = Day(from);
         long b0 = Day(to);
         string sql = "SELECT sql, SUM(calls), SUM(slow), SUM(total_us), "
             + "MAX(max_us) FROM metrics_sql_day WHERE day >= ? AND day <= ? "
             + "AND sql = ? GROUP BY sql LIMIT 1";
-        DbResult r = await QueryMetricsAsync(sql, new DbParams().AddLong(a0).AddLong(b0).Add(shape));
+        DbResult? r = await QueryMetricsAsync(sql, new DbParams().AddLong(a0).AddLong(b0).Add(shape));
         return (r != null && r.RowCount() > 0) ? ReadSqlRow(r, 0, a0) : null;
     }
 
@@ -752,7 +764,7 @@ public class MetricsStore {
             + "WHERE minute >= ? AND minute <= ?", prms, method, path)
             + " GROUP BY minute - (minute % ?) ORDER BY 1 DESC LIMIT ?";
         prms.AddLong(stepSec).AddInt(safeLimit);
-        DbResult r = await QueryMetricsAsync(sql, prms);
+        DbResult? r = await QueryMetricsAsync(sql, prms);
         if (r == null) { return outp; }
         for (int i = 0; i < r.RowCount(); i = i + 1) {
             outp.Add(ReadMinuteRow(r, i, r.GetLong(i, 0), method, path, 1));
@@ -784,7 +796,7 @@ public class MetricsStore {
             + Convert.ToString(firstOrder) + " DESC, "
             + Convert.ToString(secondOrder) + " DESC LIMIT ?";
         prms.AddInt(safeLimit);
-        DbResult r = await QueryMetricsAsync(sql, prms);
+        DbResult? r = await QueryMetricsAsync(sql, prms);
         if (r == null) { return outp; }
         for (int i = 0; i < r.RowCount(); i = i + 1) {
             outp.Add(ReadMinuteRow(r, i, 0, r.GetString(i, 0), r.GetString(i, 1), 2));
@@ -804,7 +816,7 @@ public class MetricsStore {
             "SELECT SUM(calls), SUM(errors), SUM(total_us), "
             + "MAX(max_us), SUM(frames), SUM(bytes) FROM metrics_minute "
             + "WHERE minute >= ? AND minute <= ?", prms, method, path);
-        DbResult r = await QueryMetricsAsync(sql, prms);
+        DbResult? r = await QueryMetricsAsync(sql, prms);
         if (r != null && r.RowCount() > 0) {
             b.calls = r.GetLong(0, 0);
             b.errors = r.GetLong(0, 1);
@@ -820,7 +832,7 @@ public class MetricsStore {
     public static async List<MetricError> Errors(long from, long to, int limit) {
         List<MetricError> outp = new List<MetricError>();
         if (!ready) { return outp; }
-        IDbConnection db = await Lease();
+        IDbConnection? db = await Lease();
         if (db == null) { return outp; }
         IZanSql fsql = ZanSql.FromConnection(db);
         try {
@@ -858,6 +870,8 @@ public class MetricsStore {
 }
 
 internal class RouteDiagnosticReport {
+    private static MetricRouteDiagnostic emptyRoute = new MetricRouteDiagnostic();
+    private static MetricRouteStage emptyStage = new MetricRouteStage();
     private static const string RouteSums = "SUM(samples), SUM(elapsed_us), MAX(max_us), "
     + "SUM(failed), SUM(incomplete), SUM(sql_calls), SUM(sql_completed), SUM(sql_us), SUM(sql_failed)";
     private static const string ResourceSums = "SUM(samples), SUM(cpu_samples), SUM(cpu), "
@@ -880,7 +894,7 @@ internal class RouteDiagnosticReport {
     private Dict<string, MetricRouteStage> stages = new Dict<string, MetricRouteStage>();
     private Dict<long, MetricRouteDiagnostic> series = new Dict<long, MetricRouteDiagnostic>();
 
-    internal RouteDiagnosticReport(int hours, long to, string method, string route) {
+    internal RouteDiagnosticReport(int hours, long to, string? method, string? route) {
         int minutes = 1;
         switch (hours) {
             case 1: break;
@@ -911,15 +925,15 @@ internal class RouteDiagnosticReport {
         if (!this.details) { return; }
         long minute = row.minute - ((row.minute - this.from) % this.step);
         this.Point(minute).Add(row);
-        for (int i = 0; i < bucket.stages.Length; i += 1) {
-            MetricRouteStage stage = bucket.stages[i];
+        for (int i = 0; i < bucket.stageCount; i += 1) {
+            MetricRouteStage? stage = bucket.StageAt(i);
             if (stage != null) { this.Stage(stage.stage).Add(stage); }
         }
     }
 
     private MetricRouteDiagnostic Route(string method, string route) {
         string key = RouteDiagnosticsBuffer.RouteKey(method, route);
-        MetricRouteDiagnostic row = null;
+        MetricRouteDiagnostic row = RouteDiagnosticReport.emptyRoute;
         if (!this.routes.TryGetValue(key, out row)) {
             row = new MetricRouteDiagnostic();
             row.method = method;
@@ -930,7 +944,7 @@ internal class RouteDiagnosticReport {
     }
 
     private MetricRouteStage Stage(string name) {
-        MetricRouteStage row = null;
+        MetricRouteStage row = RouteDiagnosticReport.emptyStage;
         if (!this.stages.TryGetValue(name, out row)) {
             row = new MetricRouteStage();
             row.stage = name;
@@ -940,7 +954,7 @@ internal class RouteDiagnosticReport {
     }
 
     private MetricRouteDiagnostic Point(long minute) {
-        MetricRouteDiagnostic row = null;
+        MetricRouteDiagnostic row = RouteDiagnosticReport.emptyRoute;
         if (!this.series.TryGetValue(minute, out row)) {
             row = new MetricRouteDiagnostic();
             row.minute = minute;
@@ -996,7 +1010,7 @@ internal class RouteDiagnosticReport {
                 MetricRouteDiagnostic target = kind == ResourceRouteRow
                     ? this.Route(rows.GetString(i, 1), rows.GetString(i, 2))
                     : this.Point(rows.GetLong(i, 3));
-                MetricRouteResource resource = target.Resource(rows.GetString(i, 13), rows.GetString(i, 14));
+                MetricRouteResource? resource = target.Resource(rows.GetString(i, 13), rows.GetString(i, 14));
                 if (resource == null) { continue; }
                 resource.samples += rows.GetLong(i, 4);
                 resource.cpuSamples += rows.GetLong(i, 5);
@@ -1065,7 +1079,7 @@ internal class RouteDiagnosticReport {
         w.WritePropertyName("series");
         w.WriteStartArray();
         for (long minute = this.from; minute < this.to; minute += this.step) {
-            MetricRouteDiagnostic row = null;
+            MetricRouteDiagnostic row = RouteDiagnosticReport.emptyRoute;
             if (!this.series.TryGetValue(minute, out row)) { continue; }
             w.WriteStartObject();
             w.WriteProperty("minute", minute / 60);
@@ -1080,6 +1094,7 @@ internal class RouteDiagnosticReport {
 
 /* Stage names are stored only if they are fixed Web/MVC instrumentation labels. */
 internal class RouteDiagnosticsBuffer {
+    private static RouteDiagnosticBucket emptyDiagBucket = new RouteDiagnosticBucket(0, "", "", 0);
     private static const int MaxBuckets = 2048;
     private static const int Unattributed = 0;
     private static Dict<string, int> stageSlots = RouteDiagnosticsBuffer.CreateStageSlots();
@@ -1115,7 +1130,7 @@ internal class RouteDiagnosticsBuffer {
         long unattributed = trace.UnattributedUs();
         string outcome = trace.Outcome();
         lock (this.gate) {
-            RouteDiagnosticBucket bucket = null;
+            RouteDiagnosticBucket bucket = RouteDiagnosticsBuffer.emptyDiagBucket;
             if (!this.active.TryGetValue(key, out bucket)) {
                 if (this.active.Count >= MaxBuckets) {
                     this.dropped += 1;
@@ -1137,7 +1152,7 @@ internal class RouteDiagnosticsBuffer {
             row.sqlUs += trace.SqlElapsedUs();
             row.sqlFailed += trace.SqlFailed();
             if (trace.ResourceState() == 1) {
-                MetricRouteResource resource = row.Resource(trace.ResourceCoverage(), trace.ResourceCpuUnit());
+                MetricRouteResource? resource = row.Resource(trace.ResourceCoverage(), trace.ResourceCpuUnit());
                 if (resource != null) {
                     resource.Observe(trace.ResourceCpu(), trace.ResourceBytes(), trace.ResourceSlices(),
                         trace.ResourceUnfinishedTasks());
@@ -1180,7 +1195,7 @@ internal class RouteDiagnosticsBuffer {
         foreach (string key in source) {
             RouteDiagnosticBucket add = source[key];
             if (add.row.minute < retainFrom) { continue; }
-            RouteDiagnosticBucket hit = null;
+            RouteDiagnosticBucket hit = RouteDiagnosticsBuffer.emptyDiagBucket;
             if (dest.TryGetValue(key, out hit)) {
                 hit.Add(add);
             } else if (dest.Count < MaxBuckets) {
@@ -1201,14 +1216,12 @@ internal class RouteDiagnosticsBuffer {
         foreach (string key in batch) {
             RouteDiagnosticBucket bucket = batch[key];
             rows.Add(bucket.row);
-            for (int i = 0; i < bucket.stages.Length; i += 1) {
-                MetricRouteStage stage = bucket.stages[i];
+            for (int i = 0; i < bucket.stageCount; i += 1) {
+                MetricRouteStage? stage = bucket.StageAt(i);
                 if (stage != null) { stageRows.Add(stage); }
             }
-            if (bucket.row.resources != null) {
-                foreach (MetricRouteResource resource in bucket.row.resources) {
-                    if (resource != null) { resourceRows.Add(resource); }
-                }
+            for (int i = 0; i < bucket.row.resources.Count; i += 1) {
+                resourceRows.Add(bucket.row.resources[i]);
             }
         }
         int count = await fsql.Insert<MetricRouteDiagnostic>(rows)

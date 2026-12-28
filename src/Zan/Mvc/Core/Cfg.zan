@@ -101,7 +101,7 @@ public class Cfg {
         cands.Add("config/app.json");
         cands.Add("app.json");
         cands.Add("../config/app.json");
-        JsonDoc root = null;
+        JsonDoc? root = null;
         for (int i = 0; i < cands.Count; i = i + 1) {
             if (File.Exists(cands[i])) {
                 string txt = "";
@@ -222,13 +222,13 @@ public class Cfg {
         return n;
     }
 
-    public static void Apply(Zan.Json.JsonValue val) {
+    public static void Apply(Zan.Json.JsonValue? val) {
         if (val == null) { return; }
-        JsonDoc doc = JsonDoc.Parse(val.ToJson());
+        JsonDoc? doc = JsonDoc.Parse(val.ToJson());
         Apply(doc);
     }
 
-    public static void Apply(JsonDoc doc) {
+    public static void Apply(JsonDoc? doc) {
         if (doc == null) { return; }
 
         Server.name = doc.PathStr("server.name", Server.name);

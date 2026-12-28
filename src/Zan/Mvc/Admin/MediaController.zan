@@ -450,13 +450,13 @@ public class MediaController : AdminController {
     }
 
     private bool UsesBuiltInMediaMount(string storedPath, string disk) {
-        WebApp app = this.ctx.App();
+        WebApp? app = this.ctx.App();
         if (app == null) { return false; }
         string url = MediaUrl + storedPath;
         List<StaticMount> mounts = app.StaticMounts();
         for (int i = 0; i < mounts.Count; i = i + 1) {
             StaticMount mount = mounts[i];
-            string rel = StaticFiles.RelativeTo(url, mount.Prefix());
+            string? rel = StaticFiles.RelativeTo(url, mount.Prefix());
             if (rel == null) { continue; }
             // ServeStatic uses the first matching mount. Compare the resolved file.
             string served = Path.GetFullPath(mount.Root() + "/" + rel);
@@ -475,7 +475,7 @@ public class MediaController : AdminController {
             // ROLLBACK acknowledgement ends the old transaction but can also follow
             // a successful COMMIT. Discard that session before reading the primary.
             this.DiscardLease();
-            IDbConnection db = await this.Conn();
+            IDbConnection? db = await this.Conn();
             if (db == null) {
                 ReportMediaIssue("delete verification unavailable, retained " + staged);
                 return;

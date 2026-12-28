@@ -172,7 +172,7 @@ public class DepartmentsController : AdminController {
         int pick = this.InInt("id", 0);
         if (pick == 0 && rows.Count > 0) { pick = rows[0].id; }
 
-        SysDepartment picked = null;
+        SysDepartment? picked = null;
         for (int i = 0; i < rows.Count; i = i + 1) {
             if (rows[i].id == pick) { picked = rows[i]; break; }
         }
@@ -629,7 +629,7 @@ public class DepartmentsController : AdminController {
         List<int> csvIds = AdminSession.ParseIds(this.In("ids"));
         if (csvIds.Count > 0) { return csvIds; }
         List<int> out_ = new List<int>();
-        JsonDoc doc = this.Ctx().JsonDoc();
+        JsonDoc? doc = this.Ctx().JsonDoc();
         if (doc == null) { return out_; }
         int arr = doc.Get(doc.root, "pickedIds");
         if (arr < 0) { arr = doc.Get(doc.root, "ids"); }

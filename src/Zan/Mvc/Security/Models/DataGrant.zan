@@ -25,10 +25,10 @@ namespace Zan.Mvc.Security;
  *   CrudConf.Of(...).Scope("shop", "shopId")
  * 基座据此在列表、计数、详情、写入、批量、关联选项六处统一过滤。 */
 public class GrantDomain {
-    public string key;
-    public string label;
-    public string table;
-    public string labelCol;
+    public string key = "";
+    public string label = "";
+    public string table = "";
+    public string labelCol = "";
     public bool strict;
 }
 
@@ -56,16 +56,15 @@ public class RowScope {
 }
 
 public class DataGrant {
-    static Dict<string, GrantDomain> defs = null;
+    private static GrantDomain emptyGrant = new GrantDomain();
+    static Dict<string, GrantDomain> defs = new Dict<string, GrantDomain>();
     /* 注册顺序 + 键列表（Dict 不暴露遍历，界面顺序由这里给出）。 */
-    static List<GrantDomain> order = null;
+    static List<GrantDomain> order = new List<GrantDomain>();
 
     /* 业务启动时注册一个资源域（默认严格隔离，仅平台超管 IsSuper 绕过白名单；
      * 传 strict = false 允许非超管 RoleAll 绕过）。重复注册以后者为准（热重载/测试友好）。 */
     public static void Define(string key, string label, string table, string labelCol, bool strict = true) {
         if (key.Length == 0 || table.Length == 0) { return; }
-        if (defs == null) { defs = new Dict<string, GrantDomain>(); }
-        if (order == null) { order = new List<GrantDomain>(); }
         GrantDomain g = new GrantDomain();
         g.key = key;
         g.label = label;
@@ -89,26 +88,25 @@ public class DataGrant {
     }
 
     public static bool Defined(string key) {
-        if (defs == null || key.Length == 0) { return false; }
+        if (key.Length == 0) { return false; }
         return defs.ContainsKey(key);
     }
 
-    public static GrantDomain Get(string key) {
-        if (defs == null || key.Length == 0) { return null; }
-        GrantDomain g = null;
+    public static GrantDomain? Get(string key) {
+        if (key.Length == 0) { return null; }
+        GrantDomain g = DataGrant.emptyGrant;
         if (!defs.TryGetValue(key, out g)) { return null; }
         return g;
     }
 
     /* 域的中文名（错误文案用）；未注册时回落到键本身。 */
     public static string Label(string key) {
-        GrantDomain g = Get(key);
+        GrantDomain? g = Get(key);
         return g == null ? key : g.label;
     }
 
     public static List<GrantDomain> All() {
         List<GrantDomain> outp = new List<GrantDomain>();
-        if (order == null) { return outp; }
         for (int i = 0; i < order.Count; i = i + 1) { outp.Add(order[i]); }
         return outp;
     }
@@ -117,7 +115,7 @@ public class DataGrant {
      * 随后执行 GrantResolveFn 扩展钩子（用于多租户动态收敛）。 */
     public static async RowScope Of(IDbConnection db, int userId, string key, DataScope dept) {
         RowScope sc = new RowScope();
-        GrantDomain g = Get(key);
+        GrantDomain? g = Get(key);
         bool bypass = dept != null && ((g != null && g.strict) ? dept.IsSuper() : dept.Any());
         if (bypass) {
             sc.all = true;
@@ -144,7 +142,7 @@ public class DataGrant {
     }
 
     /* 账号在某个域里的登记行（分配界面回显用）。 */
-    public static async List<SysUserScope> OfUser(IDbConnection db, int userId) {
+    public static async List<SysUserScope> OfUser(IDbConnection? db, int userId) {
         List<SysUserScope> outp = new List<SysUserScope>();
         if (userId <= 0 || db == null) { return outp; }
         IZanSql fsql = ZanSql.FromConnection(db);
@@ -155,8 +153,8 @@ public class DataGrant {
 
     /* 域内可见资源的 "id=名称" 选项串（表单下拉 / 筛选下拉）。
      * all=true 时取全量（上限 300），否则只取白名单里的行。 */
-    public static async string Options(IDbConnection db, string key, RowScope sc, int limit) {
-        GrantDomain g = Get(key);
+    public static async string Options(IDbConnection? db, string key, RowScope? sc, int limit) {
+        GrantDomain? g = Get(key);
         if (g == null || db == null) { return ""; }
         if (sc == null) { return ""; }
         DbTable t = DbTable.Of(db, g.table);
@@ -180,11 +178,11 @@ public class DataGrant {
     }
 
     /* 单条资源的名称（审计文案/列表映射用）；不存在返回 ""。 */
-    public static async string LabelOf(IDbConnection db, string key, int resourceId) {
-        GrantDomain g = Get(key);
+    public static async string LabelOf(IDbConnection? db, string key, int resourceId) {
+        GrantDomain? g = Get(key);
         if (g == null || db == null || resourceId <= 0) { return ""; }
         DbTable t = DbTable.Of(db, g.table);
-        DbResult r = await t.ReadAsync("id", resourceId);
+        DbResult? r = await t.ReadAsync("id", resourceId);
         if (r == null || r.RowCount() == 0) { return ""; }
         int lbc = r.GetColumnIndex(g.labelCol);
         if (lbc < 0) { return Convert.ToString(resourceId); }
@@ -192,7 +190,7 @@ public class DataGrant {
     }
 
     /* 全量替换某个账号在某个域里的登记：先删后插，空列表即收回全部。 */
-    public static async int Replace(IDbConnection db, int userId, string key, List<int> ids) {
+    public static async int Replace(IDbConnection? db, int userId, string key, List<int>? ids) {
         if (db == null || userId <= 0 || key.Length == 0) { return 0; }
         IZanSql fsql = ZanSql.FromConnection(db);
         int _gone = await fsql.Delete<SysUserScope>()

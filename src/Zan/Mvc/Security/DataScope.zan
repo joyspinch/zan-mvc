@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using Zan.Data;
 using Zan.Data.Orm;
 
@@ -26,7 +27,7 @@ public class DataScope {
     private int userId;
     private bool superUser;
     private List<int> depts;
-    private StrMap tags;
+    private StrMap? tags;
 
     public DataScope() {
         this.mode = ByDepts;
@@ -53,11 +54,15 @@ public class DataScope {
     /* 可扩展上下文标签（如 tenantId / orgKey / companyId 等，供业务/多租户扩展钩子读写）。 */
     public void SetTag(string key, string value) {
         if (key == null || key.Length == 0) { return; }
-        if (this.tags == null) { this.tags = new StrMap(); }
-        this.tags.Set(key, value == null ? "" : value);
+        StrMap? t = this.tags;
+        if (t == null) {
+            t = new StrMap();
+            this.tags = t;
+        }
+        t.Set(key, value == null ? "" : value);
     }
 
-    public void ApplyTags(Dictionary<string, string> claims) {
+    public void ApplyTags(Dictionary<string, string>? claims) {
         if (claims == null || claims.Count == 0) { return; }
         foreach (string k in claims) {
             string v = "";
@@ -67,12 +72,14 @@ public class DataScope {
     }
 
     public string Tag(string key) {
-        if (this.tags == null || key == null || key.Length == 0) { return ""; }
-        return this.tags.Get(key);
+        StrMap? t = this.tags;
+        if (t == null || key == null || key.Length == 0) { return ""; }
+        return t.Get(key);
     }
 
     public bool HasTag(string key) {
-        return this.tags != null && key != null && key.Length > 0 && this.tags.Has(key);
+        StrMap? t = this.tags;
+        return t != null && key != null && key.Length > 0 && t.Has(key);
     }
 
     /* 将当前数据范围收窄到指定部门集合（All → ByDepts；ByDepts → 求交集；空集 → fail-closed）。 */
@@ -134,7 +141,7 @@ public class DataScope {
 
     /* 将当前 DataScope 展平为租户内可见用户 ID 集合（供仅存 userId/ownerId 的业务表与仪表盘统一做部门/本人隔离）。
        约定：调用方先判 sc.Any() 跳过用户过滤；非 All 场景若无可匹配用户返回 [-1]（fail-closed，不泄漏任何行）。 */
-    public async List<int> ScopedUserIds(IDbConnection db, int tenantId) {
+    public async List<int> ScopedUserIds(IDbConnection? db, int tenantId) {
         List<int> ids = new List<int>();
         if (this.Any()) { return ids; }
         if (this.Mine()) {
@@ -189,23 +196,23 @@ public class DataScope {
         return sc;
     }
 
-    public static async DataScope Of(SysUser me, List<SysDepartment> departments) {
+    public static async DataScope Of(SysUser? me, List<SysDepartment>? departments) {
         return await Of(null, me, departments);
     }
 
-    public static async DataScope Of(IDbConnection db, SysUser me, List<SysDepartment> departments) {
+    public static async DataScope Of(IDbConnection? db, SysUser? me, List<SysDepartment>? departments) {
         string uid = me == null ? "" : Convert.ToString(me.id);
         return await Of(db, me, departments, PermTable.UserVersion(uid), false, null);
     }
 
-    internal static async DataScope ForRequest(IDbConnection db, SysUser me, long userVersion,
-                                              Dictionary<string, string> claims = null) {
+    internal static async DataScope ForRequest(IDbConnection? db, SysUser? me, long userVersion,
+                                              Dictionary<string, string>? claims = null) {
         return await Of(db, me, null, userVersion, true, claims);
     }
 
-    private static async DataScope Of(IDbConnection db, SysUser me,
-        List<SysDepartment> departments, long userVersion, bool loadDepartments,
-        Dictionary<string, string> claims) {
+    private static async DataScope Of(IDbConnection? db, SysUser? me,
+        List<SysDepartment>? departments, long userVersion, bool loadDepartments,
+        Dictionary<string, string>? claims) {
         if (me == null || me.status != AuthUser.Active || userVersion == 0) { return None(); }
         string uid = Convert.ToString(me.id);
         if (PermTable.UserVersion(uid) != userVersion) { return None(); }
@@ -214,7 +221,7 @@ public class DataScope {
         if (roleIds == "*") {
             DataScope all = Everything(me.id);
             all.ApplyTags(claims);
-            if (MvcHooks.HasScopeResolvers()) { await MvcHooks.RunScopeResolvers(db, me, all); }
+            if (db != null && MvcHooks.HasScopeResolvers()) { await MvcHooks.RunScopeResolvers(db, me, all); }
             return all;
         }
         if (roleIds.Length == 0 || (departments == null && !loadDepartments)) { return None(); }
@@ -228,7 +235,7 @@ public class DataScope {
             if (PermTable.RoleVersion() == roleVersion
                 && PermTable.UserVersion(uid) == userVersion) {
                 restored.ApplyTags(claims);
-                if (MvcHooks.HasScopeResolvers()) { await MvcHooks.RunScopeResolvers(db, me, restored); }
+                if (db != null && MvcHooks.HasScopeResolvers()) { await MvcHooks.RunScopeResolvers(db, me, restored); }
                 return restored;
             }
             return None();
@@ -242,11 +249,11 @@ public class DataScope {
             return None();
         }
         sc.ApplyTags(claims);
-        if (MvcHooks.HasScopeResolvers()) { await MvcHooks.RunScopeResolvers(db, me, sc); }
+        if (db != null && MvcHooks.HasScopeResolvers()) { await MvcHooks.RunScopeResolvers(db, me, sc); }
         return sc;
     }
 
-    private static async DataScope Resolve(IDbConnection db, List<SysDepartment> departments,
+    private static async DataScope Resolve(IDbConnection? db, List<SysDepartment>? departments,
         SysUser me, string roleIds, long version) {
         List<string> ids = PermTable.Split(roleIds);
         List<int> depts = new List<int>();
@@ -273,12 +280,16 @@ public class DataScope {
             Add(depts, me.departmentId);
         }
         if (tree && me.departmentId > 0) {
-            if (departments == null) {
-                departments = await new SysDepartmentDao(db).AllInTenant(me.tenantId);
+            List<SysDepartment> deptList;
+            if (departments != null) {
+                deptList = departments;
+            } else {
+                if (db == null) { return None(); }
+                deptList = await new SysDepartmentDao(db).AllInTenant(me.tenantId);
             }
             List<int> treeDepts = new List<int>();
             treeDepts.Add(me.departmentId);
-            Descend(departments, me.departmentId, treeDepts);
+            Descend(deptList, me.departmentId, treeDepts);
             for (int i = 1; i < treeDepts.Count; i = i + 1) { Add(depts, treeDepts[i]); }
         }
 

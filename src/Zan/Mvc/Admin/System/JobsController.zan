@@ -135,17 +135,18 @@ public class JobsController : CrudScreenController {
     [Description("执行一次")]
     public async void Run() {
         int id = this.InInt("id", 0);
-        IDbConnection db = await this.Conn();
+        IDbConnection? db = await this.Conn();
         if (db == null) { this.Fail(503, "2001", "数据库不可用"); return; }
         SysJob j = await new SysJobDao(this.Held()).ById(id);
         if (j == null) { this.Fail(404, "0404", "任务不存在"); return; }
-        JobRunResult result = null;
+        JobRunResult? result = null;
         try {
             // 绑定请求租约，JobHost 的运行记录事务沿用这条连接。
             result = await JobHost.RunNowResult(ZanSql.FromConnection(db), j);
         } finally {
             JobHost.Touch();
         }
+        if (result == null) { this.Fail(500, "2001", "任务执行失败，请查看运行历史"); return; }
         try {
             await this.Note("执行定时任务", j.name, result.ok, result.message);
         } catch (Exception ex) {

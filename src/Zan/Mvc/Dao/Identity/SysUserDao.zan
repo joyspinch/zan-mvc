@@ -17,7 +17,9 @@ public class SysUserDao : BaseRepository<SysUser> {
 
     // 静态快捷存取方法（零外部传参，自动解析当前上下文）
     public static async SysUser FindByUsername(string username) {
-        return await ZanSql.Current.Select<SysUser>()
+        IZanSql? cur = ZanSql.Current;
+        if (cur == null) { throw new InvalidOperationException("ZanSql.Current is not initialized"); }
+        return await cur.Select<SysUser>()
             .Where(a => a.username == username)
             .FirstAsync();
     }

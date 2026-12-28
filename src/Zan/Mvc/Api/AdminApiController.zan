@@ -19,7 +19,7 @@ namespace Zan.Mvc.Api;
 [Custom(Authorization = CustomAuthorization.Login)]
 [Description("管理壳")]
 public class AdminApiController : ApiController {
-    private AdminSession adminSession;
+    private AdminSession? adminSession = null;
 
     override public bool TryBeforeSync(out bool proceed) {
         if (this.uid.Length > 0 || MvcHooks.HasTenantResolvers() || MvcHooks.HasTenantGuards()) {
@@ -37,10 +37,12 @@ public class AdminApiController : ApiController {
     }
 
     private async DataScope Scope() {
-        if (this.adminSession == null) {
-            this.adminSession = new AdminSession(this);
+        AdminSession? s = this.adminSession;
+        if (s == null) {
+            s = new AdminSession(this);
+            this.adminSession = s;
         }
-        return await this.adminSession.Scope();
+        return await s.Scope();
     }
 
     [HttpGet]
@@ -79,7 +81,8 @@ public class AdminApiController : ApiController {
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
         if (showGlobal) {
-            JsonDoc m = JsonDoc.Parse(WebHost.Current().MetricsJson());
+            WebApp? curApp = WebHost.Current();
+            JsonDoc? m = curApp != null ? JsonDoc.Parse(curApp.MetricsJson()) : null;
             long uptimeMs = m != null ? m.PathLong("uptime_ms", 0L) : 0L;
             long reqCount = m != null ? m.PathLong("requests.count", 0L) : 0L;
             long reqErrors = m != null ? m.PathLong("requests.errors", 0L) : 0L;

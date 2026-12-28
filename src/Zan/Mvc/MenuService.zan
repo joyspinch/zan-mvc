@@ -19,13 +19,13 @@ namespace Zan.Mvc;
    3) 若库未就绪、表不存在或尚未同步任何菜单，自动回退到 MenuBuilder 路由直出（保障极简测试与降级可用）。 */
 public class MenuService {
     private static const string VerCacheKey = "mvc:menu:ver";
-    private static List<SysMenu> cachedRows = null;
+    private static List<SysMenu>? cachedRows = null;
     private static long localVersion = 1;
     private static long loadedLocalVersion = -1;
     private static long loadedSharedVersion = -1;
 
     /* 菜单发生变更（管理端 CRUD / 重新同步）后原子递增共享内存版本，跨 Worker 即时失效。 */
-    public static async Task Invalidate(CacheContext cache = null) {
+    public static async Task Invalidate(CacheContext? cache = null) {
         long sharedNext = MvcTables.Ready() ? MvcTables.Inc(VerCacheKey, 1L) : -1L;
         lock (VerCacheKey) {
             localVersion = localVersion + 1;
@@ -36,10 +36,10 @@ public class MenuService {
     }
 
     /* 启动 / 手动幂等同步：将带 [Custom(IsMenu = true)] 的 GET 路由写入 sys_menu。 */
-    public static async bool SyncRoutes(WebApp app, IDbConnection db = null, CacheContext cache = null) {
+    public static async bool SyncRoutes(WebApp? app, IDbConnection? db = null, CacheContext? cache = null) {
         if (app == null) { return false; }
         bool ownLease = db == null;
-        IDbConnection conn = ownLease ? await AuthUser.Lease() : db;
+        IDbConnection? conn = ownLease ? await AuthUser.Lease() : db;
         if (conn == null) { return false; }
         try {
             SysMenuDao dao = new SysMenuDao(conn);
@@ -110,7 +110,7 @@ public class MenuService {
                 }
 
                 int idx = Filter.ToInt(byActionIdx.Get(action), -1);
-                SysMenu cur = idx >= 0 && idx < existing.Count ? existing[idx] : null;
+                SysMenu? cur = idx >= 0 && idx < existing.Count ? existing[idx] : null;
                 if (cur == null) { continue; }
 
                 if (cur.customized == 1) {
@@ -158,7 +158,7 @@ public class MenuService {
         }
     }
 
-    private static async List<SysMenu> CachedMenus(IDbConnection db) {
+    private static async List<SysMenu>? CachedMenus(IDbConnection? db) {
         if (db == null) { return null; }
         long sharedVer = MvcTables.Ready() ? MvcTables.GetInt(VerCacheKey) : 0L;
         lock (VerCacheKey) {
@@ -167,7 +167,7 @@ public class MenuService {
                 return cachedRows;
             }
         }
-        List<SysMenu> fresh = null;
+        List<SysMenu>? fresh = null;
         try {
             fresh = await new SysMenuDao(db).AllOrdered();
         } catch (Exception _ex) {
@@ -186,12 +186,12 @@ public class MenuService {
     }
 
     /* 为当前登录账号构建可见菜单节点（复用请求租约 db），统一执行 MenuHook、TenantMenuHook 与排序。 */
-    public static async List<MenuNode> ForUser(WebApp app, string uid, string activePath, IDbConnection db = null, TenantScope scope = null) {
+    public static async List<MenuNode> ForUser(WebApp? app, string uid, string activePath, IDbConnection? db = null, TenantScope? scope = null) {
         if (app == null) { return new List<MenuNode>(); }
         int qAt = activePath != null ? activePath.IndexOf("?") : -1;
         string matchPath = qAt >= 0 ? activePath.Substring(0, qAt) : (activePath != null ? activePath : "");
-        List<SysMenu> rows = db != null ? await CachedMenus(db) : null;
-        List<MenuNode> outp = null;
+        List<SysMenu>? rows = db != null ? await CachedMenus(db) : null;
+        List<MenuNode> outp;
         if (rows == null || rows.Count == 0) {
             outp = DedupNodes(await MenuBuilder.ForUser(app, uid, matchPath, db));
         } else {
@@ -285,7 +285,7 @@ public class MenuService {
     }
 
     /* 登录后默认落地页：该账号可到达的第一个菜单项。 */
-    public static async string LandingFor(WebApp app, string uid, IDbConnection db = null, TenantScope scope = null) {
+    public static async string LandingFor(WebApp? app, string uid, IDbConnection? db = null, TenantScope? scope = null) {
         List<MenuNode> nodes = await ForUser(app, uid, "", db, scope);
         if (nodes.Count == 0) { return ""; }
         return nodes[0].Path();

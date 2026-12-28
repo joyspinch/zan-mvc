@@ -114,8 +114,8 @@ public class AdminUiConfController : AdminController {
     [Custom(Authorization = CustomAuthorization.Login)]
     [Description("动态菜单路由")]
     public async void ShellMenu() {
-        WebApp app = WebHost.Current();
-        IDbConnection db = this.DbReady() ? this.Held() : null;
+        WebApp? app = WebHost.Current();
+        IDbConnection? db = this.DbReady() ? this.Held() : null;
         TenantScope scope = this.Tenant();
         List<MenuNode> nodes = await MenuService.ForUser(
             app, this.uid, "", db, scope);
@@ -195,7 +195,7 @@ public class AdminUiConfController : AdminController {
         AdminUiProtocol.Ok(this, w.ToString());
     }
 
-    private async bool CanSeeRoute(IDbConnection db, Route r) {
+    private async bool CanSeeRoute(IDbConnection? db, Route r) {
         if ((r.NeedsLogin() || r.NeedsAuth()) && this.uid.Length == 0) { return false; }
         if (r.NeedsAuth() && !await AuthUser.Allow(db, this.uid, r.Action())) { return false; }
         return true;
@@ -211,7 +211,7 @@ public class AdminUiConfController : AdminController {
 
     /* 基于路由元数据 [Custom(IsMenu = true, Hidden = true)] 与 PUT /admin/.../conf 自动发现所有隐藏/下钻路由，
        并统一经由 RBAC 与多租户菜单钩子裁剪，避免前端 SPA 跳转下钻子页出现 404，零路径硬编码。 */
-    private async List<MenuNode> HiddenNodesForUser(WebApp app, IDbConnection db, TenantScope scope, StrMap visiblePaths) {
+    private async List<MenuNode> HiddenNodesForUser(WebApp? app, IDbConnection? db, TenantScope? scope, StrMap visiblePaths) {
         List<MenuNode> outp = new List<MenuNode>();
         if (app == null) { return outp; }
         List<Route> routes = app.Router().All();
@@ -312,8 +312,8 @@ public class AdminUiConfController : AdminController {
         bool found = target == "home" || target == "login" || target == "403" || target == "404" || target == "500"
             || target == "shell-hidden";
         if (!found && target.Length > 0) {
-            WebApp app = WebHost.Current();
-            IDbConnection db = this.DbReady() ? this.Held() : null;
+            WebApp? app = WebHost.Current();
+            IDbConnection? db = this.DbReady() ? this.Held() : null;
             TenantScope scope = this.Tenant();
             List<MenuNode> nodes = await MenuService.ForUser(app, this.uid, "", db, scope);
             List<MenuNode> topSingles = new List<MenuNode>();

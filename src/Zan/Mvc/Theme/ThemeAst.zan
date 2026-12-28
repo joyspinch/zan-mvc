@@ -29,29 +29,19 @@ public class ThemeFilterCall {
 
 public class ThemeNode {
     public int kind;
-    public string text;
-    public string expr;
-    public string varName;
-    public string iterName;
-    public List<ThemeFilterCall> filters;
-    public Dictionary<string, string> args;
-    public List<ThemeNode> body;
-    public List<string> elifConds;
-    public List<List<ThemeNode>> elifBodies;
-    public List<ThemeNode> elseBody;
+    public string text = "";
+    public string expr = "";
+    public string varName = "";
+    public string iterName = "";
+    public List<ThemeFilterCall>? filters = null;
+    public Dictionary<string, string>? args = null;
+    public List<ThemeNode>? body = null;
+    public List<string>? elifConds = null;
+    public List<List<ThemeNode>>? elifBodies = null;
+    public List<ThemeNode>? elseBody = null;
 
     public ThemeNode(int kind) {
         this.kind = kind;
-        this.text = "";
-        this.expr = "";
-        this.varName = "";
-        this.iterName = "";
-        this.filters = null;
-        this.args = null;
-        this.body = null;
-        this.elifConds = null;
-        this.elifBodies = null;
-        this.elseBody = null;
     }
 }
 
@@ -60,6 +50,7 @@ public class ThemeNode {
 // {% extends %}、{% block %}、{% include %}、{% if/elif/else/endif %}、
 // {% for/empty/endfor %}、{% query target = "name" k="v" %}、{% set k = expr %}。
 public class ThemeParser {
+    private static string[] emptyStops = new string[0];
     private string src;
     private int pos;
     private int len;
@@ -73,7 +64,7 @@ public class ThemeParser {
     public static List<ThemeNode> Parse(string src) {
         ThemeParser p = new ThemeParser(src);
         string stopTag = "";
-        return p.ParseNodes(null, out stopTag);
+        return p.ParseNodes(ThemeParser.emptyStops, out stopTag);
     }
 
     private List<ThemeNode> ParseNodes(string[] stopTags, out string hitTag) {
@@ -144,7 +135,7 @@ public class ThemeParser {
                 string kw = ThemeParser.FirstWord(tagBody);
                 string rest = tagBody.Length > kw.Length ? tagBody.Substring(kw.Length).Trim() : "";
 
-                if (stopTags != null && ThemeParser.MatchesAny(kw, stopTags)) {
+                if (stopTags.Length > 0 && ThemeParser.MatchesAny(kw, stopTags)) {
                     hitTag = kw + (rest.Length > 0 ? (" " + rest) : "");
                     return nodes;
                 }
@@ -182,8 +173,10 @@ public class ThemeParser {
     private ThemeNode ParseIf(string firstCond) {
         ThemeNode nd = new ThemeNode(ThemeNodeKind.If);
         nd.expr = firstCond;
-        nd.elifConds = new List<string>();
-        nd.elifBodies = new List<List<ThemeNode>>();
+        List<string> elifConds = new List<string>();
+        List<List<ThemeNode>> elifBodies = new List<List<ThemeNode>>();
+        nd.elifConds = elifConds;
+        nd.elifBodies = elifBodies;
 
         string[] stops = new string[] { "elif", "elseif", "else", "endif" };
         string hit = "";
@@ -192,9 +185,9 @@ public class ThemeParser {
             string kw = ThemeParser.FirstWord(hit);
             string rest = hit.Length > kw.Length ? hit.Substring(kw.Length).Trim() : "";
             if (kw == "elif" || kw == "elseif") {
-                nd.elifConds.Add(rest);
+                elifConds.Add(rest);
                 string nextHit = "";
-                nd.elifBodies.Add(this.ParseNodes(stops, out nextHit));
+                elifBodies.Add(this.ParseNodes(stops, out nextHit));
                 hit = nextHit;
             } else if (kw == "else") {
                 string nextHit = "";
@@ -228,7 +221,8 @@ public class ThemeParser {
 
     private static ThemeNode ParseInclude(string rest) {
         ThemeNode nd = new ThemeNode(ThemeNodeKind.Include);
-        nd.args = new Dictionary<string, string>();
+        Dictionary<string, string> args = new Dictionary<string, string>();
+        nd.args = args;
         string trimmed = rest.Trim();
         if (trimmed.Length == 0) { return nd; }
         int afterPath = 0;
@@ -255,7 +249,7 @@ public class ThemeParser {
         if (afterPath < trimmed.Length) {
             string argStr = trimmed.Substring(afterPath).Trim();
             if (argStr.StartsWith("with ")) { argStr = argStr.Substring(5).Trim(); }
-            ThemeParser.ParseKeyValues(argStr, nd.args);
+            ThemeParser.ParseKeyValues(argStr, args);
         }
         return nd;
     }
@@ -273,7 +267,8 @@ public class ThemeParser {
     // {% query posts = "cms.posts" category="news" limit=6 %}
     private static ThemeNode ParseQuery(string rest) {
         ThemeNode nd = new ThemeNode(ThemeNodeKind.Query);
-        nd.args = new Dictionary<string, string>();
+        Dictionary<string, string> args = new Dictionary<string, string>();
+        nd.args = args;
         int eq = rest.IndexOf("=");
         if (eq <= 0) { return nd; }
         nd.varName = rest.Substring(0, eq).Trim();
@@ -302,7 +297,7 @@ public class ThemeParser {
             }
         }
         if (afterName < rhs.Length) {
-            ThemeParser.ParseKeyValues(rhs.Substring(afterName).Trim(), nd.args);
+            ThemeParser.ParseKeyValues(rhs.Substring(afterName).Trim(), args);
         }
         return nd;
     }
@@ -313,7 +308,8 @@ public class ThemeParser {
         if (parts.Count == 0) { return nd; }
         nd.expr = parts[0].Trim();
         if (parts.Count > 1) {
-            nd.filters = new List<ThemeFilterCall>();
+            List<ThemeFilterCall> filters = new List<ThemeFilterCall>();
+            nd.filters = filters;
             for (int i = 1; i < parts.Count; i = i + 1) {
                 string seg = parts[i].Trim();
                 if (seg.Length == 0) { continue; }
@@ -321,9 +317,9 @@ public class ThemeParser {
                 if (lp > 0 && seg.EndsWith(")")) {
                     string fname = seg.Substring(0, lp).Trim();
                     string farg = ThemeParser.Unquote(seg.Substring(lp + 1, seg.Length - lp - 2).Trim());
-                    nd.filters.Add(new ThemeFilterCall(fname, farg));
+                    filters.Add(new ThemeFilterCall(fname, farg));
                 } else {
-                    nd.filters.Add(new ThemeFilterCall(seg, ""));
+                    filters.Add(new ThemeFilterCall(seg, ""));
                 }
             }
         }

@@ -1,16 +1,18 @@
 using System;
+using System.Text;
 using Zan.Web;
 
 namespace Zan.Mvc.Security;
 
 /* 按钮级权限：屏为一行，按钮为 5 位位掩码。action 通过 [Custom(Perm = PermBit.Update)] 声明所属位，编译器写入 Route.MetaGet("Perm")。授权行为 (roleId, screen, mask)，检查为一次 AND。未声明位的 action 不可授权，boot 日志提示。*/
 public class Perm {
-    private static Dict<string, int> bits = null;
-    private static Dict<string, int> masks = null;
-    private static List<string> screens = null;
-    private static Dict<string, string> titles = null;
-    private static List<string> unmarked = null;
-    private static StrMap loginOnly = null;
+    private static bool indexed = false;
+    private static Dict<string, int> bits = new Dict<string, int>();
+    private static Dict<string, int> masks = new Dict<string, int>();
+    private static List<string> screens = new List<string>();
+    private static Dict<string, string> titles = new Dict<string, string>();
+    private static List<string> unmarked = new List<string>();
+    private static StrMap loginOnly = new StrMap();
 
     public static const int Full = 31;
 
@@ -22,6 +24,7 @@ public class Perm {
         titles = new Dict<string, string>();
         unmarked = new List<string>();
         loginOnly = new StrMap();
+        indexed = true;
 
         List<Route> all = app.Router().All();
         StrMap seenRoutes = new StrMap();
@@ -53,7 +56,7 @@ public class Perm {
         }
     }
 
-    public static bool Ready() { return bits != null; }
+    public static bool Ready() { return indexed; }
 
     public static int BitOf(string action) {
         if (!Ready()) { return 0; }
@@ -65,7 +68,7 @@ public class Perm {
     /* 仅登录态开放（Authorization = CustomAuthorization.Login）的动作才返回 true；
        未登记或 Grant 受控动作一律 fail-closed 返回 false。 */
     public static bool IsLoginOnlyAction(string action) {
-        if (!Ready() || loginOnly == null || action == null || action.Length == 0) { return false; }
+        if (!Ready() || action == null || action.Length == 0) { return false; }
         if (bits.ContainsKey(action)) { return false; }
         return loginOnly.Has(action);
     }

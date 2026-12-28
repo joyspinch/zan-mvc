@@ -14,7 +14,7 @@ namespace Zan.Mvc.Ai;
 /* 包装 SSE 上游生产协程：结束时通过事件门通知消费端，替代 4ms 轮询 Task.IsDone。 */
 internal class AiMvcStreamProducer {
     private object sync;
-    private Gate doneGate;
+    private Gate? doneGate;
     private bool done;
     internal long taskHandle;
 
@@ -32,20 +32,22 @@ internal class AiMvcStreamProducer {
         } finally {
             lock (this.sync) {
                 this.done = true;
-                if (this.doneGate != null) {
-                    this.doneGate.Signal();
+                Gate? g = this.doneGate;
+                if (g != null) {
+                    g.Signal();
                 }
             }
         }
     }
 
     public async int WaitAsync(int timeoutMs) {
-        Gate wait = null;
+        Gate? wait = null;
         lock (this.sync) {
             if (this.done) { return 0; }
             wait = new Gate();
             this.doneGate = wait;
         }
+        if (wait == null) { return 0; }
         try {
             await wait.Wait(timeoutMs);
             return 0;

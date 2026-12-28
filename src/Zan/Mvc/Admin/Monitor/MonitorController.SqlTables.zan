@@ -128,7 +128,7 @@ public partial class MonitorController : AdminController {
         MetricWindow win = Window(this.In("d"), this.In("d2"),
             this.InInt("h", 24));
         int _w = await MetricsStore.Flush();
-        MetricSql e = await MetricsStore.SqlOne(win.from, win.to, this.In("sql"));
+        MetricSql? e = await MetricsStore.SqlOne(win.from, win.to, this.In("sql"));
         if (e == null) { this.Fail(404, "0404", "SQL 模板不存在或已超出统计窗口"); return; }
         AdminUiProtocol.Ok(this, "window", WindowLabel(win), "sql", e.sql, "calls", e.calls,
             "slow", e.slow, "avg", Fmt.Dur(Avg(e.totalUs, e.calls)), "max", Fmt.Dur(e.maxUs));

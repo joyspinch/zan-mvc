@@ -5,13 +5,13 @@ namespace Zan.Mvc.Ai;
 
 public class AiEmbedReply {
     public bool ok;
-    public List<double> vector;
-    public string error;
+    public List<double> vector = new List<double>();
+    public string error = "";
 
     public static AiEmbedReply Good(List<double> vec) {
         AiEmbedReply r = new AiEmbedReply();
         r.ok = true;
-        r.vector = vec;
+        r.vector = vec != null ? vec : new List<double>();
         r.error = "";
         return r;
     }
@@ -19,7 +19,7 @@ public class AiEmbedReply {
     public static AiEmbedReply Bad(string why) {
         AiEmbedReply r = new AiEmbedReply();
         r.ok = false;
-        r.vector = null;
+        r.vector = new List<double>();
         r.error = why != null ? why : "向量化失败";
         return r;
     }

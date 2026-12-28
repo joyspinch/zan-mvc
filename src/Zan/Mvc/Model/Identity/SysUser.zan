@@ -19,20 +19,20 @@ public class SysUser : RowView {
     public int tenantId;
 
     [Column(StringLength = 64, IsNullable = false)]
-    public string username;
+    public string username = "";
 
     /* PBKDF2-HMAC-SHA256 自描述哈希（见 AuthUser.NewHash）。不返回、不记录。 */
     [Column(StringLength = 128, IsNullable = false)]
-    public string passwordHash;
+    public string passwordHash = "";
 
     [Column(StringLength = 128)]
-    public string nickname;
+    public string nickname = "";
 
     [Column(StringLength = 128)]
-    public string email;
+    public string email = "";
 
     [Column(StringLength = 32)]
-    public string mobile;
+    public string mobile = "";
 
     /* 账号所属部门；角色数据权限范围以此解析。 */
     public int departmentId;
@@ -53,7 +53,7 @@ public class SysUser : RowView {
     public int mfaEnabled;
 
     [Column(StringLength = 256)]
-    public string mfaSecretEnc;
+    public string mfaSecretEnc = "";
 
     /* MFA 一次性应急恢复码 SHA-256 哈希列表（逗号分隔，最多 8 个 64 位十六进制串）。 */
     [Column(StringLength = 768)]

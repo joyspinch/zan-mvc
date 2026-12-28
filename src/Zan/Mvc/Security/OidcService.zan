@@ -26,6 +26,7 @@ namespace Zan.Mvc.Security;
 public class OidcService {
     private static const int DiscoveryCacheSeconds = 300;
     private static const int StateTtlSeconds = 600;
+    private static OidcDiscoveryDoc emptyDisc = new OidcDiscoveryDoc();
     private static object discLock = new object();
     private static Dictionary<string, OidcDiscoveryDoc> discoveryCache = new Dictionary<string, OidcDiscoveryDoc>();
 
@@ -33,7 +34,7 @@ public class OidcService {
         return Environment.GetEnvironmentVariable("ZAN_OIDC_ALLOW_LOCAL") == "1";
     }
 
-    public static ExternalTarget ValidateEndpointTarget(string rawUrl) {
+    public static ExternalTarget? ValidateEndpointTarget(string rawUrl) {
         if (rawUrl == null) { return null; }
         string s = rawUrl.Trim();
         if (s.Length == 0) { return null; }
@@ -50,7 +51,7 @@ public class OidcService {
         return OidcService.ValidateEndpointTarget(rawUrl) != null;
     }
 
-    private static ExternalCallPolicy BuildPolicy(ExternalTarget target) {
+    private static ExternalCallPolicy BuildPolicy(ExternalTarget? target) {
         ExternalCallPolicy p = ExternalCallPolicy.Default()
             .ConnectTimeout(8000)
             .WriteTimeout(15000)
@@ -64,7 +65,7 @@ public class OidcService {
         return p;
     }
 
-    public static async OidcConfig LoadConfigAsync(IDbConnection db, int tenantId) {
+    public static async OidcConfig LoadConfigAsync(IDbConnection? db, int tenantId) {
         StrMap m = tenantId > 0
             ? await Settings.OwnAllForConn(db, tenantId)
             : await Settings.AllForConn(db, 0);
@@ -98,18 +99,19 @@ public class OidcService {
             }
             string discUrl = baseIss + "/.well-known/openid-configuration";
             long now = WebApp.NowSeconds();
-            OidcDiscoveryDoc doc = null;
-            lock (OidcService.discLock) { OidcService.discoveryCache.TryGetValue(discUrl, out doc); }
-            if (doc == null || now >= doc.expiresAt) {
+            OidcDiscoveryDoc doc = OidcService.emptyDisc;
+            bool hasDoc = false;
+            lock (OidcService.discLock) { hasDoc = OidcService.discoveryCache.TryGetValue(discUrl, out doc); }
+            if (!hasDoc || now >= doc.expiresAt) {
                 int statusCode = 0;
-                JsonValue meta = null;
+                JsonValue meta = JsonValue.NullVal;
                 string netErr = await OidcService.SendOidcJsonAsync(
                     discUrl, "GET", "", "", "", 10000, "OIDC Discovery 端点", out statusCode, out meta);
                 if (netErr.Length > 0) { return netErr; }
                 if (statusCode < 200 || statusCode >= 300) {
                     return "OIDC Discovery HTTP " + Convert.ToString(statusCode);
                 }
-                if (meta == null) { return "OIDC Discovery 返回非有效 JSON"; }
+                if (meta.IsNull()) { return "OIDC Discovery 返回非有效 JSON"; }
                 if (!meta.IsObject()) { return "OIDC Discovery 响应必须是 JSON 对象"; }
                 doc = new OidcDiscoveryDoc();
                 doc.authorizeUrl = OidcService.ReadStr(meta, "authorization_endpoint");
@@ -143,14 +145,14 @@ public class OidcService {
 
     private static byte[] DeriveStateKey() {
         string secret = Cfg.Auth.secret;
-        if (secret == null || secret.Length < 32) { return null; }
+        if (secret == null || secret.Length < 32) { return new byte[0]; }
         string input = secret + ":zan.oidc.state.v1";
         return Sha256.Hash(input, input.Length);
     }
 
     public static string SignState(int tenantId, string nonce, string redirect, string company) {
         byte[] key = OidcService.DeriveStateKey();
-        if (key == null || nonce == null || nonce.Length < 16) { return ""; }
+        if (key.Length == 0 || nonce == null || nonce.Length < 16) { return ""; }
         long now = WebApp.NowSeconds();
         string safeRedir = redirect != null ? Encoding.UrlEncode(redirect) : "";
         string safeComp = company != null ? Encoding.UrlEncode(company) : "";
@@ -169,7 +171,7 @@ public class OidcService {
         company = "";
         if (state == null || cookieNonce == null || cookieNonce.Length < 16) { return false; }
         byte[] key = OidcService.DeriveStateKey();
-        if (key == null) { return false; }
+        if (key.Length == 0) { return false; }
         int dot = state.IndexOf(".");
         if (dot <= 0 || dot + 65 != state.Length) { return false; }
         string encPayload = state.Substring(0, dot);
@@ -178,7 +180,7 @@ public class OidcService {
         lenList.Add(0);
         byte[] rawBytes = AuthToken.DecodeUrl(encPayload, lenList);
         int rawLen = lenList[0];
-        if (rawLen <= 0 || rawBytes == null) { return false; }
+        if (rawLen <= 0 || rawBytes.Length == 0) { return false; }
         string payload = rawBytes.ToStr(0, rawLen);
         byte[] expectedMac = Hmac.Sha256Mac(key, 32, payload, payload.Length);
         string expectedSig = Hex.Encode(expectedMac, 32);
@@ -217,8 +219,8 @@ public class OidcService {
         string url, string method, string body, string contentType, string bearerToken,
         int timeoutMs, string label, out int statusCode, out JsonValue root) {
         statusCode = 0;
-        root = null;
-        ExternalTarget target = OidcService.ValidateEndpointTarget(url);
+        root = JsonValue.NullVal;
+        ExternalTarget? target = OidcService.ValidateEndpointTarget(url);
         if (target == null) {
             return label + "不合法或违反外呼安全策略";
         }
@@ -231,7 +233,7 @@ public class OidcService {
             if (contentType != null && contentType.Length > 0) { http.SetHeader("Content-Type", contentType); }
             if (bearerToken != null && bearerToken.Length > 0) { http.SetHeader("Authorization", "Bearer " + bearerToken); }
             http.SetHeader("Accept", "application/json");
-            HttpResponse resp = null;
+            HttpResponse? resp = null;
             try {
                 resp = await http.SendAsync(method, path, body != null ? body : "");
             } catch (Exception ex) {
@@ -244,7 +246,12 @@ public class OidcService {
             using (resp) {
                 statusCode = resp.statusCode;
                 string raw = resp.body != null ? resp.body : "";
-                try { root = JsonValue.Parse(raw); } catch (Exception) { root = null; }
+                try {
+                    JsonValue? parsed = JsonValue.Parse(raw);
+                    root = parsed != null ? parsed : JsonValue.NullVal;
+                } catch (Exception) {
+                    root = JsonValue.NullVal;
+                }
             }
             return "";
         } finally {
@@ -262,7 +269,7 @@ public class OidcService {
         form["redirect_uri"] = callbackUrl;
 
         int statusCode = 0;
-        JsonValue root = null;
+        JsonValue root = JsonValue.NullVal;
         string netErr = await OidcService.SendOidcJsonAsync(
             cfg.tokenUrl, "POST", OidcService.FormEncode(form),
             "application/x-www-form-urlencoded;charset=UTF-8", "", 12000, "OIDC Token 端点", out statusCode, out root);
@@ -272,7 +279,7 @@ public class OidcService {
             return "OIDC 换取令牌失败 (HTTP " + Convert.ToString(statusCode) + ")"
                 + (errMsg.Length > 0 ? ": " + errMsg : "");
         }
-        if (root == null || !root.IsObject()) {
+        if (root.IsNull() || !root.IsObject()) {
             return "OIDC Token 响应不是有效 JSON 对象";
         }
         string errCode = OidcService.ReadStr(root, "error");
@@ -287,16 +294,16 @@ public class OidcService {
     }
 
     public static async string FetchUserInfoAsync(OidcConfig cfg, string accessToken, out OidcIdentity ident) {
-        ident = null;
+        ident = new OidcIdentity();
         int statusCode = 0;
-        JsonValue root = null;
+        JsonValue root = JsonValue.NullVal;
         string netErr = await OidcService.SendOidcJsonAsync(
             cfg.userInfoUrl, "GET", "", "", accessToken, 12000, "OIDC UserInfo 端点", out statusCode, out root);
         if (netErr.Length > 0) { return netErr; }
         if (statusCode < 200 || statusCode >= 300) {
             return "OIDC UserInfo HTTP " + Convert.ToString(statusCode);
         }
-        if (root == null) {
+        if (root.IsNull()) {
             return "OIDC UserInfo 响应不是有效 JSON";
         }
         if (!root.IsObject()) {
@@ -313,7 +320,7 @@ public class OidcService {
         OidcIdentity outId = new OidcIdentity();
         outId.sub = sub;
         outId.email = OidcService.ReadStr(root, "email").ToLower();
-        JsonValue ev = root.Get("email_verified");
+        JsonValue? ev = root.Get("email_verified");
         if (ev != null && !ev.IsNull()) {
             if (ev.IsBool()) { outId.emailVerified = ev.AsBool(false); }
             else if (ev.IsString()) { outId.emailVerified = ev.AsString("").ToLower() == "true"; }
@@ -338,7 +345,6 @@ public class OidcService {
             return res;
         }
         SysUserDao userDao = new SysUserDao(db);
-        SysUser user = null;
 
         // username 仅作为新账号的候选名称。缺少已验证邮箱时也不自动创建孤立账号。
         if (ident.email == null || ident.email.Trim() == "" || !ident.emailVerified) {
@@ -346,7 +352,7 @@ public class OidcService {
             res.error = "OIDC 登录需要已验证的邮箱";
             return res;
         }
-        user = await userDao.ByTenantEmail(tenantId, ident.email);
+        SysUser? user = await userDao.ByTenantEmail(tenantId, ident.email);
         if (user != null) {
             if (user.status != AuthUser.Active || user.userType != 0 || user.tenantId != tenantId) {
                 res.httpStatus = 403;
@@ -419,7 +425,7 @@ public class OidcService {
 
         /* 自动建号仅赋予非特权成员/只读角色（若存在），绝不赋予 admin 或 isSuper。 */
         SysRoleDao roleDao = new SysRoleDao(db);
-        SysRole defaultRole = await roleDao.ByTenantCode(tenantId, "member");
+        SysRole? defaultRole = await roleDao.ByTenantCode(tenantId, "member");
         if (defaultRole == null) { defaultRole = await roleDao.ByTenantCode(tenantId, "viewer"); }
         if (defaultRole != null && defaultRole.status == 1) {
             SysUserRole ur = new SysUserRole();
@@ -471,14 +477,14 @@ public class OidcService {
         return sb.ToString();
     }
 
-    private static string ReadStr(JsonValue obj, string key) {
+    private static string ReadStr(JsonValue? obj, string key) {
         if (obj == null || !obj.IsObject()) { return ""; }
-        JsonValue v = obj.Get(key);
+        JsonValue? v = obj.Get(key);
         if (v == null || v.IsNull() || !v.IsString()) { return ""; }
         return v.AsString("").Trim();
     }
 
-    private static string ReadError(JsonValue obj) {
+    private static string ReadError(JsonValue? obj) {
         if (obj == null || !obj.IsObject()) { return ""; }
         string desc = OidcService.ReadStr(obj, "error_description");
         if (desc.Length > 0) { return desc; }

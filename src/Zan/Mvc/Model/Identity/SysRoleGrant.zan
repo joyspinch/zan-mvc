@@ -13,7 +13,7 @@ public class SysRoleGrant {
 
     /* 路由命名的界面名（无方法前缀），如 "SysUsers" 或模块前缀 "Admin.System.SysUsers"。 */
     [Column(StringLength = 128, IsNullable = false)]
-    public string action;
+    public string action = "";
 
     /* 该角色持有的按钮位，或运算合并。 */
     public int mask;

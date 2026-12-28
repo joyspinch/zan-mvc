@@ -27,7 +27,7 @@ public class OidcConfig {
 
     public bool IsConfigured() {
         if (!this.enabled) { return false; }
-        ExternalTarget callback = OidcService.ValidateEndpointTarget(this.callbackUrl);
+        ExternalTarget? callback = OidcService.ValidateEndpointTarget(this.callbackUrl);
         if (callback == null || callback.RequestPath() != "/api/auth/oidc/callback") { return false; }
         if (this.clientId.Length == 0 || this.clientSecret.Length == 0) { return false; }
         if (this.issuer.Length > 0) { return true; }
@@ -51,7 +51,7 @@ public class OidcIdentity {
 }
 
 public class OidcProvisionResult {
-    public SysUser user = null;
+    public SysUser? user = null;
     public int httpStatus = 200;
     public string error = "";
 }

@@ -4,9 +4,9 @@ using Zan.Net.External;
 namespace Zan.Mvc.Ai;
 
 public class AiEndpoint {
-    public string host;
+    public string host = "";
     public int port;
-    public string path;
+    public string path = "";
     public bool tls;
 
     public string Host() { return this.host; }
@@ -25,11 +25,11 @@ public class AiEndpoint {
     }
 
     /* 解析 URL，返回 null 表示不是允许的地址。 */
-    public static AiEndpoint Parse(string url) {
+    public static AiEndpoint? Parse(string url) {
         if (url == null || (!url.StartsWith("https://") && !url.StartsWith("http://"))) {
             return null;
         }
-        ExternalTarget target = AiEndpointPolicy.ParseAllowedTarget(url);
+        ExternalTarget? target = AiEndpointPolicy.ParseAllowedTarget(url);
         if (target == null) { return null; }
         AiEndpoint e = new AiEndpoint();
         e.host = target.Host();

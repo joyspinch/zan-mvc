@@ -12,18 +12,19 @@ namespace Zan.Mvc.Core;
    后台 Sys* 表与种子由 AdminSchema 通过 RegisterAdminProvider 挂载，
    Core 层零反向依赖 Sys* 实体与 DAO。 */
 public class Schema {
-    static SchemaHookFn beforeSchema;
-    static SchemaHookFn afterSchema;
+    private static Meta[] emptyModels = new Meta[0];
+    static SchemaHookFn? beforeSchema = null;
+    static SchemaHookFn? afterSchema = null;
     static object syncLock = new object();
-    static List<Meta[]> extraModelGroups;
-    static List<SeedFn> extraSeeders;
+    static List<Meta[]>? extraModelGroups = null;
+    static List<SeedFn>? extraSeeders = null;
     static List<string> syncedTables = new List<string>();
     static bool includeAdminSchema = true;
-    static SchemaModelsFn adminModelsFn;
-    static SeedFn adminSeedAllFn;
-    static SeedFn adminSeedOneFn;
-    static SchemaRoleGrantSyncFn roleGrantSyncFn;
-    private static SeedFn onSeed;
+    static SchemaModelsFn? adminModelsFn = null;
+    static SeedFn? adminSeedAllFn = null;
+    static SeedFn? adminSeedOneFn = null;
+    static SchemaRoleGrantSyncFn? roleGrantSyncFn = null;
+    private static SeedFn? onSeed = null;
 
     public static void RegisterAdminProvider(SchemaModelsFn modelsFn, SeedFn seedAllFn,
                                              SeedFn seedAdminFn, SchemaRoleGrantSyncFn grantSyncFn) {
@@ -62,11 +63,11 @@ public class Schema {
         }
     }
 
-    public static void OnBeforeSchema(SchemaHookFn fn) {
+    public static void OnBeforeSchema(SchemaHookFn? fn) {
         beforeSchema = fn;
     }
 
-    public static void OnAfterSchema(SchemaHookFn fn) {
+    public static void OnAfterSchema(SchemaHookFn? fn) {
         afterSchema = fn;
     }
 
@@ -74,8 +75,12 @@ public class Schema {
     public static void AddModels(Meta[] models) {
         if (models == null || models.Length == 0) { return; }
         lock (syncLock) {
-            if (extraModelGroups == null) { extraModelGroups = new List<Meta[]>(); }
-            extraModelGroups.Add(models);
+            List<Meta[]>? groups = extraModelGroups;
+            if (groups == null) {
+                groups = new List<Meta[]>();
+                extraModelGroups = groups;
+            }
+            groups.Add(models);
         }
     }
 
@@ -88,8 +93,12 @@ public class Schema {
     public static void AddSeeder(SeedFn fn) {
         if (fn == null) { return; }
         lock (syncLock) {
-            if (extraSeeders == null) { extraSeeders = new List<SeedFn>(); }
-            extraSeeders.Add(fn);
+            List<SeedFn>? seeders = extraSeeders;
+            if (seeders == null) {
+                seeders = new List<SeedFn>();
+                extraSeeders = seeders;
+            }
+            seeders.Add(fn);
         }
     }
 
@@ -99,15 +108,21 @@ public class Schema {
 
     /* 创建/更新全部表并填充种子数据。数据库不可达或迁移失败时返回
        false，服务器仍启动（探活应答、日志记账，Boot 负责重试与告警）。*/
-    public static async bool Ensure(DbContext ctx, Meta[] appModels = null) {
-        IDbConnection db = await ctx.Acquire();
+    public static async bool Ensure(DbContext ctx) {
+        return await Ensure(ctx, Schema.emptyModels);
+    }
+
+    public static async bool Ensure(DbContext ctx, Meta[] appModels) {
+        IDbConnection? db = await ctx.Acquire();
         if (db == null) { return false; }
         try {
             if (!await AcquireLease(db)) { return false; }
             try {
-                if (beforeSchema != null && !await beforeSchema(db)) { return false; }
+                SchemaHookFn? before = beforeSchema;
+                if (before != null && !await before(db)) { return false; }
                 if (!await Apply(db, appModels)) { return false; }
-                if (afterSchema != null && !await afterSchema(db)) { return false; }
+                SchemaHookFn? after = afterSchema;
+                if (after != null && !await after(db)) { return false; }
                 return true;
             } finally {
                 await ReleaseLease(db);
@@ -121,30 +136,38 @@ public class Schema {
         }
     }
 
+    public static async bool Apply(IDbConnection db) {
+        return await Apply(db, Schema.emptyModels);
+    }
+
     /* Apply 是 Ensure 的租约内主体：WAL → 模块/管理/应用 CodeFirst → 种子 → 版本化迁移。 */
-    public static async bool Apply(IDbConnection db, Meta[] appModels = null) {
+    public static async bool Apply(IDbConnection db, Meta[] appModels) {
         await DbSchema.UseWriteAheadLogAsync(db);
-        if (includeAdminSchema && adminModelsFn != null) {
-            Meta[] fw = adminModelsFn();
+        SchemaModelsFn? modelsFn = adminModelsFn;
+        if (includeAdminSchema && modelsFn != null) {
+            Meta[] fw = modelsFn();
             TrackModels(fw);
             if (!await db.SyncStructureAllAsync(fw)) { return false; }
         }
-        if (extraModelGroups != null) {
-            for (int i = 0; i < extraModelGroups.Count; i = i + 1) {
-                TrackModels(extraModelGroups[i]);
-                if (!await db.SyncStructureAllAsync(extraModelGroups[i])) { return false; }
+        List<Meta[]>? groups = extraModelGroups;
+        if (groups != null) {
+            for (int i = 0; i < groups.Count; i = i + 1) {
+                TrackModels(groups[i]);
+                if (!await db.SyncStructureAllAsync(groups[i])) { return false; }
             }
         }
         TrackModels(appModels);
         if (!await db.SyncStructureAllAsync(appModels)) { return false; }
 
         IZanSql fsql = ZanSql.FromConnection(db);
-        if (includeAdminSchema && adminSeedAllFn != null) {
-            if (!await adminSeedAllFn(fsql)) { return false; }
+        SeedFn? seedAll = adminSeedAllFn;
+        if (includeAdminSchema && seedAll != null) {
+            if (!await seedAll(fsql)) { return false; }
         }
-        if (extraSeeders != null) {
-            for (int i = 0; i < extraSeeders.Count; i = i + 1) {
-                if (!await extraSeeders[i](fsql)) { return false; }
+        List<SeedFn>? seeders = extraSeeders;
+        if (seeders != null) {
+            for (int i = 0; i < seeders.Count; i = i + 1) {
+                if (!await seeders[i](fsql)) { return false; }
             }
         }
         if (!await RunSeed(fsql)) { return false; }
@@ -216,24 +239,27 @@ public class Schema {
 
     /* 兼容入口：转交已注册的 AdminSchema.SeedAdmin。 */
     public static async bool SeedAdmin(IZanSql fsql) {
-        if (adminSeedOneFn == null) { return true; }
-        return await adminSeedOneFn(fsql);
+        SeedFn? fn = adminSeedOneFn;
+        if (fn == null) { return true; }
+        return await fn(fsql);
     }
 
     /* 兼容入口：转交已注册的 AdminSchema.SyncRoleGrants。 */
     public static async bool SyncRoleGrants(WebApp app) {
-        if (roleGrantSyncFn == null) { return true; }
-        return await roleGrantSyncFn(app);
+        SchemaRoleGrantSyncFn? fn = roleGrantSyncFn;
+        if (fn == null) { return true; }
+        return await fn(app);
     }
 
     /* 注册业务种子。 */
-    public static void OnSeed(SeedFn fn) {
+    public static void OnSeed(SeedFn? fn) {
         onSeed = fn;
     }
 
     /* 供 Ensure/Apply 调用：未注册业务种子时直接成功。 */
     public static async bool RunSeed(IZanSql fsql) {
-        if (onSeed == null) { return true; }
-        return await onSeed(fsql);
+        SeedFn? fn = onSeed;
+        if (fn == null) { return true; }
+        return await fn(fsql);
     }
 }

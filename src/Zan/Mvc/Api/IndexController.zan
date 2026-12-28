@@ -23,7 +23,8 @@ public class IndexController : ApiController {
             this.Fail(401, "1001", "生产环境需登录后查看服务内部状态");
             return;
         }
-        this.Json(WebHost.Current().StatusJson());
+        WebApp? app = WebHost.Current();
+        this.Json(app != null ? app.StatusJson() : "{}");
     }
 
     [HttpGet]

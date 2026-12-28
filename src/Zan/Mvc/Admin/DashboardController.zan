@@ -25,7 +25,7 @@ public class DashboardController : AdminController {
     [Custom(Authorization = CustomAuthorization.Login)]
     [Description("管理台入口")]
     public async void Root() {
-        WebApp cur = WebHost.Current();
+        WebApp? cur = WebHost.Current();
         TenantScope ts = this.Tenant();
         string land = await MenuService.LandingFor(cur, this.uid, this.Held(), ts);
         if (land.Length == 0) {
@@ -45,7 +45,7 @@ public class DashboardController : AdminController {
     }
 
     private async List<MenuNode> VisibleMenus() {
-        WebApp app = WebHost.Current();
+        WebApp? app = WebHost.Current();
         if (app == null || this.uid == null || this.uid.Length == 0) { return new List<MenuNode>(); }
         return await MenuService.ForUser(
             app, this.uid, "", this.DbReady() ? this.Held() : null, this.Tenant());
@@ -127,7 +127,8 @@ public class DashboardController : AdminController {
         long uptimeMs = 0L;
         string rate = "0.0%";
         if (showGlobal) {
-            JsonDoc m = JsonDoc.Parse(WebHost.Current().MetricsJson());
+            WebApp? curApp = WebHost.Current();
+            JsonDoc? m = curApp != null ? JsonDoc.Parse(curApp.MetricsJson()) : null;
             totalReq = m != null ? m.PathLong("requests.count", 0L) : 0L;
             totalErr = m != null ? m.PathLong("requests.errors", 0L) : 0L;
             avgUs = m != null ? m.PathLong("requests.avg_us", 0L) : 0L;

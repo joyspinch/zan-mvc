@@ -15,25 +15,28 @@ namespace Zan.Mvc;
    授权由 [Custom(Authorization=Grant)] 由调度器在到达前拦截；所有管理屏均由 AdminUI SPA
    通过 JSON 协议驱动，不再保留旧服务端 HTML 视图渲染层。 */
 public abstract class AdminController : AppController {
-    private AdminSession adminSession;
+    private AdminSession? adminSession = null;
 
     /* 本次请求所属账号，由 Admin() 解析一次（保留字段供现有子类直接读取）。 */
-    protected SysUser who;
+    protected SysUser? who = null;
 
     /* 本次请求可见的数据范围，由 Scope() 解析一次（保留字段供现有子类直接读取）。 */
-    protected DataScope scope;
+    protected DataScope? scope = null;
 
     protected AdminSession Session() {
-        if (this.adminSession == null) {
-            this.adminSession = new AdminSession(this);
+        AdminSession? s = this.adminSession;
+        if (s == null) {
+            s = new AdminSession(this);
+            this.adminSession = s;
         }
-        return this.adminSession;
+        return s;
     }
 
     /* 已登录账号；调度器已确认为非空，若该行已被禁用则中止。 */
     protected async SysUser Admin() {
-        this.who = await this.Session().Admin();
-        return this.who;
+        SysUser u = await this.Session().Admin();
+        this.who = u;
+        return u;
     }
 
     /* 进入任何管理屏之前先把该账号的角色解析进共享权限表：此刻请求
@@ -59,8 +62,9 @@ public abstract class AdminController : AppController {
 
     /* 数据范围优先从共享内存读取，只有未缓存的部门树范围需要查询组织结构。 */
     protected async DataScope Scope() {
-        this.scope = await this.Session().Scope();
-        return this.scope;
+        DataScope sc = await this.Session().Scope();
+        this.scope = sc;
+        return sc;
     }
 
     /* 当前屏幕对该登录账号的授权掩码。传请求租约：掩码回填即使需要
@@ -103,7 +107,7 @@ public abstract class AdminController : AppController {
             return AdminSession.ParseIds(raw);
         }
         List<int> out_ = new List<int>();
-        JsonDoc doc = this.Ctx().JsonDoc();
+        JsonDoc? doc = this.Ctx().JsonDoc();
         if (doc == null) { return out_; }
         int arr = doc.Get(doc.root, name);
         if (arr < 0) { arr = doc.Get(doc.root, "data"); }

@@ -300,7 +300,7 @@ public class DictsController : AdminController {
     public async void ItemField() {
         int id = this.InInt("id", 0);
         if (id <= 0) {
-            JsonDoc doc = this.Ctx().JsonDoc();
+            JsonDoc? doc = this.Ctx().JsonDoc();
             if (doc != null) {
                 int dataSlot = doc.Get(doc.root, "data");
                 if (dataSlot >= 0) {

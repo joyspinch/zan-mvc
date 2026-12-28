@@ -9,14 +9,14 @@ namespace Zan.Mvc.Services;
    - 跨机共享缓存（GetAsync / SetTtlAsync / DelAsync 及 Redis() 原生池）：配置 [redis] 后直连 RedisPool，未配时单机落回 MvcTables。 */
 public class CacheContext {
     private const int CodeMaxTries = 5;
-    private RedisPool redis;
+    private RedisPool? redis;
 
     public CacheContext() {
         this.redis = null;
         bool _ok = MvcTables.EnsureReady();
     }
 
-    public CacheContext(RedisPool redis) {
+    public CacheContext(RedisPool? redis) {
         this.redis = redis;
         bool _ok = MvcTables.EnsureReady();
     }
@@ -25,12 +25,12 @@ public class CacheContext {
         return new CacheContext(null);
     }
 
-    public static CacheContext Of(RedisPool redis) {
+    public static CacheContext Of(RedisPool? redis) {
         return new CacheContext(redis);
     }
 
     /* 直接暴露底层 RedisPool（配置 [redis] 时非 null），供业务直调 Hash/List/ZSet/SetJson 等原生命令。 */
-    public RedisPool Redis() {
+    public RedisPool? Redis() {
         return this.redis;
     }
 
@@ -58,27 +58,31 @@ public class CacheContext {
 
     /* 跨机分布式 KV：有 Redis 直走 RedisPool，纯单机落回 MvcTables。 */
     public async string GetAsync(string key) {
-        if (this.redis != null) { return await this.redis.GetAsync(key); }
+        RedisPool? r = this.redis;
+        if (r != null) { return await r.GetAsync(key); }
         return MvcTables.Get(key);
     }
 
     public async void SetAsync(string key, string text) {
-        if (this.redis != null) { bool _ok = await this.redis.SetAsync(key, text == null ? "" : text); return; }
+        RedisPool? r = this.redis;
+        if (r != null) { bool _ok = await r.SetAsync(key, text == null ? "" : text); return; }
         bool _m = MvcTables.Set(key, text, 0L);
     }
 
     public async void SetTtlAsync(string key, string text, int seconds) {
-        if (this.redis != null) {
+        RedisPool? r = this.redis;
+        if (r != null) {
             bool _ok = seconds > 0
-                ? await this.redis.SetExAsync(key, seconds, text == null ? "" : text)
-                : await this.redis.SetAsync(key, text == null ? "" : text);
+                ? await r.SetExAsync(key, seconds, text == null ? "" : text)
+                : await r.SetAsync(key, text == null ? "" : text);
             return;
         }
         bool _m = MvcTables.Set(key, text, seconds > 0 ? (long)seconds * 1000L : 0L);
     }
 
     public async void DelAsync(string key) {
-        if (this.redis != null) { int _n = await this.redis.DelAsync(key); return; }
+        RedisPool? r = this.redis;
+        if (r != null) { int _n = await r.DelAsync(key); return; }
         bool _m = MvcTables.Del(key);
     }
 
@@ -99,11 +103,13 @@ public class CacheContext {
     }
 
     public async bool Warmup() {
-        if (this.redis != null) { return await this.redis.PingAsync(); }
+        RedisPool? r = this.redis;
+        if (r != null) { return await r.PingAsync(); }
         return MvcTables.EnsureReady();
     }
 
     public void Close() {
-        if (this.redis != null) { this.redis.Close(); }
+        RedisPool? r = this.redis;
+        if (r != null) { r.Close(); }
     }
 }

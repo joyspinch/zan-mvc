@@ -12,22 +12,24 @@ namespace Zan.Mvc.Core;
 public class MvcTables {
     public static const string ShareKv = "WEB_MVC_KV";
 
-    private static SharedTable kv = null;
+    private static SharedTable emptyTable = new SharedTable("", 0);
+    private static SharedTable? kv = null;
     private static object openLock = new object();
     private static Dictionary<string, SharedTable> custom = new Dictionary<string, SharedTable>();
 
     public static bool Open(int capacity = 16384) {
         lock (openLock) {
-            if (kv != null && kv.IsOpen()) { return true; }
+            SharedTable? cur = kv;
+            if (cur != null && cur.IsOpen()) { return true; }
             long h = Worker.InheritedHandle(ShareKv);
             bool attach = h != 0 || ProcessHost.IsWorker();
             if (attach && h == 0) { return false; }
 
-            SharedTable t = null;
+            SharedTable? t = null;
             try {
                 if (attach) {
                     t = SharedTable.Attach(h);
-                    if (!t.IsOpen()) { return false; }
+                    if (t == null || !t.IsOpen()) { return false; }
                 } else {
                     t = new SharedTable("", capacity > 0 ? capacity : 16384);
                     t.KeySize(96);
@@ -39,6 +41,7 @@ public class MvcTables {
                     if (!t.CreateAnonymous()) { return false; }
                     Worker.ShareHandle(ShareKv, t.OsHandle());
                 }
+                if (t == null) { return false; }
                 t.Label("web mvc kv");
                 kv = t;
                 t = null;
@@ -50,15 +53,17 @@ public class MvcTables {
     }
 
     public static bool Ready() {
-        return kv != null && kv.IsOpen();
+        SharedTable? cur = kv;
+        return cur != null && cur.IsOpen();
     }
 
     public static bool EnsureReady() {
-        if (kv != null && kv.IsOpen()) { return true; }
+        SharedTable? cur = kv;
+        if (cur != null && cur.IsOpen()) { return true; }
         return Open(16384);
     }
 
-    public static SharedTable Kv() {
+    public static SharedTable? Kv() {
         return kv;
     }
 
@@ -70,66 +75,76 @@ public class MvcTables {
         }
     }
 
-    public static SharedTable Of(string name) {
+    public static SharedTable? Of(string name) {
         if (name == null || name.Length == 0) { return null; }
         lock (openLock) {
-            SharedTable hit = null;
+            SharedTable hit = MvcTables.emptyTable;
             if (custom.TryGetValue(name, out hit)) { return hit; }
             return null;
         }
     }
 
     public static string Get(string key) {
-        if (!Ready() || key == null || key.Length == 0) { return ""; }
-        return kv.GetString(key, "s");
+        SharedTable? cur = kv;
+        if (cur == null || !cur.IsOpen() || key == null || key.Length == 0) { return ""; }
+        return cur.GetString(key, "s");
     }
 
     public static bool Set(string key, string value, long ttlMs = 0) {
-        if (!Ready() || key == null || key.Length == 0) { return false; }
-        if (!kv.SetString(key, "s", value == null ? "" : value)) { return false; }
-        if (ttlMs > 0) { bool _e = kv.Expire(key, ttlMs); }
+        SharedTable? cur = kv;
+        if (cur == null || !cur.IsOpen() || key == null || key.Length == 0) { return false; }
+        if (!cur.SetString(key, "s", value == null ? "" : value)) { return false; }
+        if (ttlMs > 0) { bool _e = cur.Expire(key, ttlMs); }
         return true;
     }
 
     public static long GetInt(string key) {
-        if (!Ready() || key == null || key.Length == 0) { return 0L; }
-        return kv.GetInt(key, "i");
+        SharedTable? cur = kv;
+        if (cur == null || !cur.IsOpen() || key == null || key.Length == 0) { return 0L; }
+        return cur.GetInt(key, "i");
     }
 
     public static bool SetInt(string key, long value, long ttlMs = 0) {
-        if (!Ready() || key == null || key.Length == 0) { return false; }
-        if (!kv.SetInt(key, "i", value)) { return false; }
-        if (ttlMs > 0) { bool _e = kv.Expire(key, ttlMs); }
+        SharedTable? cur = kv;
+        if (cur == null || !cur.IsOpen() || key == null || key.Length == 0) { return false; }
+        if (!cur.SetInt(key, "i", value)) { return false; }
+        if (ttlMs > 0) { bool _e = cur.Expire(key, ttlMs); }
         return true;
     }
 
     public static long Inc(string key, long delta = 1) {
-        if (!Ready() || key == null || key.Length == 0) { return 0L; }
-        return kv.Increment(key, "i", delta);
+        SharedTable? cur = kv;
+        if (cur == null || !cur.IsOpen() || key == null || key.Length == 0) { return 0L; }
+        return cur.Increment(key, "i", delta);
     }
 
     public static bool Del(string key) {
-        if (!Ready() || key == null || key.Length == 0) { return false; }
-        return kv.Delete(key);
+        SharedTable? cur = kv;
+        if (cur == null || !cur.IsOpen() || key == null || key.Length == 0) { return false; }
+        return cur.Delete(key);
     }
 
     public static bool Exists(string key) {
-        if (!Ready() || key == null || key.Length == 0) { return false; }
-        return kv.Exists(key);
+        SharedTable? cur = kv;
+        if (cur == null || !cur.IsOpen() || key == null || key.Length == 0) { return false; }
+        return cur.Exists(key);
     }
 
     public static bool RateAllow(string key, long windowMs, long limit) {
-        if (!Ready() || key == null || key.Length == 0) { return true; }
-        return kv.RateAllow(key, -1, windowMs, limit);
+        SharedTable? cur = kv;
+        if (cur == null || !cur.IsOpen() || key == null || key.Length == 0) { return true; }
+        return cur.RateAllow(key, -1, windowMs, limit);
     }
 
     public static bool TryLock(string key, long owner, long leaseMs) {
-        if (!Ready() || key == null || key.Length == 0) { return false; }
-        return kv.TryAcquireLease(key, owner, -1, leaseMs);
+        SharedTable? cur = kv;
+        if (cur == null || !cur.IsOpen() || key == null || key.Length == 0) { return false; }
+        return cur.TryAcquireLease(key, owner, -1, leaseMs);
     }
 
     public static bool Unlock(string key, long owner) {
-        if (!Ready() || key == null || key.Length == 0) { return false; }
-        return kv.ReleaseLease(key, owner);
+        SharedTable? cur = kv;
+        if (cur == null || !cur.IsOpen() || key == null || key.Length == 0) { return false; }
+        return cur.ReleaseLease(key, owner);
     }
 }

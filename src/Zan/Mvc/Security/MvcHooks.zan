@@ -257,17 +257,18 @@ public class MvcHooks {
         }
     }
 
-    public static async void RunMenuHooks(IDbConnection db, string uid, string activePath, List<MenuNode> nodes) {
+    public static async void RunMenuHooks(IDbConnection? db, string uid, string activePath, List<MenuNode> nodes) {
         if (nodes == null) { return; }
         for (int i = 0; i < menuHooks.Count; i = i + 1) {
-            await menuHooks[i](db, uid, activePath, nodes);
+            await menuHooks[i](db!, uid, activePath, nodes);
         }
     }
 
-    public static async void RunTenantMenuHooks(IDbConnection db, string uid, string activePath, TenantScope scope, List<MenuNode> nodes) {
+    public static async void RunTenantMenuHooks(IDbConnection? db, string uid, string activePath, TenantScope? scope, List<MenuNode> nodes) {
         if (nodes == null) { return; }
+        TenantScope effScope = scope != null ? scope : TenantScope.DefaultSingle();
         for (int i = 0; i < tenantMenuHooks.Count; i = i + 1) {
-            await tenantMenuHooks[i](db, uid, activePath, scope, nodes);
+            await tenantMenuHooks[i](db!, uid, activePath, effScope, nodes);
         }
     }
 
@@ -310,40 +311,40 @@ public class MvcHooks {
         return -1;
     }
 
-    public static async void RunShellMetaHooks(HttpContext ctx, IDbConnection db, Dictionary<string, string> extraRawJson) {
+    public static async void RunShellMetaHooks(HttpContext ctx, IDbConnection? db, Dictionary<string, string> extraRawJson) {
         if (extraRawJson == null) { return; }
         for (int i = 0; i < shellMetaHooks.Count; i = i + 1) {
-            await shellMetaHooks[i](ctx, db, extraRawJson);
+            await shellMetaHooks[i](ctx, db!, extraRawJson);
         }
     }
 
-    public static async void RunShellMetaWriterHooks(IDbConnection db, string uid, TenantScope scope, JsonWriter writer) {
+    public static async void RunShellMetaWriterHooks(IDbConnection? db, string uid, TenantScope scope, JsonWriter writer) {
         if (writer == null) { return; }
         for (int i = 0; i < shellMetaWriterHooks.Count; i = i + 1) {
-            await shellMetaWriterHooks[i](db, uid, scope, writer);
+            await shellMetaWriterHooks[i](db!, uid, scope, writer);
         }
     }
 
-    public static async bool RunShellUserHooks(HttpContext ctx, IDbConnection db, string uid, Dictionary<string, string> userRawJson) {
+    public static async bool RunShellUserHooks(HttpContext ctx, IDbConnection? db, string uid, Dictionary<string, string> userRawJson) {
         if (userRawJson == null) { return false; }
         for (int i = 0; i < shellUserHooks.Count; i = i + 1) {
-            bool handled = await shellUserHooks[i](ctx, db, uid, userRawJson);
+            bool handled = await shellUserHooks[i](ctx, db!, uid, userRawJson);
             if (handled) { return true; }
         }
         return false;
     }
 
-    public static async void RunLogoutHooks(IDbConnection db, string uid) {
+    public static async void RunLogoutHooks(IDbConnection? db, string uid) {
         if (uid == null || uid.Length == 0) { return; }
         for (int i = 0; i < logoutHooks.Count; i = i + 1) {
-            await logoutHooks[i](db, uid);
+            await logoutHooks[i](db!, uid);
         }
     }
 
-    public static async TenantScope RunTenantResolvers(IDbConnection db, HttpContext ctx, string uid, Dictionary<string, string> claims) {
-        TenantScope last = null;
+    public static async TenantScope? RunTenantResolvers(IDbConnection? db, HttpContext ctx, string uid, Dictionary<string, string> claims) {
+        TenantScope? last = null;
         for (int i = 0; i < tenantResolvers.Count; i = i + 1) {
-            TenantScope s = await tenantResolvers[i](db, ctx, uid, claims);
+            TenantScope? s = await tenantResolvers[i](db!, ctx, uid, claims);
             if (s != null) {
                 last = s;
                 if (!s.ok) { return s; }
@@ -352,9 +353,9 @@ public class MvcHooks {
         return last;
     }
 
-    public static async bool RunTenantGuards(IDbConnection db, HttpContext ctx, string uid, TenantScope scope) {
+    public static async bool RunTenantGuards(IDbConnection? db, HttpContext ctx, string uid, TenantScope scope) {
         for (int i = 0; i < tenantGuards.Count; i = i + 1) {
-            bool ok = await tenantGuards[i](db, ctx, uid, scope);
+            bool ok = await tenantGuards[i](db!, ctx, uid, scope);
             if (!ok) { return false; }
         }
         return true;

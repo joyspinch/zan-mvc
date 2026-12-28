@@ -23,16 +23,16 @@ public class SysWikiRevision : RowView {
     public int rev;
 
     [Column(StringLength = 128, IsNullable = false)]
-    public string title;
+    public string title = "";
 
     [Column(IsNullable = false)]
-    public string body;
+    public string body = "";
 
     [Column(StringLength = 255)]
-    public string note;
+    public string note = "";
 
     [Column(StringLength = 64)]
-    public string editor;
+    public string editor = "";
 
     public long createdAt;
 

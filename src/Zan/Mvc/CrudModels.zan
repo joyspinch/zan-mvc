@@ -34,23 +34,23 @@ public class CrudSummarySpec {
 }
 
 public class FormField {
-    public string kind;
-    public string type;
-    public string label;
-    public string name;
-    public string value;
-    public string ph;
-    public string options;
-    public string dictCode;
+    public string kind = "";
+    public string type = "";
+    public string label = "";
+    public string name = "";
+    public string value = "";
+    public string ph = "";
+    public string options = "";
+    public string dictCode = "";
     public string lookupTable = "";
     public string lookupKey = "";
     public string lookupLabel = "";
     public string lookupScopeCol = "";
-    public string blank;
-    public string pattern;
-    public string showWhenField;
-    public string showWhenValues;
-    public List<StrMap> rows;
+    public string blank = "";
+    public string pattern = "";
+    public string showWhenField = "";
+    public string showWhenValues = "";
+    public List<StrMap>? rows = null;
     public int max;
     public int min;
     public bool hasMax;
@@ -63,48 +63,48 @@ public class FormField {
 }
 
 public class ListButton {
-    public string type;
-    public string name;
-    public string url;
+    public string type = "";
+    public string name = "";
+    public string url = "";
     public string field = "";
-    public string value;
-    public string confirm;
+    public string value = "";
+    public string confirm = "";
 }
 
 public class ListCol {
-    public string field;
-    public string title;
-    public string kind;
-    public string width;
-    public string opts;
-    public string dictCode;
+    public string field = "";
+    public string title = "";
+    public string kind = "";
+    public string width = "";
+    public string opts = "";
+    public string dictCode = "";
 }
 
 /* 行内操作声明（见 ListPage.Ops）。args 为空 = 对话框链接，非空 =
    POST 的 data-args 模板（{field} 以行值替换）；perm u/d/"" 门控可见性。 */
 
 public class ListFilter {
-    public string type;
-    public string title;
-    public string name;
-    public string col;
-    public string ph;
-    public string options;
-    public string dictCode;
+    public string type = "";
+    public string title = "";
+    public string name = "";
+    public string col = "";
+    public string ph = "";
+    public string options = "";
+    public string dictCode = "";
     public string lookupTable = "";
     public string lookupKey = "";
     public string lookupLabel = "";
     public string lookupScopeCol = "";
-    public string url;
+    public string url = "";
 }
 
 public class ListOps {
-    public string name;
-    public string url;
+    public string name = "";
+    public string url = "";
     public string field = "";
     public string value = "";
-    public string confirm;
-    public string args;
-    public string perm;
+    public string confirm = "";
+    public string args = "";
+    public string perm = "";
     public bool newTab;
 }

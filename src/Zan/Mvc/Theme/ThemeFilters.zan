@@ -8,6 +8,7 @@ namespace Zan.Mvc.Theme;
 
 // 模板管道过滤器注册表与内置 CMS/Blog 过滤器集合。
 public class ThemeFilters {
+    private static string NoopFilter(string value, string arg) { return value; }
     private Dictionary<string, ThemeFilterFn> custom;
     private ThemeRwLock rw;
     private long customCount;
@@ -44,22 +45,23 @@ public class ThemeFilters {
         }
     }
 
-    public string Apply(string name, string value, string arg, JsonValue rawVal) {
+    public string Apply(string name, string value, string arg, JsonValue? rawVal) {
         if (name == null || name.Length == 0) { return value != null ? value : ""; }
         string key = ThemeFilters.NormalizeKeyFast(name);
         string s = value != null ? value : "";
         string a = arg != null ? arg : "";
 
         if (Atomic.Load(ref this.customCount, MemoryOrder.Acquire) != 0L) {
-            ThemeFilterFn fn = null;
+            ThemeFilterFn fn = ThemeFilters.NoopFilter;
+            bool found = false;
             ThemeRwLock lk = this.rw;
             lk.EnterRead();
             try {
-                this.custom.TryGetValue(key, out fn);
+                found = this.custom.TryGetValue(key, out fn);
             } finally {
                 lk.ExitRead();
             }
-            if (fn != null) { return fn(s, a); }
+            if (found) { return fn(s, a); }
         }
 
         if (key == "escape" || key == "e") { return ThemeFilters.HtmlEscape(s); }

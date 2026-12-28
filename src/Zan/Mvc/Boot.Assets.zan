@@ -49,7 +49,7 @@ public partial class Boot {
 
     public static bool LayeredStaticHook(HttpContext ctx) {
         if (ctx == null || (ctx.Method() != "GET" && ctx.Method() != "HEAD")) { return true; }
-        string rel = StaticFiles.RelativeTo(ctx.Path(), Cfg.Server.staticUrl);
+        string? rel = StaticFiles.RelativeTo(ctx.Path(), Cfg.Server.staticUrl);
         if (rel == null) { return true; }
         if (rel.Length == 0 || !StaticFiles.IsSafe(rel)) {
             ctx.Status(404, "Not Found").Text("not found");

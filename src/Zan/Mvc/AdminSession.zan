@@ -17,9 +17,9 @@ namespace Zan.Mvc;
    使鉴权/数据权限/审计逻辑彻底脱离 HTML 视图渲染层。 */
 public class AdminSession {
     private weak AppController owner;
-    private SysUser who;
+    private SysUser? who;
     private long whoVersion;
-    private DataScope scope;
+    private DataScope? scope;
     private long scopeVersion;
 
     public AdminSession(AppController owner) {
@@ -30,17 +30,19 @@ public class AdminSession {
         this.scopeVersion = 0;
     }
 
-    public SysUser CachedUser() { return this.who; }
+    public SysUser? CachedUser() { return this.who; }
 
     /* 已登录账号；若账号已禁用或不存在则以 403 中断。 */
     public async SysUser Admin() {
         string uid = this.owner.Uid();
         long version = PermTable.UserVersion(uid);
-        if (this.who != null && this.whoVersion == version) { return this.who; }
+        SysUser? cached = this.who;
+        if (cached != null && this.whoVersion == version) { return cached; }
         if (this.owner.Held() == null) { this.owner.Fail(503, "2001", "数据库不可用"); }
-        SysUser me = await new SysUserDao(this.owner.Held()).ById(Filter.ToInt(uid, 0));
+        SysUser? me = await new SysUserDao(this.owner.Held()).ById(Filter.ToInt(uid, 0));
         if (me == null || me.status != AuthUser.Active) {
             this.owner.Fail(403, "0403", "该账号无法登录管理后台");
+            throw new ApiError(403, "0403", "该账号无法登录管理后台");
         }
         this.who = me;
         this.whoVersion = version;
@@ -51,11 +53,13 @@ public class AdminSession {
     public async DataScope Scope() {
         string uid = this.owner.Uid();
         long version = PermTable.UserVersion(uid);
-        if (this.scope != null && this.scopeVersion == version) { return this.scope; }
+        DataScope? cached = this.scope;
+        if (cached != null && this.scopeVersion == version) { return cached; }
         SysUser me = await this.Admin();
-        this.scope = await DataScope.ForRequest(this.owner.Held(), me, version, this.owner.Claims());
+        DataScope resolved = await DataScope.ForRequest(this.owner.Held(), me, version, this.owner.Claims());
+        this.scope = resolved;
         this.scopeVersion = version;
-        return this.scope;
+        return resolved;
     }
 
     public void ResetScope() {
@@ -84,7 +88,7 @@ public class AdminSession {
     }
 
     /* 将写操作记入 sys_operation_log 并触发扩展审计钩子（供 Web 管理端与 API 端共用）。 */
-    public static async void WriteNote(IDbConnection db, HttpContext ctx, TenantScope ts,
+    public static async void WriteNote(IDbConnection? db, HttpContext? ctx, TenantScope? ts,
                                        int tenantId, int userId, string username,
                                        string title, string target, bool ok, string message) {
         if (db == null || ctx == null) { return; }
@@ -129,9 +133,10 @@ public class AdminSession {
         string uid = this.owner.Uid();
         int userId = 0;
         string username = "";
-        if (this.who != null) {
-            userId = this.who.id;
-            username = this.who.username;
+        SysUser? curWho = this.who;
+        if (curWho != null) {
+            userId = curWho.id;
+            username = curWho.username;
         } else if (uid.Length > 0) {
             userId = Filter.ToInt(uid, 0);
             username = "uid:" + uid;

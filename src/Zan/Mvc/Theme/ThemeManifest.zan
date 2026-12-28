@@ -54,20 +54,27 @@ public class ThemeManifest {
         if (File.Exists(jsonPath)) {
             string raw = File.ReadAllText(jsonPath);
             if (raw != null && raw.Length > 0) {
-                JsonValue doc = null;
+                JsonValue? doc = null;
                 try { doc = JsonValue.ParseLenient(raw); } catch (Exception) { doc = null; }
                 if (doc != null && doc.IsObject()) {
-                    string n = doc.Get("name") != null ? doc.Get("name").AsString("") : "";
+                    JsonValue? jName = doc.Get("name");
+                    string n = jName != null ? jName.AsString("") : "";
                     if (n.Length > 0) { m.name = n; }
-                    string ver = doc.Get("version") != null ? doc.Get("version").AsString("") : "";
+                    JsonValue? jVer = doc.Get("version");
+                    string ver = jVer != null ? jVer.AsString("") : "";
                     if (ver.Length > 0) { m.version = ver; }
-                    m.author = doc.Get("author") != null ? doc.Get("author").AsString("") : "";
-                    m.description = doc.Get("description") != null ? doc.Get("description").AsString("") : "";
-                    m.parent = doc.Get("parent") != null ? doc.Get("parent").AsString("") : "";
-                    m.preview = doc.Get("preview") != null ? doc.Get("preview").AsString("") : "";
-                    string ad = doc.Get("assetsDir") != null ? doc.Get("assetsDir").AsString("") : "";
+                    JsonValue? jAuthor = doc.Get("author");
+                    m.author = jAuthor != null ? jAuthor.AsString("") : "";
+                    JsonValue? jDesc = doc.Get("description");
+                    m.description = jDesc != null ? jDesc.AsString("") : "";
+                    JsonValue? jParent = doc.Get("parent");
+                    m.parent = jParent != null ? jParent.AsString("") : "";
+                    JsonValue? jPrev = doc.Get("preview");
+                    m.preview = jPrev != null ? jPrev.AsString("") : "";
+                    JsonValue? jAd = doc.Get("assetsDir");
+                    string ad = jAd != null ? jAd.AsString("") : "";
                     if (ad.Length > 0 && ThemeRegistry.IsSafeRelPath(ad)) { m.assetsDir = ad; }
-                    JsonValue opts = doc.Get("options");
+                    JsonValue? opts = doc.Get("options");
                     if (opts != null && opts.IsObject()) { m.options = opts; }
                 }
             }
@@ -78,6 +85,7 @@ public class ThemeManifest {
 
 // 主题目录扫描器与 WordPress 风格模板层级解析器（支持子主题 -> 父主题 -> 默认主题回退链与运行期热换肤）。
 public class ThemeRegistry {
+    private static ThemeManifest emptyManifest = new ThemeManifest();
     private string themesDir;
     private string defaultTheme;
     private string activeTheme;
@@ -147,12 +155,12 @@ public class ThemeRegistry {
         this.manifests = next;
     }
 
-    public ThemeManifest Get(string themeId) {
+    public ThemeManifest? Get(string themeId) {
         if (themeId == null || themeId.Length == 0) { return null; }
         ThemeRwLock lk = this.rw;
         lk.EnterRead();
         try {
-            ThemeManifest m = null;
+            ThemeManifest m = ThemeRegistry.emptyManifest;
             if (this.manifests.TryGetValue(themeId, out m)) { return m; }
             return null;
         } finally {
@@ -160,11 +168,11 @@ public class ThemeRegistry {
         }
     }
 
-    public ThemeManifest ActiveManifest() {
+    public ThemeManifest? ActiveManifest() {
         ThemeRwLock lk = this.rw;
         lk.EnterRead();
         try {
-            ThemeManifest m = null;
+            ThemeManifest m = ThemeRegistry.emptyManifest;
             if (this.manifests.TryGetValue(this.activeTheme, out m)) { return m; }
             if (this.manifests.TryGetValue(this.defaultTheme, out m)) { return m; }
             return null;
@@ -179,8 +187,8 @@ public class ThemeRegistry {
         lk.EnterRead();
         try {
             foreach (string k in this.manifests) {
-                ThemeManifest m = null;
-                if (this.manifests.TryGetValue(k, out m) && m != null) {
+                ThemeManifest m = ThemeRegistry.emptyManifest;
+                if (this.manifests.TryGetValue(k, out m)) {
                     list.Add(m);
                 }
             }
@@ -203,8 +211,8 @@ public class ThemeRegistry {
                 guard = guard + 1;
                 if (seen.Contains(cur)) { break; }
                 seen.Add(cur);
-                ThemeManifest m = null;
-                if (this.manifests.TryGetValue(cur, out m) && m != null) {
+                ThemeManifest m = ThemeRegistry.emptyManifest;
+                if (this.manifests.TryGetValue(cur, out m)) {
                     chain.Add(m);
                     cur = m.parent;
                 } else {
@@ -212,8 +220,8 @@ public class ThemeRegistry {
                 }
             }
             if (!seen.Contains(this.defaultTheme)) {
-                ThemeManifest def = null;
-                if (this.manifests.TryGetValue(this.defaultTheme, out def) && def != null) {
+                ThemeManifest def = ThemeRegistry.emptyManifest;
+                if (this.manifests.TryGetValue(this.defaultTheme, out def)) {
                     chain.Add(def);
                 }
             }
@@ -304,7 +312,7 @@ public class ThemeRegistry {
         if (!ThemeRegistry.IsSafeRelPath(relAsset)) { return ""; }
         string cleanRel = ThemeRegistry.NormalizeRel(relAsset);
         if (themeId != null && themeId.Length > 0 && ThemeRegistry.IsSafeThemeId(themeId)) {
-            ThemeManifest m = this.Get(themeId);
+            ThemeManifest? m = this.Get(themeId);
             if (m != null) {
                 string p = m.rootDir + "/" + m.assetsDir + "/" + cleanRel;
                 if (File.Exists(p)) { return p; }

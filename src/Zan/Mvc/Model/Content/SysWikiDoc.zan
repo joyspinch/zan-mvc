@@ -23,16 +23,16 @@ public class SysWikiDoc : RowView {
     public int spaceId;
 
     [Column(StringLength = 128, IsNullable = false)]
-    public string title;
+    public string title = "";
 
     [Column(IsNullable = false)]
-    public string body;
+    public string body = "";
 
     [Column(StringLength = 255)]
-    public string summary;
+    public string summary = "";
 
     [Column(StringLength = 128)]
-    public string tags;
+    public string tags = "";
 
     /* 1=发布（全员可读）；0=草稿（仅编辑可见的约定态）。 */
     public int status;
@@ -41,10 +41,10 @@ public class SysWikiDoc : RowView {
     public long views;
 
     [Column(StringLength = 64)]
-    public string createdBy;
+    public string createdBy = "";
 
     [Column(StringLength = 64)]
-    public string updatedBy;
+    public string updatedBy = "";
 
     public long createdAt;
     public long updatedAt;

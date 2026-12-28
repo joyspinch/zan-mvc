@@ -9,11 +9,13 @@ namespace Zan.Mvc.Core;
    统一注册本模块的 CodeFirst 实体模型（含同表名增量加列）、CrudExtension、MvcHooks、
    WebApp 路由/中间件与幂等种子数据。 */
 public class MvcModule {
+    private static Meta[] emptyModels = new Meta[0];
+
     /* 模块唯一名称（用于幂等去重，避免重复注册）。 */
     public virtual string Name() { return ""; }
 
     /* 声明本模块新增或扩展的 CodeFirst 模型（支持独立新表，或同表名增量加列模型）。 */
-    public virtual Meta[] Models() { return null; }
+    public virtual Meta[] Models() { return MvcModule.emptyModels; }
 
     /* 装配阶段（Schema 迁移前）执行：注册 CrudExtension、MvcHooks、视图/静态目录等。 */
     public virtual void Configure() { }

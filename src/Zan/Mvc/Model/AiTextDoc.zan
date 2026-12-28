@@ -1,4 +1,5 @@
 namespace Zan.Mvc.Model;
 
-public class AiTextDoc { public string text; }
-
+public class AiTextDoc {
+    public string text = "";
+}

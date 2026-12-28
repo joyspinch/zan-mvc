@@ -78,7 +78,7 @@ public class LoginController : AdminController {
             return;
         }
 
-        SysUser me = await AuthUser.ByUsernameInTenant(tenantId, user);
+        SysUser? me = await AuthUser.ByUsernameInTenant(tenantId, user);
         int userId = me != null ? me.id : 0;
         await RecordLogin(tenantId, user, userId, true, "");
         this.Ctx().SetCookie(Cfg.Auth.cookieName, token, Cfg.Auth.ttlSeconds);

@@ -11,8 +11,8 @@ namespace Zan.Mvc.Core;
 [Table(Name = "sys_lock")]
 public class SysLock {
     [Column(IsPrimary = true, StringLength = 64)]
-    public string name;
+    public string name = "";
     [Column(StringLength = 64)]
-    public string holder;
+    public string holder = "";
     public int expires;
 }

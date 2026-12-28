@@ -9,26 +9,27 @@ namespace Zan.Mvc.Services;
    - Redis() 直接返回当前 RedisPool 供业务直调原生命令；
    - GetAsync/SetTtlAsync/DelAsync 有 Redis 直走 Redis，纯单机落回 MvcTables。 */
 public class Cache {
-    public static RedisPool Redis() {
-        AppServices s = AppServices.Current();
-        if (s == null || s.Cache() == null) { return null; }
-        return s.Cache().Redis();
+    public static RedisPool? Redis() {
+        AppServices? s = AppServices.Current();
+        CacheContext? c = s != null ? s.Cache() : null;
+        if (c == null) { return null; }
+        return c.Redis();
     }
 
     public static async string GetAsync(string key) {
-        RedisPool r = Redis();
+        RedisPool? r = Redis();
         if (r != null) { return await r.GetAsync(key); }
         return MvcTables.Get(key);
     }
 
     public static async void SetAsync(string key, string text) {
-        RedisPool r = Redis();
+        RedisPool? r = Redis();
         if (r != null) { bool _ok = await r.SetAsync(key, text == null ? "" : text); return; }
         bool _m = MvcTables.Set(key, text, 0L);
     }
 
     public static async void SetTtlAsync(string key, string text, int seconds) {
-        RedisPool r = Redis();
+        RedisPool? r = Redis();
         if (r != null) {
             bool _ok = seconds > 0
                 ? await r.SetExAsync(key, seconds, text == null ? "" : text)
@@ -39,7 +40,7 @@ public class Cache {
     }
 
     public static async void DelAsync(string key) {
-        RedisPool r = Redis();
+        RedisPool? r = Redis();
         if (r != null) { int _n = await r.DelAsync(key); return; }
         bool _m = MvcTables.Del(key);
     }

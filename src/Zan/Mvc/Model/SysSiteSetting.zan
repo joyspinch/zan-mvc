@@ -13,24 +13,24 @@ public class SysSiteSetting {
 
     /* 代码读取的机器名（如 "site.title"）。 */
     [Column(StringLength = 64, IsNullable = false)]
-    public string name;
+    public string name = "";
 
     [Column(StringLength = 2000)]
-    public string value;
+    public string value = "";
 
     /* 该字段在设置界面的面板。 */
     [Column(StringLength = 32)]
-    public string groupName;
+    public string groupName = "";
 
     [Column(StringLength = 64)]
-    public string label;
+    public string label = "";
 
     /* 设置界面的渲染方式：text | textarea。 */
     [Column(StringLength = 16)]
-    public string kind;
+    public string kind = "";
 
     [Column(StringLength = 255)]
-    public string tip;
+    public string tip = "";
 
     public int sortOrder;
     public long updatedAt;

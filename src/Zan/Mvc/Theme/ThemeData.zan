@@ -23,7 +23,7 @@ public class ThemeData {
         this.scopes = new List<JsonValue>();
     }
 
-    public ThemeData(JsonValue initial) {
+    public ThemeData(JsonValue? initial) {
         this.root = (initial != null && initial.IsObject()) ? initial : JsonValue.NewObject();
         this.scopes = new List<JsonValue>();
     }
@@ -32,7 +32,7 @@ public class ThemeData {
         return new ThemeData().Set(key, val);
     }
 
-    public static ThemeData Of(string key, JsonValue val) {
+    public static ThemeData Of(string key, JsonValue? val) {
         return new ThemeData().Set(key, val);
     }
 
@@ -67,7 +67,7 @@ public class ThemeData {
         return this;
     }
 
-    public ThemeData Set(string key, JsonValue val) {
+    public ThemeData Set(string key, JsonValue? val) {
         if (key != null && key.Length > 0) {
             this.root.Set(key, val != null ? val : JsonValue.NullVal);
         }
@@ -81,7 +81,7 @@ public class ThemeData {
         return this;
     }
 
-    public ThemeData Merge(JsonValue obj) {
+    public ThemeData Merge(JsonValue? obj) {
         if (obj == null || !obj.IsObject()) { return this; }
         int n = obj.Count();
         for (int i = 0; i < n; i = i + 1) {
@@ -91,7 +91,7 @@ public class ThemeData {
     }
 
     // 压入局部作用域（供 for 循环变量、include 覆盖参数、set 变量使用）。
-    public void PushScope(JsonValue scope) {
+    public void PushScope(JsonValue? scope) {
         this.scopes.Add(scope != null && scope.IsObject() ? scope : JsonValue.NewObject());
     }
 
@@ -102,14 +102,14 @@ public class ThemeData {
     }
 
     // 在当前最内层作用域写入键值（若无局部作用域则写入根对象）。
-    public void SetLocal(string key, JsonValue val) {
+    public void SetLocal(string key, JsonValue? val) {
         if (key == null || key.Length == 0) { return; }
         JsonValue target = this.scopes.Count > 0 ? this.scopes[this.scopes.Count - 1] : this.root;
         target.Set(key, val != null ? val : JsonValue.NullVal);
     }
 
     // 解析点路径（先查内层作用域，再查根对象；支持数组下标段如 posts.0.title）。
-    public JsonValue Resolve(string path) {
+    public JsonValue? Resolve(string path) {
         if (path == null) { return null; }
         string p = path.Trim();
         if (p.Length == 0) { return null; }
@@ -118,7 +118,7 @@ public class ThemeData {
         string head = dot >= 0 ? p.Substring(0, dot) : p;
         string rest = dot >= 0 ? p.Substring(dot + 1) : "";
 
-        JsonValue cur = null;
+        JsonValue? cur = null;
         for (int i = this.scopes.Count - 1; i >= 0; i = i - 1) {
             JsonValue sc = this.scopes[i];
             if (sc != null && sc.Has(head)) {
@@ -136,13 +136,14 @@ public class ThemeData {
         for (int i = 0; i <= len; i = i + 1) {
             if (i == len || (rest[i] & 255) == 46) {
                 string seg = rest.Substring(start, i - start);
-                if (cur == null) { return null; }
-                if (cur.IsObject()) {
-                    cur = cur.Get(seg);
-                } else if (cur.IsArray()) {
+                JsonValue? step = cur;
+                if (step == null) { return null; }
+                if (step.IsObject()) {
+                    cur = step.Get(seg);
+                } else if (step.IsArray()) {
                     int idx = ThemeData.ParseNonNegInt(seg);
-                    if (idx >= 0 && idx < cur.Count()) {
-                        cur = cur.At(idx);
+                    if (idx >= 0 && idx < step.Count()) {
+                        cur = step.At(idx);
                     } else {
                         return null;
                     }
@@ -167,7 +168,7 @@ public class ThemeData {
     }
 
     // 模板真值语义：null/false/0/""/"0"/"false"/空数组/空对象 为假，其余为真。
-    public static bool IsTruthy(JsonValue v) {
+    public static bool IsTruthy(JsonValue? v) {
         if (v == null || v.IsNull()) { return false; }
         if (v.IsBool()) { return v.AsBool(false); }
         if (v.IsNumber()) { return v.AsDouble(0.0) != 0.0; }
@@ -180,7 +181,7 @@ public class ThemeData {
         return false;
     }
 
-    public static string ValueToString(JsonValue v) {
+    public static string ValueToString(JsonValue? v) {
         if (v == null || v.IsNull()) { return ""; }
         if (v.IsString()) { return v.AsString(""); }
         if (v.IsBool()) { return v.AsBool(false) ? "true" : "false"; }

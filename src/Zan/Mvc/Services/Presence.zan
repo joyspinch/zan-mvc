@@ -50,7 +50,7 @@ public class Presence {
     public static async void Publish() {
         if (!MvcTables.EnsureReady()) { return; }
         int curPages = 0;
-        List<string> snapshotIps = null;
+        List<string>? snapshotIps = null;
         nint lk = Presence.presenceLock;
         if (lk != 0) {
             Mutex.Lock(lk);

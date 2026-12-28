@@ -18,10 +18,10 @@ public class SysDepartment : RowView {
     public int parentId;
 
     [Column(StringLength = 64, IsNullable = false)]
-    public string name;
+    public string name = "";
 
     [Column(StringLength = 64, IsNullable = false)]
-    public string code;
+    public string code = "";
 
     public int leaderUserId;
     public int sortOrder;

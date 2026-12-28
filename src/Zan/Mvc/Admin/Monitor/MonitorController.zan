@@ -39,13 +39,13 @@ public partial class MonitorController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("运行监控页面配置")]
     public async void Conf() {
-        JsonDoc m = JsonDoc.Parse(await MetricsCluster.SnapshotJson());
+        JsonDoc? m = JsonDoc.Parse(await MetricsCluster.SnapshotJson());
         long workers = m != null ? m.PathLong("workers", 1L) : 1L;
         string wl = m != null ? m.PathStr("worker_list", "") : "";
         if (wl.Length == 0) { wl = Convert.ToString(m != null ? m.PathLong("worker_id", 0L) : 0L); }
         long pid = m != null ? m.PathLong("pid", 0L) : 0L;
         string slow = Fmt.Dur(m != null ? m.PathLong("requests.slow_threshold_us", 0L) : 0L);
-        WebApp app = this.Ctx().App();
+        WebApp? app = this.Ctx().App();
         bool profileEnabled = app != null && app.RequestProfile() != null;
 
         JsonWriter w = new JsonWriter();
@@ -172,8 +172,8 @@ public partial class MonitorController : AdminController {
     public void RequestTraces() {
         HttpContext ctx = this.Ctx();
         ctx.SetHeader("Cache-Control", "no-store");
-        WebApp app = ctx.App();
-        RequestProfiler profiler = app != null ? app.RequestProfile() : null;
+        WebApp? app = ctx.App();
+        RequestProfiler? profiler = app != null ? app.RequestProfile() : null;
         if (profiler == null) {
             ctx.Status(503, "Service Unavailable");
             ctx.Api("0503", "request profiling is disabled", "null");

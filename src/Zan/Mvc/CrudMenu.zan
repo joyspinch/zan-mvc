@@ -25,7 +25,7 @@ public class CrudMenu {
         if (db == null || uid == null || uid.Length == 0 || nodes == null) { return; }
         string dataAction = Routes.DataIndex;
         if (!await AuthUser.Allow(db, uid, dataAction)) { return; }
-        List<SysGenTable> tables = null;
+        List<SysGenTable>? tables = null;
         try {
             tables = await new SysGenTableDao(db).AllMigrated();
         } catch (Exception _ex) {

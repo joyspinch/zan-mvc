@@ -16,26 +16,26 @@ public class SysMenu : RowView {
 
     /* 路由动作唯一键（如 Zan.Mvc.Admin.System.UsersController.Index）；自定义/外链菜单为空串。 */
     [Column(StringLength = 128, IsNullable = false)]
-    public string actionKey;
+    public string actionKey = "";
 
     [Column(StringLength = 64, IsNullable = false)]
-    public string title;
+    public string title = "";
 
     [Column(StringLength = 192, IsNullable = false)]
-    public string path;
+    public string path = "";
 
     [Column(StringLength = 64, IsNullable = false)]
-    public string groupName;
+    public string groupName = "";
 
     public int groupOrder;
     public int sortOrder;
 
     [Column(StringLength = 64, IsNullable = false)]
-    public string icon;
+    public string icon = "";
 
     /* 权限判定键：为空时只需登录即可见，非空时过 AuthUser.Allow。 */
     [Column(StringLength = 128, IsNullable = false)]
-    public string permAction;
+    public string permAction = "";
 
     /* 0=显示, 1=隐藏 */
     public int hidden;

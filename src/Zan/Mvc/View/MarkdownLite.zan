@@ -31,7 +31,7 @@ public class MarkdownLite {
         ref byte[] scratch, string src, int start, int end) {
         int spanLen = end - start;
         int needScr = spanLen * 7 + 64;
-        if (scratch == null || scratch.Length < needScr) {
+        if (scratch.Length < needScr) {
             scratch = new byte[needScr > 256 ? needScr : 256];
         }
         int sp = 0;
@@ -126,7 +126,7 @@ public class MarkdownLite {
         int len = md.Length;
         int initCap = len * 2 + 128;
         byte[] buf = new byte[initCap];
-        byte[] scratch = null;
+        byte[] scratch = new byte[0];
         int pos = 0;
 
         bool inCode = false;

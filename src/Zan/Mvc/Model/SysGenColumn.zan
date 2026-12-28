@@ -16,11 +16,11 @@ public class SysGenColumn : RowView {
     public int tableId;
 
     [Column(StringLength = 64, IsNullable = false)]
-    public string name;
+    public string name = "";
 
     /* 存储类型：int | long | string | text | decimal | bool | datetime。 */
     [Column(StringLength = 16)]
-    public string kind;
+    public string kind = "";
 
     /* 字符串列长度。 */
     public int size;
@@ -28,41 +28,41 @@ public class SysGenColumn : RowView {
     public int nullable;
 
     [Column(StringLength = 255)]
-    public string defValue;
+    public string defValue = "";
 
     [Column(StringLength = 64)]
-    public string label;
+    public string label = "";
 
     /* 编辑控件：text | textarea | number | select | switch | date | datetime | upload | richtext。 */
     [Column(StringLength = 16)]
-    public string widget;
+    public string widget = "";
 
     /* select 控件的字典类型码，用于枚举选项（非关联表）。 */
     [Column(StringLength = 64)]
-    public string dictType;
+    public string dictType = "";
 
     /* 关联表及用作存储值和显示标签的列。 */
     [Column(StringLength = 64)]
-    public string relTable;
+    public string relTable = "";
 
     [Column(StringLength = 64)]
-    public string relValue;
+    public string relValue = "";
 
     [Column(StringLength = 64)]
-    public string relLabel;
+    public string relLabel = "";
 
     /* 筛选算子：auto(按类型) | like(模糊) | eq(精确) | select(下拉，需选项源)
        | range(数值区间)；不合法值回落 auto。 */
     [Column(StringLength = 16)]
-    public string filterOp;
+    public string filterOp = "";
 
     /* 列表列宽（如 "140px"）；空=按类型默认。 */
     [Column(StringLength = 16)]
-    public string listWidth;
+    public string listWidth = "";
 
     /* 编辑表单的分组页签名；空=默认组，同名归入同一页签，按首次出现排序。 */
     [Column(StringLength = 16)]
-    public string tabGroup;
+    public string tabGroup = "";
 
     public int inList;
     public int inFilter;

@@ -15,23 +15,23 @@ public class SysGenTable : RowView {
 
     /* 物理表名（如 "shop_order"）。 */
     [Column(StringLength = 64, IsNullable = false)]
-    public string tableName;
+    public string tableName = "";
 
     /* 生成代码的实体类名（如 "ShopOrder"）。 */
     [Column(StringLength = 64)]
-    public string entityName;
+    public string entityName = "";
 
     /* 用户可见名称（如 "订单"）。 */
     [Column(StringLength = 64)]
-    public string title;
+    public string title = "";
 
     /* 生成界面的 URL 段落（如 "content" → /admin/content/<table>），侧边栏也随之归属。 */
     [Column(StringLength = 32)]
-    public string section;
+    public string section = "";
 
     /* 列表默认排序列，1=降序。 */
     [Column(StringLength = 64)]
-    public string orderColumn;
+    public string orderColumn = "";
 
     public int orderDesc;
 
@@ -40,15 +40,15 @@ public class SysGenTable : RowView {
 
     /* 选项端点/关联下拉的标签列；空=按 name→title→首个文本列自动探测。 */
     [Column(StringLength = 64)]
-    public string labelColumn;
+    public string labelColumn = "";
 
     /* 侧边栏菜单图标（mdi 图标名，如 "mdi:chart-bar"）；空=不显示图标。 */
     [Column(StringLength = 32)]
-    public string menuIcon;
+    public string menuIcon = "";
 
     /* 列表页状态页签的列名（须为字典列或布尔列）；空=不启用页签。 */
     [Column(StringLength = 64)]
-    public string tabColumn;
+    public string tabColumn = "";
 
     /* 1=生成 CSV 导出动作（Export 权限位控制）。 */
     public int exportEnabled;

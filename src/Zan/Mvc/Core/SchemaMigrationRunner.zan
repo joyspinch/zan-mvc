@@ -14,6 +14,7 @@ namespace Zan.Mvc.Core;
    - 已执行过的迁移校验 checksum 后直接跳过（重启零开销）；
    - 记录执行耗时与状态到 sys_schema_migration 表，供运维审计与发布验收。 */
 public class SchemaMigrationRunner {
+    private static SysSchemaMigration emptyMigration = new SysSchemaMigration();
     private static List<SchemaMigrationDef> defs = new List<SchemaMigrationDef>();
 
     public static void Register(string version, string name, string checksumInput, SchemaMigrationFn fn) {
@@ -78,19 +79,24 @@ public class SchemaMigrationRunner {
 
         for (int i = 0; i < ordered.Count; i = i + 1) {
             SchemaMigrationDef d = ordered[i];
-            SysSchemaMigration prev = null;
-            if (applied.TryGetValue(d.version, out prev) && prev != null && prev.status == "ok") {
+            SysSchemaMigration prev = SchemaMigrationRunner.emptyMigration;
+            if (applied.TryGetValue(d.version, out prev) && prev.status == "ok") {
                 if (prev.checksum != null && prev.checksum.Length > 0 && prev.checksum != d.checksum) {
                     Log.Warn("[migration] checksum mismatch for applied migration " + d.version
                         + " (db=" + prev.checksum + ", code=" + d.checksum + ")");
                 }
                 continue;
             }
+            SchemaMigrationFn? fn = d.fn;
+            if (fn == null) {
+                Log.Error("[migration] " + d.version + " (" + d.name + ") missing migration delegate");
+                return false;
+            }
             Stopwatch sw = new Stopwatch();
             sw.Start();
             bool ok = false;
             try {
-                ok = await d.fn(db);
+                ok = await fn(db);
             } catch (Exception ex) {
                 Log.Error("[migration] " + d.version + " (" + d.name + ") failed: " + ex.Message);
                 return false;

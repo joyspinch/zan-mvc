@@ -15,6 +15,7 @@ public class Settings {
     public static const int CacheSeconds = 60;
 
     /* 本 worker 按 tenantId 的设置缓存及过期时间，配合 MvcTables("settings:epoch") 实现零查库零 Redis 跨 Worker 即时失效。 */
+    private static StrMap emptySettings = new StrMap();
     private static object cacheLock = new object();
     private static Dictionary<int, StrMap> cacheByTenant = new Dictionary<int, StrMap>();
     private static Dictionary<int, long> expiresByTenant = new Dictionary<int, long>();
@@ -56,7 +57,7 @@ public class Settings {
         return await AllFor(0, null);
     }
 
-    public static async StrMap All(IDbConnection connection) {
+    public static async StrMap All(IDbConnection? connection) {
         return await AllFor(0, connection);
     }
 
@@ -64,18 +65,18 @@ public class Settings {
         return await AllFor(tenantId, null);
     }
 
-    public static async StrMap AllForConn(IDbConnection connection, int tenantId) {
+    public static async StrMap AllForConn(IDbConnection? connection, int tenantId) {
         return await AllFor(tenantId, connection);
     }
 
-    public static async string GetForConn(IDbConnection connection, int tenantId, string name, string def) {
+    public static async string GetForConn(IDbConnection? connection, int tenantId, string name, string def) {
         StrMap m = await AllFor(tenantId, connection);
         string v = m.Get(name);
         if (v.Length == 0) { return def; }
         return v;
     }
 
-    public static async bool OnForConn(IDbConnection connection, int tenantId, string name, bool def) {
+    public static async bool OnForConn(IDbConnection? connection, int tenantId, string name, bool def) {
         string v = await GetForConn(connection, tenantId, name, "");
         if (v.Length == 0) { return def; }
         return v != "0";
@@ -87,7 +88,7 @@ public class Settings {
         }
     }
 
-    private static async StrMap LoadMapAsync(int tenantId, IDbConnection connection, bool ownOnly) {
+    private static async StrMap LoadMapAsync(int tenantId, IDbConnection? connection, bool ownOnly) {
         if (tenantId < 0) { tenantId = 0; }
         if (ownOnly && tenantId == 0) { ownOnly = false; }
         SyncEpoch();
@@ -95,18 +96,18 @@ public class Settings {
         Dictionary<int, StrMap> cacheMap = ownOnly ? ownCacheByTenant : cacheByTenant;
         Dictionary<int, long> expMap = ownOnly ? ownExpiresByTenant : expiresByTenant;
         long exp = 0;
-        StrMap cached = null;
+        StrMap cached = Settings.emptySettings;
         lock (cacheLock) {
             if (expMap.TryGetValue(tenantId, out exp) && now < exp
-                && cacheMap.TryGetValue(tenantId, out cached) && cached != null) {
+                && cacheMap.TryGetValue(tenantId, out cached)) {
                 return cached;
             }
         }
-        IDbConnection db = connection != null ? connection : await LeaseDbAsync();
+        IDbConnection? db = connection != null ? connection : await LeaseDbAsync();
         if (db == null) {
             /* 数据库不可用时返回旧缓存，下次读取时重试。 */
             lock (cacheLock) {
-                if (cacheMap.TryGetValue(tenantId, out cached) && cached != null) { return cached; }
+                if (cacheMap.TryGetValue(tenantId, out cached)) { return cached; }
             }
             return new StrMap();
         }
@@ -132,7 +133,7 @@ public class Settings {
         return m;
     }
 
-    internal static async StrMap AllFor(int tenantId, IDbConnection connection) {
+    internal static async StrMap AllFor(int tenantId, IDbConnection? connection) {
         return await LoadMapAsync(tenantId, connection, false);
     }
 
@@ -141,11 +142,11 @@ public class Settings {
         return await LoadMapAsync(tenantId, null, true);
     }
 
-    public static async StrMap OwnAllForConn(IDbConnection connection, int tenantId) {
+    public static async StrMap OwnAllForConn(IDbConnection? connection, int tenantId) {
         return await LoadMapAsync(tenantId, connection, true);
     }
 
-    internal static async StrMap OwnAllFor(int tenantId, IDbConnection connection) {
+    internal static async StrMap OwnAllFor(int tenantId, IDbConnection? connection) {
         return await LoadMapAsync(tenantId, connection, true);
     }
 
@@ -175,7 +176,7 @@ public class Settings {
     }
 
     /* 写入设置后递增共享内存版本号，零查库通知全部 Worker 立即刷新。 */
-    public static async void InvalidateAsync(IDbConnection db, int tenantId) {
+    public static async void InvalidateAsync(IDbConnection? db, int tenantId) {
         ForgetTenant(tenantId);
     }
 
@@ -233,14 +234,16 @@ public class Settings {
     }
 
 
-    private static async IDbConnection LeaseDbAsync() {
-        AppServices s = AppServices.Current();
-        if (s == null || s.Db() == null) { return null; }
-        return await s.Db().Acquire();
+    private static async IDbConnection? LeaseDbAsync() {
+        AppServices? s = AppServices.Current();
+        DbContext? sdb = s != null ? s.Db() : null;
+        if (sdb == null) { return null; }
+        return await sdb.Acquire();
     }
 
-    private static void GiveDb(IDbConnection db) {
-        AppServices s = AppServices.Current();
-        if (s != null && s.Db() != null && db != null) { s.Db().Release(db); }
+    private static void GiveDb(IDbConnection? db) {
+        AppServices? s = AppServices.Current();
+        DbContext? sdb = s != null ? s.Db() : null;
+        if (sdb != null && db != null) { sdb.Release(db); }
     }
 }

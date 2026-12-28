@@ -28,10 +28,10 @@ namespace Zan.Mvc;
  */
 public abstract class CrudScreenController : AdminController {
     /* 最近一次 LoadKeys 的行键集：结果集列名 + 声明的虚拟列（Rel 回填与 OnRows 投影）。 */
-    protected List<string> rowKeys;
+    protected List<string> rowKeys = new List<string>();
 
     /* 本屏声明的资源数据域：一次请求解析一次，列表 / 计数 / 详情 / 写入 / 汇总 / 导出共用。 */
-    protected RowScope rowScope;
+    protected RowScope? rowScope = null;
     protected string rowScopeKey = "";
 
     /* 子类必覆写：本屏的完整声明。 */
@@ -40,16 +40,18 @@ public abstract class CrudScreenController : AdminController {
     }
 
     /* 本屏的资源域；未声明 Scope 返回 null（不启用，旧行为）。 */
-    protected async RowScope ScopeRow(CrudConf conf) {
+    protected async RowScope? ScopeRow(CrudConf conf) {
         if (conf.scopeKey.Length == 0) { return null; }
-        if (this.rowScope != null && this.rowScopeKey == conf.scopeKey) {
-            return this.rowScope;
+        RowScope? existing = this.rowScope;
+        if (existing != null && this.rowScopeKey == conf.scopeKey) {
+            return existing;
         }
         DataScope dept = await this.Scope();
-        this.rowScope = await DataGrant.Of(
+        RowScope resolved = await DataGrant.Of(
             this.Held(), Filter.ToInt(this.uid, 0), conf.scopeKey, dept);
+        this.rowScope = resolved;
         this.rowScopeKey = conf.scopeKey;
-        return this.rowScope;
+        return resolved;
     }
 
     /* 租户与数据域条件并入查询：未声明或不受限时原样返回；空白名单由 ORM 按恒假处理。 */
@@ -57,13 +59,13 @@ public abstract class CrudScreenController : AdminController {
         if (conf.tenantCol.Length > 0 && Gen.Safe(conf.tenantCol)) {
             q = q.WhereEq(conf.tenantCol, (long)this.TenantId());
         }
-        RowScope sc = await this.ScopeRow(conf);
+        RowScope? sc = await this.ScopeRow(conf);
         if (sc == null || sc.all) { return q; }
         return q.WhereIn(conf.scopeCol, sc.ids);
     }
 
     /* 单行 DbResult 是否落在租户与数据域内。越权与不存在同答 404；声明了边界却缺列一律拒绝（fail closed）。 */
-    protected async bool RowAllowed(CrudConf conf, DbResult r) {
+    protected async bool RowAllowed(CrudConf conf, DbResult? r) {
         if (conf.tenantCol.Length == 0 && conf.scopeKey.Length == 0) { return true; }
         if (r == null || r.RowCount() == 0) { return false; }
         if (conf.tenantCol.Length > 0) {
@@ -72,7 +74,7 @@ public abstract class CrudScreenController : AdminController {
             if (r.GetLong(0, tcol) != (long)this.TenantId()) { return false; }
         }
         if (conf.scopeKey.Length == 0) { return true; }
-        RowScope sc = await this.ScopeRow(conf);
+        RowScope? sc = await this.ScopeRow(conf);
         if (sc == null || sc.all) { return true; }
         int col = r.GetColumnIndex(conf.scopeCol);
         if (col < 0 || r.IsNull(0, col)) { return false; }
@@ -80,7 +82,7 @@ public abstract class CrudScreenController : AdminController {
     }
 
     /* 单行 StrMap 是否落在租户与数据域内（供单条 WhereIn 批量预检复用）。 */
-    protected bool RowAllowedMap(CrudConf conf, RowScope sc, StrMap row) {
+    protected bool RowAllowedMap(CrudConf conf, RowScope? sc, StrMap row) {
         if (conf.tenantCol.Length == 0 && conf.scopeKey.Length == 0) { return true; }
         if (row == null) { return false; }
         if (conf.tenantCol.Length > 0) {
@@ -97,7 +99,7 @@ public abstract class CrudScreenController : AdminController {
     /* 保存时把资源列钉进域内：受域账号不能把行迁到别的店铺，也不能留空。 */
     protected async string BindScope(CrudConf conf, DbValues row) {
         if (conf.scopeKey.Length == 0 || conf.scopeCol.Length == 0) { return ""; }
-        RowScope sc = await this.ScopeRow(conf);
+        RowScope? sc = await this.ScopeRow(conf);
         if (sc == null || sc.all) { return ""; }
         long sid = Filter.ToLong(this.In(conf.scopeCol).Trim(), 0);
         if (sid <= 0) {
@@ -117,8 +119,8 @@ public abstract class CrudScreenController : AdminController {
     protected async Task ResolveDicts(CrudConf conf) {
         if (conf == null || !this.DbReady()) { return; }
         conf.Seal();
-        StrMap dictCache = null;
-        StrMap lookupCache = null;
+        StrMap? dictCache = null;
+        StrMap? lookupCache = null;
         for (int i = 0; i < conf.cols.Count; i = i + 1) {
             ListCol c = conf.cols[i];
             if (c.dictCode == null || c.dictCode.Length == 0) { continue; }
@@ -166,7 +168,7 @@ public abstract class CrudScreenController : AdminController {
             q = q.WhereEq(conf.tenantCol, (long)this.TenantId());
         }
         if (scopeCol != null && scopeCol.Length > 0 && scopeCol != "-" && Gen.Safe(scopeCol) && conf.scopeKey.Length > 0) {
-            RowScope sc = await this.ScopeRow(conf);
+            RowScope? sc = await this.ScopeRow(conf);
             if (sc != null && !sc.all) { q = q.WhereIn(scopeCol, sc.ids); }
         }
         return q;
@@ -322,9 +324,9 @@ public abstract class CrudScreenController : AdminController {
             return;
         }
         DbTable t = DbTable.Of(this.Held(), conf.table);
-        DbResult r = await t.ReadAsync("id", id);
-        if (r == null || r.RowCount() == 0) { this.Fail(404, "0404", "记录不存在"); }
-        if (!await this.RowAllowed(conf, r)) { this.Fail(404, "0404", "记录不存在"); }
+        DbResult? r = await t.ReadAsync("id", id);
+        if (r == null || r.RowCount() == 0) { this.Fail(404, "0404", "记录不存在"); return; }
+        if (!await this.RowAllowed(conf, r)) { this.Fail(404, "0404", "记录不存在"); return; }
         this.LoadKeys(conf, r);
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
@@ -449,7 +451,7 @@ public abstract class CrudScreenController : AdminController {
             bool present = this.HasIn(f.name);
             if (!isNew && !present) { continue; }
             if (f.kind == "pass" && !isNew && this.In(f.name).Length == 0) { continue; }
-            StrMap def = CrudOps.Find(lp, f.name);
+            StrMap? def = CrudOps.Find(lp, f.name);
             if (def == null) {
                 this.Fail(500, "9999", "表单字段 " + f.name + " 未列入 EditFields 写白名单");
                 return;
@@ -495,7 +497,7 @@ public abstract class CrudScreenController : AdminController {
         List<string> onlyId = new List<string>();
         onlyId.Add("id");
         if (!isNew) {
-            DbResult cur = await t.ReadAsync("id", id);
+            DbResult? cur = await t.ReadAsync("id", id);
             if (cur == null || cur.RowCount() == 0) { this.Fail(404, "0404", "记录不存在"); return; }
             if (!await this.RowAllowed(conf, cur)) { this.Fail(404, "0404", "记录不存在"); return; }
         }
@@ -540,7 +542,7 @@ public abstract class CrudScreenController : AdminController {
         string bad = this.CheckValue(conf, field, value);
         if (bad.Length > 0) { this.Fail(400, "0004", bad); return false; }
         if (field == conf.scopeCol && conf.scopeKey.Length > 0) {
-            RowScope fsc = await this.ScopeRow(conf);
+            RowScope? fsc = await this.ScopeRow(conf);
             if (fsc != null && !fsc.all) {
                 long sid = Filter.ToLong(value.Trim(), 0);
                 if (sid <= 0 || !fsc.Allows(sid)) {
@@ -562,7 +564,7 @@ public abstract class CrudScreenController : AdminController {
         }
         int id = this.ResolveSingleId();
         if (id <= 0) { this.Fail(400, "0004", "缺少 id"); return; }
-        DbResult r = await DbTable.Of(this.Held(), conf.table).ReadAsync("id", id);
+        DbResult? r = await DbTable.Of(this.Held(), conf.table).ReadAsync("id", id);
         if (r == null || r.RowCount() == 0) { this.Fail(404, "0404", "记录不存在"); return; }
         if (!await this.RowAllowed(conf, r)) { this.Fail(404, "0404", "记录不存在"); return; }
         string why = await this.OnDeleting(id);
@@ -590,7 +592,7 @@ public abstract class CrudScreenController : AdminController {
         if (rawIds.Count == 0) { this.Fail(400, "0004", "未选择记录"); return; }
 
         List<int> checkedIds = new List<int>();
-        List<StrMap> targetRows = await this.LoadCheckedRows(conf, rawIds, checkedIds);
+        List<StrMap>? targetRows = await this.LoadCheckedRows(conf, rawIds, checkedIds);
         if (targetRows == null) {
             this.Fail(404, "0404", "记录不存在"); return;
         }
@@ -611,7 +613,7 @@ public abstract class CrudScreenController : AdminController {
         ListPage lp = conf.Build(true);
         string batchField = this.In("field").Trim();
         if (batchField.Length == 0) { batchField = conf.toggleField; }
-        StrMap def = CrudOps.Find(lp, batchField);
+        StrMap? def = CrudOps.Find(lp, batchField);
         if (def == null) { this.Fail(400, "0004", "该字段不可编辑"); return; }
 
         if (value != "~" && !await this.ValidateFieldWriteAsync(conf, batchField, value)) { return; }
@@ -634,13 +636,13 @@ public abstract class CrudScreenController : AdminController {
         if (field.Length == 0) { this.Fail(400, "0004", "属性不能为空"); return; }
         string value = this.In("value");
         ListPage lp = conf.Build(true);
-        StrMap def = CrudOps.Find(lp, field);
+        StrMap? def = CrudOps.Find(lp, field);
         if (def == null) { this.Fail(400, "0004", "该字段不可编辑"); return; }
 
         List<int> reqIds = new List<int>();
         reqIds.Add(id);
         List<int> checkedIds = new List<int>();
-        List<StrMap> targetRows = await this.LoadCheckedRows(conf, reqIds, checkedIds);
+        List<StrMap>? targetRows = await this.LoadCheckedRows(conf, reqIds, checkedIds);
         if (targetRows == null || targetRows.Count == 0) {
             this.Fail(404, "0404", "记录不存在"); return;
         }
@@ -746,7 +748,7 @@ public abstract class CrudScreenController : AdminController {
         }
 
         await this.Note(conf.title + "·导出", Convert.ToString(rows.Count) + " 条", true, "csv");
-        string fileBase = Gen.Safe(conf.table) ? conf.table : "export";
+        string? fileBase = Gen.Safe(conf.table) ? conf.table : "export";
         this.DownloadCsv(fileBase + ".csv", sb.ToString());
     }
 
@@ -880,7 +882,7 @@ public abstract class CrudScreenController : AdminController {
     /* ---- 内部：状态守卫、批量预检与汇总计算 ---------------------- */
 
     /* 单条 WhereIn 批量加载目标行并核对存在性与 RowScope，任一 ID 缺失或越权整体返回 null（答 404）。 */
-    private async List<StrMap> LoadCheckedRows(CrudConf conf, List<int> rawIds, List<int> uniqueIds) {
+    private async List<StrMap>? LoadCheckedRows(CrudConf conf, List<int> rawIds, List<int> uniqueIds) {
         HashSet<int> seen = new HashSet<int>();
         for (int i = 0; i < rawIds.Count; i = i + 1) {
             int id = rawIds[i];
@@ -898,11 +900,11 @@ public abstract class CrudScreenController : AdminController {
             if (fid > 0) { byId[fid] = fetched[i]; }
         }
 
-        RowScope sc = await this.ScopeRow(conf);
+        RowScope? sc = await this.ScopeRow(conf);
         List<StrMap> ordered = new List<StrMap>();
         for (int i = 0; i < uniqueIds.Count; i = i + 1) {
-            StrMap row = null;
-            if (!byId.TryGetValue(uniqueIds[i], out row) || row == null) {
+            StrMap row = new StrMap();
+            if (!byId.TryGetValue(uniqueIds[i], out row)) {
                 return null;
             }
             if (!this.RowAllowedMap(conf, sc, row)) {
@@ -1070,7 +1072,7 @@ public abstract class CrudScreenController : AdminController {
     }
 
     /* 行键集 = 结果集列名 + 声明的虚拟列（去重）。 */
-    public void LoadKeys(CrudConf conf, DbResult r) {
+    public void LoadKeys(CrudConf conf, DbResult? r) {
         List<string> keys = new List<string>();
         HashSet<string> seen = new HashSet<string>();
         if (r != null) {
@@ -1103,7 +1105,7 @@ public abstract class CrudScreenController : AdminController {
             }
             return out_;
         }
-        JsonDoc doc = this.Ctx().JsonDoc();
+        JsonDoc? doc = this.Ctx().JsonDoc();
         if (doc == null) { return out_; }
         int arr = -1;
         if (doc.KindAt(doc.root) == 4) {

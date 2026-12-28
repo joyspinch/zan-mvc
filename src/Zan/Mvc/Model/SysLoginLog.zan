@@ -19,19 +19,19 @@ public class SysLoginLog : RowView {
     public int userId;
 
     [Column(StringLength = 64)]
-    public string username;
+    public string username = "";
 
     [Column(StringLength = 64)]
-    public string ip;
+    public string ip = "";
 
     [Column(StringLength = 255)]
-    public string agent;
+    public string agent = "";
 
     /* 1=登录成功，0=拒绝。 */
     public int ok;
 
     [Column(StringLength = 128)]
-    public string message;
+    public string message = "";
 
     public long createdAt;
 

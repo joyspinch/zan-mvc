@@ -1,4 +1,5 @@
 namespace Zan.Mvc.Model;
 
-public class AiModelsDoc { public List<string> models; }
-
+public class AiModelsDoc {
+    public List<string> models = new List<string>();
+}

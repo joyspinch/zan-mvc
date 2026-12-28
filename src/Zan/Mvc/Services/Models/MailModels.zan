@@ -58,8 +58,8 @@ public class MailResult {
 }
 
 public class MailSession {
-    public TcpClient tcp;
-    public TlsStream tls;
+    public TcpClient? tcp;
+    public TlsStream? tls;
     public string buffer;
 
     public MailSession() {
@@ -69,8 +69,10 @@ public class MailSession {
     }
 
     public async int Write(string line) {
-        if (this.tls != null) { return await this.tls.SendStringAsync(line); }
-        return await this.tcp.SendAsync(line);
+        TlsStream? t = this.tls;
+        if (t != null) { return await t.SendStringAsync(line); }
+        TcpClient? c = this.tcp;
+        return c != null ? await c.SendAsync(line) : -1;
     }
 
     /* 读取一条 SMTP 回复，以第四字符为空格作为结束标记。 */
@@ -89,8 +91,10 @@ public class MailSession {
                 nl = this.buffer.IndexOf("\n");
             }
             string chunk = "";
-            if (this.tls != null) { chunk = await this.tls.RecvAsync(4096); }
-            else { chunk = await this.tcp.RecvAsync(4096); }
+            TlsStream? t = this.tls;
+            TcpClient? c = this.tcp;
+            if (t != null) { chunk = await t.RecvAsync(4096); }
+            else if (c != null) { chunk = await c.RecvAsync(4096); }
             if (chunk == null || chunk.Length == 0) { return ""; }
             this.buffer = this.buffer + chunk;
         }
@@ -103,7 +107,9 @@ public class MailSession {
     }
 
     public void Close() {
-        if (this.tls != null) { this.tls.Close(); }
-        if (this.tcp != null) { this.tcp.Close(); }
+        TlsStream? t = this.tls;
+        TcpClient? c = this.tcp;
+        if (t != null) { t.Close(); }
+        if (c != null) { c.Close(); }
     }
 }

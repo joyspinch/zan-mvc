@@ -8,7 +8,7 @@ namespace Zan.Mvc.Core;
 public class AuthKeyUtil {
     private static object keyLock = new object();
     private static string cachedSecret = "";
-    private static byte[] cachedKey = null;
+    private static byte[] cachedKey = new byte[0];
 
     public static bool Ready() {
         return Cfg.Auth.secret != null && Cfg.Auth.secret.Length >= 32;
@@ -17,7 +17,7 @@ public class AuthKeyUtil {
     public static byte[] Key() {
         string secret = Cfg.Auth.secret != null ? Cfg.Auth.secret : "";
         lock (AuthKeyUtil.keyLock) {
-            if (AuthKeyUtil.cachedKey != null && AuthKeyUtil.cachedSecret == secret) {
+            if (AuthKeyUtil.cachedKey.Length > 0 && AuthKeyUtil.cachedSecret == secret) {
                 return AuthKeyUtil.cachedKey;
             }
             byte[] derived = Sha256.Hash(secret, secret.Length);
@@ -61,6 +61,6 @@ public class AuthKeyUtil {
             }
         }
         for (int p = 0; p < pad; p = p + 1) { buf[n + p] = (byte)61; }
-        return Base64.Decode(buf.ToStr(0, n + pad), outLen);
+        return Base64.Decode(buf.ToStr(0, n + pad), outLen) ?? new byte[0];
     }
 }

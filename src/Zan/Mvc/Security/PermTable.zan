@@ -27,9 +27,9 @@ public class PermTable {
     private static const long ReloadLeaseMs = 30000;
     private static const int RetryDelayMs = 2000;
 
-    private static SharedTable grants = null;
-    private static SharedTable roles = null;
-    private static SharedTable users = null;
+    private static SharedTable? grants = null;
+    private static SharedTable? roles = null;
+    private static SharedTable? users = null;
     private static long retryReloadTask = 0;
     private static object openLock = new object();
 
@@ -45,17 +45,17 @@ public class PermTable {
                 return false;
             }
 
-            SharedTable g = null;
-            SharedTable r = null;
-            SharedTable u = null;
+            SharedTable? g = null;
+            SharedTable? r = null;
+            SharedTable? u = null;
             try {
                 if (attach) {
                     g = SharedTable.Attach(grantHandle);
-                    if (!g.IsOpen()) { return false; }
+                    if (g == null || !g.IsOpen()) { return false; }
                     r = SharedTable.Attach(roleHandle);
-                    if (!r.IsOpen()) { return false; }
+                    if (r == null || !r.IsOpen()) { return false; }
                     u = SharedTable.Attach(userHandle);
-                    if (!u.IsOpen()) { return false; }
+                    if (u == null || !u.IsOpen()) { return false; }
                 } else {
                     g = new SharedTable("", 32768);
                     g.KeySize(128);
@@ -84,6 +84,7 @@ public class PermTable {
                     u.ColumnString("scopeDepts", 1024);
                     if (!u.CreateAnonymous() || !u.SetInt(Meta, "userGen", 1)) { return false; }
                 }
+                if (g == null || r == null || u == null) { return false; }
                 g.Label("web perm grants");
                 r.Label("web perm roles");
                 u.Label("web perm users");
@@ -112,8 +113,9 @@ public class PermTable {
     }
 
     internal static long BeginRoleReload() {
-        if (!Ready()) { return 0; }
-        long version = users.Increment(Meta, "roleGen", 1);
+        SharedTable? u = users;
+        if (!Ready() || u == null) { return 0; }
+        long version = u.Increment(Meta, "roleGen", 1);
         ForgetAll();
         return version;
     }
@@ -123,7 +125,7 @@ public class PermTable {
         bool _loaded = await ReloadRoles(fsql, version);
     }
 
-    internal static async void LoadRolesWithRetry(IZanSql fsql, IZanSql retryOrm) {
+    internal static async void LoadRolesWithRetry(IZanSql fsql, IZanSql? retryOrm) {
         long version = BeginRoleReload();
         try {
             if (await ReloadRoles(fsql, version)) { return; }
@@ -162,21 +164,24 @@ public class PermTable {
     }
 
     internal static bool RoleReloadPending(long version) {
-        return Loading(version) && users.GetInt(Meta, "publishedRoleGen") != version;
+        SharedTable? u = users;
+        return Loading(version) && u != null && u.GetInt(Meta, "publishedRoleGen") != version;
     }
 
     private static bool Loading(long version) {
-        return Ready() && version > 0 && users.GetInt(Meta, "roleGen") == version;
+        SharedTable? u = users;
+        return Ready() && u != null && version > 0 && u.GetInt(Meta, "roleGen") == version;
     }
 
     private static async bool PublishRoles(long version, List<SysRole> rows, List<SysRoleGrant> grantRows) {
         if (rows == null || grantRows == null) { return false; }
         while (Loading(version)) {
-            if (users.TryAcquireLease(RoleWriter, version, -1, ReloadLeaseMs)) {
+            SharedTable? u = users;
+            if (u != null && u.TryAcquireLease(RoleWriter, version, -1, ReloadLeaseMs)) {
                 try {
                     return WriteRoles(version, rows, grantRows);
                 } finally {
-                    bool _released = users.ReleaseLease(RoleWriter, version);
+                    bool _released = u.ReleaseLease(RoleWriter, version);
                 }
             }
             await Task.Delay(10);
@@ -185,10 +190,13 @@ public class PermTable {
     }
 
     private static bool WriteRoles(long version, List<SysRole> rows, List<SysRoleGrant> grantRows) {
-        if (!Loading(version)) { return false; }
+        SharedTable? rTbl = roles;
+        SharedTable? gTbl = grants;
+        SharedTable? uTbl = users;
+        if (!Loading(version) || rTbl == null || gTbl == null || uTbl == null) { return false; }
         if (!RoleReloadPending(version)) { return Loading(version); }
-        roles.Clear();
-        grants.Clear();
+        rTbl.Clear();
+        gTbl.Clear();
 
         StrMap activeRoles = new StrMap();
         for (int i = 0; i < rows.Count; i = i + 1) {
@@ -198,9 +206,9 @@ public class PermTable {
             string key = Convert.ToString(row.id);
             activeRoles.Set(key, "1");
             string depts = row.scopeDepts == null ? "" : row.scopeDepts;
-            if (!roles.SetInt(key, "scope", row.dataScope)
-                || !roles.SetString(key, "depts", depts)
-                || !roles.SetInt(key, "ver", version)) {
+            if (!rTbl.SetInt(key, "scope", row.dataScope)
+                || !rTbl.SetString(key, "depts", depts)
+                || !rTbl.SetInt(key, "ver", version)) {
                 Log.Warn("[rbac] role table exceeds shared table capacity");
                 return false;
             }
@@ -213,37 +221,40 @@ public class PermTable {
             if (!activeRoles.Has(rid)) { continue; }
             if (!Loading(version)) { return false; }
             string gkey = rid + ":" + g.action;
-            long prevMask = grants.GetInt(gkey, "ver") == version ? grants.GetInt(gkey, "mask") : 0L;
+            long prevMask = gTbl.GetInt(gkey, "ver") == version ? gTbl.GetInt(gkey, "mask") : 0L;
             long merged = prevMask | (long)g.mask;
-            if (!grants.SetInt(gkey, "mask", merged)
-                || !grants.SetInt(gkey, "ver", version)) {
+            if (!gTbl.SetInt(gkey, "mask", merged)
+                || !gTbl.SetInt(gkey, "ver", version)) {
                 Log.Warn("[rbac] grant table exceeds shared table capacity");
                 return false;
             }
         }
 
         if (!Loading(version)) { return false; }
-        bool published = users.SetInt(Meta, "publishedRoleGen", version);
+        bool published = uTbl.SetInt(Meta, "publishedRoleGen", version);
         return published && Loading(version);
     }
 
     internal static long RoleVersion() {
-        if (!Ready()) { return 0; }
-        long version = users.GetInt(Meta, "publishedRoleGen");
+        SharedTable? u = users;
+        if (!Ready() || u == null) { return 0; }
+        long version = u.GetInt(Meta, "publishedRoleGen");
         return Loading(version) ? version : 0;
     }
 
     internal static int RoleScopeAt(string roleId, long version) {
-        if (version == 0 || roleId == null || roleId.Length == 0 || RoleVersion() != version) { return 0; }
-        if (roles.GetInt(roleId, "ver") != version) { return 0; }
-        int s = (int)roles.GetInt(roleId, "scope");
+        SharedTable? rTbl = roles;
+        if (rTbl == null || version == 0 || roleId == null || roleId.Length == 0 || RoleVersion() != version) { return 0; }
+        if (rTbl.GetInt(roleId, "ver") != version) { return 0; }
+        int s = (int)rTbl.GetInt(roleId, "scope");
         return RoleVersion() == version ? s : 0;
     }
 
     internal static string RoleDeptsAt(string roleId, long version) {
-        if (version == 0 || roleId == null || roleId.Length == 0 || RoleVersion() != version) { return ""; }
-        if (roles.GetInt(roleId, "ver") != version) { return ""; }
-        string d = roles.GetString(roleId, "depts");
+        SharedTable? rTbl = roles;
+        if (rTbl == null || version == 0 || roleId == null || roleId.Length == 0 || RoleVersion() != version) { return ""; }
+        if (rTbl.GetInt(roleId, "ver") != version) { return ""; }
+        string d = rTbl.GetString(roleId, "depts");
         return RoleVersion() == version ? d : "";
     }
 
@@ -262,8 +273,9 @@ public class PermTable {
     }
 
     public static int RolesMask(string roleIds, string screen) {
+        SharedTable? gTbl = grants;
         long version = RoleVersion();
-        if (version == 0 || screen == null || screen.Length == 0 || roleIds == null || roleIds.Length == 0) { return 0; }
+        if (gTbl == null || version == 0 || screen == null || screen.Length == 0 || roleIds == null || roleIds.Length == 0) { return 0; }
         int mask = 0;
         int start = 0;
         int len = roleIds.Length;
@@ -271,8 +283,8 @@ public class PermTable {
             if (i == len || (roleIds[i] & 255) == 44) {
                 if (i > start) {
                     string gkey = roleIds.Substring(start, i - start) + ":" + screen;
-                    if (grants.GetInt(gkey, "ver") == version) {
-                        mask = mask | (int)grants.GetInt(gkey, "mask");
+                    if (gTbl.GetInt(gkey, "ver") == version) {
+                        mask = mask | (int)gTbl.GetInt(gkey, "mask");
                     }
                 }
                 start = i + 1;
@@ -282,22 +294,25 @@ public class PermTable {
     }
 
     private static long UserGen() {
-        if (!Ready()) { return 0; }
-        return users.GetInt(Meta, "userGen");
+        SharedTable? u = users;
+        if (!Ready() || u == null) { return 0; }
+        return u.GetInt(Meta, "userGen");
     }
 
     internal static long UserVersion(string uid) {
+        SharedTable? u = users;
         long gen = UserGen();
         int id = AuthUser.ToInt(uid);
-        if (gen == 0 || id <= 0) { return 0; }
-        return gen + users.GetInt(Meta, "evictSeq");
+        if (u == null || gen == 0 || id <= 0) { return 0; }
+        return gen + u.GetInt(Meta, "evictSeq");
     }
 
     public static string UserRoles(string uid) {
+        SharedTable? u = users;
         long gen = UserGen();
-        if (gen == 0 || uid == null || uid.Length == 0) { return ""; }
-        if (users.GetInt(uid, "ver") != gen) { return ""; }
-        string hit = users.GetString(uid, "roles");
+        if (u == null || gen == 0 || uid == null || uid.Length == 0) { return ""; }
+        if (u.GetInt(uid, "ver") != gen) { return ""; }
+        string hit = u.GetString(uid, "roles");
         return UserGen() == gen ? hit : "";
     }
 
@@ -305,16 +320,17 @@ public class PermTable {
                                          out int mode, out string depts) {
         mode = 0;
         depts = "";
+        SharedTable? u = users;
         long gen = UserGen();
-        if (gen == 0 || userVersion == 0 || roleVersion == 0
+        if (u == null || gen == 0 || userVersion == 0 || roleVersion == 0
             || UserVersion(uid) != userVersion || RoleVersion() != roleVersion) {
             return false;
         }
-        if (users.GetInt(uid, "ver") != gen || users.GetInt(uid, "scopeVer") != roleVersion) {
+        if (u.GetInt(uid, "ver") != gen || u.GetInt(uid, "scopeVer") != roleVersion) {
             return false;
         }
-        int m = (int)users.GetInt(uid, "scopeMode");
-        string d = users.GetString(uid, "scopeDepts");
+        int m = (int)u.GetInt(uid, "scopeMode");
+        string d = u.GetString(uid, "scopeDepts");
         if (m <= 0 || UserVersion(uid) != userVersion || RoleVersion() != roleVersion) {
             return false;
         }
@@ -340,16 +356,17 @@ public class PermTable {
     }
 
     internal static void SetUserScope(string uid, int mode, string depts, long userVersion, long roleVersion) {
+        SharedTable? u = users;
         long gen = UserGen();
-        if (gen == 0 || userVersion == 0 || roleVersion == 0
+        if (u == null || gen == 0 || userVersion == 0 || roleVersion == 0
             || UserVersion(uid) != userVersion || RoleVersion() != roleVersion) {
             return;
         }
-        if (users.SetInt(uid, "scopeMode", mode)
-            && users.SetString(uid, "scopeDepts", depts == null ? "" : depts)
-            && users.SetInt(uid, "scopeVer", roleVersion)
-            && users.SetInt(uid, "ver", gen)) {
-            bool _expires = users.Expire(uid, UserLeaseMs);
+        if (u.SetInt(uid, "scopeMode", mode)
+            && u.SetString(uid, "scopeDepts", depts == null ? "" : depts)
+            && u.SetInt(uid, "scopeVer", roleVersion)
+            && u.SetInt(uid, "ver", gen)) {
+            bool _expires = u.Expire(uid, UserLeaseMs);
         }
     }
 
@@ -358,27 +375,30 @@ public class PermTable {
     }
 
     internal static bool SetUserIfCurrent(string uid, bool isSuper, string roleIds, long version) {
+        SharedTable? u = users;
         long gen = UserGen();
-        if (gen == 0 || version == 0 || UserVersion(uid) != version) { return false; }
-        if (users.SetString(uid, "roles", isSuper ? "*" : roleIds)
-            && users.SetInt(uid, "scopeVer", 0)
-            && users.SetInt(uid, "ver", gen)) {
-            bool _expires = users.Expire(uid, UserLeaseMs);
+        if (u == null || gen == 0 || version == 0 || UserVersion(uid) != version) { return false; }
+        if (u.SetString(uid, "roles", isSuper ? "*" : roleIds)
+            && u.SetInt(uid, "scopeVer", 0)
+            && u.SetInt(uid, "ver", gen)) {
+            bool _expires = u.Expire(uid, UserLeaseMs);
         }
         return UserVersion(uid) == version;
     }
 
     public static void Forget(string uid) {
+        SharedTable? u = users;
         int id = AuthUser.ToInt(uid);
-        if (!Ready() || id <= 0) { return; }
+        if (!Ready() || u == null || id <= 0) { return; }
         string norm = Convert.ToString(id);
-        bool _del = users.Delete(norm);
-        long _seq = users.Increment(Meta, "evictSeq", 1);
+        bool _del = u.Delete(norm);
+        long _seq = u.Increment(Meta, "evictSeq", 1);
     }
 
     public static void ForgetAll() {
-        if (!Ready()) { return; }
-        long _gen = users.Increment(Meta, "userGen", 1);
+        SharedTable? u = users;
+        if (!Ready() || u == null) { return; }
+        long _gen = u.Increment(Meta, "userGen", 1);
     }
 
     public static List<string> Split(string joined) {

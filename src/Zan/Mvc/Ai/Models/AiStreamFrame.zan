@@ -10,8 +10,8 @@ namespace Zan.Mvc.Ai;
  */
 public class AiStreamFrame {
     /* "delta" / "error" / "skip" */
-    public string kind;
-    public string text;
+    public string kind = "";
+    public string text = "";
 
     public static AiStreamFrame Delta(string text) {
         AiStreamFrame f = new AiStreamFrame();

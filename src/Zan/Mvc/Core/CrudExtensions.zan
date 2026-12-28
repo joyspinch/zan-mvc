@@ -10,6 +10,8 @@ namespace Zan.Mvc.Core;
 /* 内置后台资源 CRUD 扩展注册与分发中心：按资源名（如 "sys_user"）组织扩展实例，
    未注册扩展时 Has() O(1) 短路返回，对默认热路径零额外分配与查询开销。 */
 public class CrudExtensions {
+    private static List<CrudExtension> emptyList = new List<CrudExtension>();
+    private static StrMap emptyRow = new StrMap();
     private static object syncLock = new object();
     private static Dictionary<string, List<CrudExtension>> byResource = new Dictionary<string, List<CrudExtension>>();
 
@@ -22,8 +24,8 @@ public class CrudExtensions {
         string key = Normalize(resource);
         if (key.Length == 0 || ext == null) { return; }
         lock (syncLock) {
-            List<CrudExtension> list = null;
-            if (!byResource.TryGetValue(key, out list) || list == null) {
+            List<CrudExtension> list = CrudExtensions.emptyList;
+            if (!byResource.TryGetValue(key, out list)) {
                 list = new List<CrudExtension>();
                 byResource[key] = list;
             }
@@ -35,8 +37,8 @@ public class CrudExtensions {
         string key = Normalize(resource);
         if (key.Length == 0) { return false; }
         lock (syncLock) {
-            List<CrudExtension> list = null;
-            return byResource.TryGetValue(key, out list) && list != null && list.Count > 0;
+            List<CrudExtension> list = CrudExtensions.emptyList;
+            return byResource.TryGetValue(key, out list) && list.Count > 0;
         }
     }
 
@@ -45,8 +47,8 @@ public class CrudExtensions {
         List<CrudExtension> copy = new List<CrudExtension>();
         if (key.Length == 0) { return copy; }
         lock (syncLock) {
-            List<CrudExtension> list = null;
-            if (byResource.TryGetValue(key, out list) && list != null) {
+            List<CrudExtension> list = CrudExtensions.emptyList;
+            if (byResource.TryGetValue(key, out list)) {
                 for (int i = 0; i < list.Count; i = i + 1) {
                     copy.Add(list[i]);
                 }
@@ -69,8 +71,8 @@ public class CrudExtensions {
     /* 便捷辅助：向 EnrichListAsync 的 extras 映射写入指定行的扩展字段值。 */
     public static void PutExtra(Dictionary<int, StrMap> extras, int id, string field, string value) {
         if (extras == null || id <= 0 || field == null || field.Length == 0) { return; }
-        StrMap row = null;
-        if (!extras.TryGetValue(id, out row) || row == null) {
+        StrMap row = CrudExtensions.emptyRow;
+        if (!extras.TryGetValue(id, out row)) {
             row = new StrMap();
             extras[id] = row;
         }
@@ -101,7 +103,7 @@ public class CrudExtensions {
         }
     }
 
-    public static async Dictionary<int, StrMap> EnrichListAsync(string resource, IDbConnection db, List<int> ids) {
+    public static async Dictionary<int, StrMap>? EnrichListAsync(string resource, IDbConnection? db, List<int> ids) {
         if (db == null || ids == null || ids.Count == 0 || !Has(resource)) { return null; }
         Dictionary<int, StrMap> extras = new Dictionary<int, StrMap>();
         List<CrudExtension> list = For(resource);
@@ -111,10 +113,10 @@ public class CrudExtensions {
         return extras;
     }
 
-    public static void WriteRowExtras(JsonWriter w, Dictionary<int, StrMap> extras, int id) {
+    public static void WriteRowExtras(JsonWriter w, Dictionary<int, StrMap>? extras, int id) {
         if (w == null || extras == null || id <= 0) { return; }
-        StrMap row = null;
-        if (!extras.TryGetValue(id, out row) || row == null || row.Count() == 0) { return; }
+        StrMap row = CrudExtensions.emptyRow;
+        if (!extras.TryGetValue(id, out row) || row.Count() == 0) { return; }
         List<string> keys = row.Keys();
         for (int i = 0; i < keys.Count; i = i + 1) {
             string k = keys[i];

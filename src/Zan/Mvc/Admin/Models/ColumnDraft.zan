@@ -11,7 +11,7 @@ namespace Zan.Mvc.Admin;
 
 /* 清洗结果：有效列 + 被丢弃数。 */
 public class ColumnDraft {
-    public List<SysGenColumn> cols;
+    public List<SysGenColumn> cols = new List<SysGenColumn>();
     public int dropped;
 
     /* 把清单（模型或浏览器回传）重验成设计行：名字合法性、kind/widget 白名单、

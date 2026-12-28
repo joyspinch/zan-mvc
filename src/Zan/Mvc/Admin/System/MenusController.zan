@@ -87,7 +87,7 @@ public class MenusController : CrudScreenController {
     [Custom(Perm = PermBit.Update)]
     [Description("同步路由菜单")]
     public async void Sync() {
-        WebApp app = WebHost.Current();
+        WebApp? app = WebHost.Current();
         if (app == null) { this.Fail(503, "2001", "应用上下文未就绪"); return; }
         bool ok = await MenuService.SyncRoutes(app, this.Held(), this.Cache());
         await this.Note("同步路由菜单", "sys_menu", ok, "");

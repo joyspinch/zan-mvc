@@ -22,6 +22,8 @@ namespace Zan.Mvc.Admin.System;
 [Custom(Authorization = CustomAuthorization.Grant, Group = "系统管理", GroupOrder = 90)]
 [Description("站点设置")]
 public class SettingsController : AdminController {
+    private static SysSiteSetting emptySetting = new SysSiteSetting();
+
     private static bool IsTenantIdentityKey(string name) {
         if (name == null) { return false; }
         if ((name.StartsWith("site.") && name != SettingKeys.SiteTimezone && name != SettingKeys.SiteLanguage)
@@ -412,7 +414,7 @@ public class SettingsController : AdminController {
                 }
             }
         }
-        Dictionary<string, SysSiteSetting> tenantMap = null;
+        Dictionary<string, SysSiteSetting>? tenantMap = null;
         if (tenantId > 0) {
             tenantMap = new Dictionary<string, SysSiteSetting>();
             List<SysSiteSetting> tenantRows = await dao.AllInTenant(tenantId);
@@ -439,9 +441,9 @@ public class SettingsController : AdminController {
                 changed = changed + 1;
                 continue;
             }
-            SysSiteSetting cur = null;
-            if (tenantMap != null) { tenantMap.TryGetValue(s.name, out cur); }
-            if (cur != null) {
+            SysSiteSetting cur = SettingsController.emptySetting;
+            bool hasCur = tenantMap != null && tenantMap.TryGetValue(s.name, out cur);
+            if (hasCur) {
                 if (IsSettingUnchanged(s.kind, cur.value, value, true)) { continue; }
                 int _n = await dao.UpdateValueById(cur.id, storeValue, now);
                 changed = changed + 1;

@@ -17,7 +17,7 @@ public class SysUserScope {
     public int id;
 
     public int userId;
-    public string scopeKey;
+    public string scopeKey = "";
     public int resourceId;
     public long createdAt;
 }

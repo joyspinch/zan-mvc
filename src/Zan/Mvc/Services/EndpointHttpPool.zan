@@ -13,8 +13,9 @@ namespace Zan.Mvc.Services;
 public class EndpointHttpPool {
     private static const int MaxEndpoints = 64;
     private static const int MaxIdlePerEndpoint = 8;
+    private static List<HttpClient> emptyList = new List<HttpClient>();
     private object gate;
-    private Dictionary<string, List<HttpClient>> buckets;
+    private Dictionary<string, List<HttpClient>>? buckets;
 
     public EndpointHttpPool() {
         this.gate = new object();
@@ -28,11 +29,12 @@ public class EndpointHttpPool {
             + "|" + (tag != null ? tag : "");
     }
 
-    public HttpClient RentInstance(string key, string host, int port, bool tls, ExternalCallPolicy policy) {
+    public HttpClient RentInstance(string key, string host, int port, bool tls, ExternalCallPolicy? policy) {
         lock (this.gate) {
-            if (this.buckets != null) {
-                List<HttpClient> list = null;
-                if (this.buckets.TryGetValue(key, out list) && list != null && list.Count > 0) {
+            Dictionary<string, List<HttpClient>>? b = this.buckets;
+            if (b != null) {
+                List<HttpClient> list = EndpointHttpPool.emptyList;
+                if (b.TryGetValue(key, out list) && list.Count > 0) {
                     int last = list.Count - 1;
                     HttpClient hit = list[last];
                     list.RemoveAt(last);
@@ -49,7 +51,7 @@ public class EndpointHttpPool {
         return client;
     }
 
-    public void ReturnInstance(string key, HttpClient client, bool healthy) {
+    public void ReturnInstance(string key, HttpClient? client, bool healthy) {
         if (client == null) { return; }
         if (!healthy || key == null || key.Length == 0) {
             client.Dispose();
@@ -59,17 +61,19 @@ public class EndpointHttpPool {
         client.SetCancelProbe(null);
         bool stored = false;
         lock (this.gate) {
-            if (this.buckets == null) {
-                this.buckets = new Dictionary<string, List<HttpClient>>();
+            Dictionary<string, List<HttpClient>>? b = this.buckets;
+            if (b == null) {
+                b = new Dictionary<string, List<HttpClient>>();
+                this.buckets = b;
             }
-            List<HttpClient> list = null;
-            if (!this.buckets.TryGetValue(key, out list) || list == null) {
-                if (this.buckets.Count < EndpointHttpPool.MaxEndpoints) {
-                    list = new List<HttpClient>();
-                    this.buckets[key] = list;
-                }
+            List<HttpClient> list = EndpointHttpPool.emptyList;
+            bool hasList = b.TryGetValue(key, out list);
+            if (!hasList && b.Count < EndpointHttpPool.MaxEndpoints) {
+                list = new List<HttpClient>();
+                b[key] = list;
+                hasList = true;
             }
-            if (list != null && list.Count < EndpointHttpPool.MaxIdlePerEndpoint) {
+            if (hasList && list.Count < EndpointHttpPool.MaxIdlePerEndpoint) {
                 list.Add(client);
                 stored = true;
             }
@@ -82,17 +86,18 @@ public class EndpointHttpPool {
     public void Close() {
         List<HttpClient> toClose = new List<HttpClient>();
         lock (this.gate) {
-            if (this.buckets != null) {
-                foreach (string k in this.buckets) {
-                    List<HttpClient> list = null;
-                    if (this.buckets.TryGetValue(k, out list) && list != null) {
+            Dictionary<string, List<HttpClient>>? b = this.buckets;
+            if (b != null) {
+                foreach (string k in b) {
+                    List<HttpClient> list = EndpointHttpPool.emptyList;
+                    if (b.TryGetValue(k, out list)) {
                         for (int i = 0; i < list.Count; i = i + 1) {
                             if (list[i] != null) { toClose.Add(list[i]); }
                         }
                         list.Clear();
                     }
                 }
-                this.buckets.Clear();
+                b.Clear();
                 this.buckets = null;
             }
         }
@@ -101,10 +106,11 @@ public class EndpointHttpPool {
         }
     }
 
-    public static HttpClient RentCurrent(string key, string host, int port, bool tls, ExternalCallPolicy policy) {
-        AppServices s = AppServices.Current();
-        if (s != null && s.HttpPool() != null) {
-            return s.HttpPool().RentInstance(key, host, port, tls, policy);
+    public static HttpClient RentCurrent(string key, string host, int port, bool tls, ExternalCallPolicy? policy) {
+        AppServices? s = AppServices.Current();
+        EndpointHttpPool? hp = s != null ? s.HttpPool() : null;
+        if (hp != null) {
+            return hp.RentInstance(key, host, port, tls, policy);
         }
         HttpClient client = tls ? HttpClient.CreateHttps(host, port) : new HttpClient(host, port);
         if (policy != null) {
@@ -113,11 +119,12 @@ public class EndpointHttpPool {
         return client;
     }
 
-    public static void ReturnCurrent(string key, HttpClient client, bool healthy) {
+    public static void ReturnCurrent(string key, HttpClient? client, bool healthy) {
         if (client == null) { return; }
-        AppServices s = AppServices.Current();
-        if (s != null && s.HttpPool() != null) {
-            s.HttpPool().ReturnInstance(key, client, healthy);
+        AppServices? s = AppServices.Current();
+        EndpointHttpPool? hp = s != null ? s.HttpPool() : null;
+        if (hp != null) {
+            hp.ReturnInstance(key, client, healthy);
             return;
         }
         client.Dispose();

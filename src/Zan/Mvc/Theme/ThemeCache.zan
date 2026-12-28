@@ -31,6 +31,8 @@ internal class PageCacheEntry {
 public class ThemeCache {
     private static const long RW_WRITER_ACTIVE = 4611686018427387904L;
     private static const long RW_READER_MASK = 4611686018427387903L;
+    private static CompiledTemplateEntry emptyAst = new CompiledTemplateEntry(0L, new List<ThemeNode>());
+    private static PageCacheEntry emptyPage = new PageCacheEntry("", 0L, new List<string>());
 
     private Dictionary<string, CompiledTemplateEntry> astCache;
     private Dictionary<string, PageCacheEntry> pageCache;
@@ -140,21 +142,22 @@ public class ThemeCache {
         return Atomic.Load(ref this.hotReloadAtomic, MemoryOrder.Acquire) != 0L;
     }
 
-    public List<ThemeNode> GetOrCompile(string fullPath) {
+    public List<ThemeNode>? GetOrCompile(string fullPath) {
         if (fullPath == null || fullPath.Length == 0) { return null; }
         bool checkMtime = Atomic.Load(ref this.hotReloadAtomic, MemoryOrder.Acquire) != 0L;
-        CompiledTemplateEntry hit = null;
+        CompiledTemplateEntry hit = ThemeCache.emptyAst;
+        bool found = false;
         this.EnterRead();
         try {
-            this.astCache.TryGetValue(fullPath, out hit);
+            found = this.astCache.TryGetValue(fullPath, out hit);
         } finally {
             this.ExitRead();
         }
-        if (hit != null && !checkMtime) {
+        if (found && !checkMtime) {
             return hit.nodes;
         }
         long diskMtime = File.GetLastWriteTime(fullPath);
-        if (hit != null && hit.mtime == diskMtime) {
+        if (found && hit.mtime == diskMtime) {
             return hit.nodes;
         }
         if (!File.Exists(fullPath)) { return null; }
@@ -169,14 +172,14 @@ public class ThemeCache {
         return parsed;
     }
 
-    public string GetPage(string key) {
+    public string? GetPage(string key) {
         if (key == null || key.Length == 0) { return null; }
         long now = DateTime.GetCurrentUnixMilliseconds();
         bool expired = false;
         this.EnterRead();
         try {
-            PageCacheEntry e = null;
-            if (!this.pageCache.TryGetValue(key, out e) || e == null) { return null; }
+            PageCacheEntry e = ThemeCache.emptyPage;
+            if (!this.pageCache.TryGetValue(key, out e)) { return null; }
             if (e.expireMs > 0L && now >= e.expireMs) {
                 expired = true;
             } else {
@@ -188,8 +191,8 @@ public class ThemeCache {
         if (expired) {
             this.EnterWrite();
             try {
-                PageCacheEntry e2 = null;
-                if (this.pageCache.TryGetValue(key, out e2) && e2 != null && e2.expireMs > 0L && now >= e2.expireMs) {
+                PageCacheEntry e2 = ThemeCache.emptyPage;
+                if (this.pageCache.TryGetValue(key, out e2) && e2.expireMs > 0L && now >= e2.expireMs) {
                     this.pageCache.Remove(key);
                 }
             } finally {
@@ -224,8 +227,8 @@ public class ThemeCache {
         try {
             List<string> drop = new List<string>();
             foreach (string k in this.pageCache) {
-                PageCacheEntry e = null;
-                if (this.pageCache.TryGetValue(k, out e) && e != null && e.tags != null) {
+                PageCacheEntry e = ThemeCache.emptyPage;
+                if (this.pageCache.TryGetValue(k, out e) && e.tags != null) {
                     if (e.tags.Contains(tag)) { drop.Add(k); }
                 }
             }

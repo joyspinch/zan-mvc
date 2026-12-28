@@ -14,16 +14,16 @@ public class SysDictType : RowView {
     public int id;
 
     [Column(StringLength = 64, IsNullable = false)]
-    public string code;
+    public string code = "";
 
     [Column(StringLength = 64, IsNullable = false)]
-    public string name;
+    public string name = "";
 
     /* 1=可用；禁用后其项不显示。 */
     public int status;
 
     [Column(StringLength = 255)]
-    public string description;
+    public string description = "";
 
     public long createdAt;
     public long updatedAt;

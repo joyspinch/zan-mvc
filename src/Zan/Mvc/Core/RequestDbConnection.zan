@@ -20,16 +20,16 @@ namespace Zan.Mvc.Core;
 public class RequestDbConnection : IDbConnection, IDisposable {
     DbContext db;
     bool read;
-    IDbStatementObserver observer;
-    RequestTrace trace;
-    IDbConnection inner;
+    IDbStatementObserver? observer;
+    RequestTrace? trace;
+    IDbConnection? inner;
     bool failed;
     /* 连接带上了会话状态（事务、SET、临时表、锁……）：本请求内不得提前归还，
        见 DetachIfIdle。只升不降，保守。 */
     bool pinned;
 
-    public RequestDbConnection(DbContext db, bool read, IDbStatementObserver observer = null,
-                               RequestTrace trace = null) {
+    public RequestDbConnection(DbContext db, bool read, IDbStatementObserver? observer = null,
+                               RequestTrace? trace = null) {
         this.db = db;
         this.read = read;
         this.observer = observer;
@@ -40,7 +40,7 @@ public class RequestDbConnection : IDbConnection, IDisposable {
     }
 
     /* 已借出的真实连接（未借出时为 null）。 */
-    public IDbConnection Inner() { return this.inner; }
+    public IDbConnection? Inner() { return this.inner; }
 
     /* 借自只读池（[ReadOnly] 动作）还是主库池。 */
     public bool IsRead() { return this.read; }
@@ -53,7 +53,7 @@ public class RequestDbConnection : IDbConnection, IDisposable {
 
     /* 渲染前提前归还用：未钉住时取走内层连接（同 Detach），代理仍可用——
        之后再有语句会重新惰性借出。钉住或未借出时答 null。 */
-    public IDbConnection DetachIfIdle() {
+    public IDbConnection? DetachIfIdle() {
         if (this.pinned || this.inner == null) { return null; }
         return this.Detach();
     }
@@ -115,8 +115,8 @@ public class RequestDbConnection : IDbConnection, IDisposable {
     }
 
     /* 取走内层连接并清空代理：调用方负责把它还给池或弃用。 */
-    public IDbConnection Detach() {
-        IDbConnection c = this.inner;
+    public IDbConnection? Detach() {
+        IDbConnection? c = this.inner;
         this.inner = null;
         return c;
     }
@@ -125,17 +125,18 @@ public class RequestDbConnection : IDbConnection, IDisposable {
     public async bool Open() {
         if (this.inner != null) { return true; }
         if (this.failed || this.db == null) { return false; }
-        int stage = this.trace != null ? this.trace.Begin("db_borrow") : -1;
-        IDbConnection c = null;
+        RequestTrace? tr = this.trace;
+        int stage = tr != null ? tr.Begin("db_borrow") : -1;
+        IDbConnection? c = null;
         try {
             if (this.read) { c = await this.db.AcquireRead(this.observer); }
             else { c = await this.db.Acquire(this.observer); }
-            if (c == null && this.trace != null) { this.trace.Fail(stage, "unavailable"); }
+            if (c == null && tr != null) { tr.Fail(stage, "unavailable"); }
         } catch (Exception failure) {
-            if (this.trace != null) { this.trace.Fail(stage, "exception"); }
+            if (tr != null) { tr.Fail(stage, "exception"); }
             throw;
         } finally {
-            if (this.trace != null) { this.trace.End(stage); }
+            if (tr != null) { tr.End(stage); }
         }
         if (this.inner != null) {
             /* 同一请求并发 await 两条语句时，后到者把多借的那条还回去。 */
@@ -153,18 +154,19 @@ public class RequestDbConnection : IDbConnection, IDisposable {
     public bool OpenNow() {
         if (this.inner != null) { return true; }
         if (this.failed || this.db == null) { return false; }
-        int stage = this.trace != null ? this.trace.Begin("db_borrow") : -1;
-        IDbConnection c = null;
+        RequestTrace? tr = this.trace;
+        int stage = tr != null ? tr.Begin("db_borrow") : -1;
+        IDbConnection? c = null;
         try {
             c = this.db.TryAcquireNow(this.read, this.observer);
-            if (c == null && this.trace != null && this.db.Live(this.read) <= 0) {
-                this.trace.Fail(stage, "unavailable");
+            if (c == null && tr != null && this.db.Live(this.read) <= 0) {
+                tr.Fail(stage, "unavailable");
             }
         } catch (Exception failure) {
-            if (this.trace != null) { this.trace.Fail(stage, "exception"); }
+            if (tr != null) { tr.Fail(stage, "exception"); }
             throw;
         } finally {
-            if (this.trace != null) { this.trace.End(stage); }
+            if (tr != null) { tr.End(stage); }
         }
         if (c != null) { this.inner = c; return true; }
         return this.db.Live(this.read) > 0;
@@ -175,29 +177,36 @@ public class RequestDbConnection : IDbConnection, IDisposable {
     }
 
     private async IDbConnection Ensure() {
-        if (this.inner != null) { return this.inner; }
+        IDbConnection? existing = this.inner;
+        if (existing != null) { return existing; }
         if (!await this.Open()) {
             throw new ApiError(503, "2001", "数据库不可用");
         }
-        return this.inner;
+        IDbConnection? opened = this.inner;
+        if (opened == null) {
+            throw new ApiError(503, "2001", "数据库不可用");
+        }
+        return opened;
     }
 
     /* 同步端点：协程无法在这里挂起，只取池中空闲连接。 */
     private IDbConnection EnsureNow() {
-        if (this.inner != null) { return this.inner; }
+        IDbConnection? existing = this.inner;
+        if (existing != null) { return existing; }
         if (this.failed || this.db == null) {
             throw new ApiError(503, "2001", "数据库不可用");
         }
-        int stage = this.trace != null ? this.trace.Begin("db_borrow") : -1;
-        IDbConnection c = null;
+        RequestTrace? tr = this.trace;
+        int stage = tr != null ? tr.Begin("db_borrow") : -1;
+        IDbConnection? c = null;
         try {
             c = this.db.TryAcquireNow(this.read, this.observer);
-            if (c == null && this.trace != null) { this.trace.Fail(stage, "unavailable"); }
+            if (c == null && tr != null) { tr.Fail(stage, "unavailable"); }
         } catch (Exception failure) {
-            if (this.trace != null) { this.trace.Fail(stage, "exception"); }
+            if (tr != null) { tr.Fail(stage, "exception"); }
             throw;
         } finally {
-            if (this.trace != null) { this.trace.End(stage); }
+            if (tr != null) { tr.End(stage); }
         }
         if (c == null) {
             throw new InvalidOperationException(
@@ -248,25 +257,34 @@ public class RequestDbConnection : IDbConnection, IDisposable {
 
     /* 方言选择在首条语句之前发生（ORM 先拼 SQL 再执行），未借出时问池。 */
     public int GetProvider() {
-        if (this.inner != null) { return this.inner.GetProvider(); }
+        IDbConnection? cur = this.inner;
+        if (cur != null) { return cur.GetProvider(); }
         if (this.db == null) { return 0; }
         return this.db.Provider(this.read);
     }
 
     /* 未借出时按「可用」回答：借用是惰性的，失败才算断开。 */
     public bool IsConnected() {
-        if (this.inner != null) { return this.inner.IsConnected(); }
+        IDbConnection? cur = this.inner;
+        if (cur != null) { return cur.IsConnected(); }
         return !this.failed && this.db != null;
     }
 
     public void Close() {
-        if (this.inner != null) { this.inner.Close(); }
+        IDbConnection? cur = this.inner;
+        if (cur != null) { cur.Close(); }
     }
     public void Dispose() { this.Close(); }
 
     public void BeginTransaction() { this.pinned = true; this.EnsureNow().BeginTransaction(); }
-    public void Commit() { if (this.inner != null) { this.inner.Commit(); } }
-    public void Rollback() { if (this.inner != null) { this.inner.Rollback(); } }
+    public void Commit() {
+        IDbConnection? cur = this.inner;
+        if (cur != null) { cur.Commit(); }
+    }
+    public void Rollback() {
+        IDbConnection? cur = this.inner;
+        if (cur != null) { cur.Rollback(); }
+    }
 
     public async bool BeginTransactionAsync() {
         this.pinned = true;
@@ -274,11 +292,13 @@ public class RequestDbConnection : IDbConnection, IDisposable {
         return await c.BeginTransactionAsync();
     }
     public async bool CommitAsync() {
-        if (this.inner == null) { return false; }
-        return await this.inner.CommitAsync();
+        IDbConnection? cur = this.inner;
+        if (cur == null) { return false; }
+        return await cur.CommitAsync();
     }
     public async bool RollbackAsync() {
-        if (this.inner == null) { return false; }
-        return await this.inner.RollbackAsync();
+        IDbConnection? cur = this.inner;
+        if (cur == null) { return false; }
+        return await cur.RollbackAsync();
     }
 }

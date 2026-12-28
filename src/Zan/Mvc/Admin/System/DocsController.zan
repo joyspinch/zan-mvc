@@ -28,7 +28,8 @@ public class DocsController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("接口文档表格配置")]
     public void Conf() {
-        List<Route> routes = WebHost.Current().Router().All();
+        WebApp? app = WebHost.Current();
+        List<Route> routes = app != null ? app.Router().All() : new List<Route>();
         List<string> groups = new List<string>();
         StrMap seenGroups = new StrMap();
         for (int i = 0; i < routes.Count; i = i + 1) {
@@ -102,7 +103,8 @@ public class DocsController : AdminController {
     [Custom(Perm = PermBit.View)]
     [Description("接口文档列表数据")]
     public void List() {
-        List<Route> routes = WebHost.Current().Router().All();
+        WebApp? app = WebHost.Current();
+        List<Route> routes = app != null ? app.Router().All() : new List<Route>();
         string kw = this.In("kw").Trim();
         string g = this.In("g").Trim();
         ListQuery q = this.PagedAny("id", 50);
@@ -115,8 +117,8 @@ public class DocsController : AdminController {
             if (!Match(r, kw)) { continue; }
             string p = r.Pattern();
             if (g.Length > 0 && Section(p) != g) { continue; }
-            List<Route> bucket = null;
-            if (!byPath.TryGetValue(p, out bucket) || bucket == null) {
+            List<Route> bucket = new List<Route>();
+            if (!byPath.TryGetValue(p, out bucket)) {
                 bucket = new List<Route>();
                 byPath[p] = bucket;
                 paths.Add(p);
@@ -127,8 +129,8 @@ public class DocsController : AdminController {
 
         List<Route> matched = new List<Route>();
         for (int i = 0; i < paths.Count; i = i + 1) {
-            List<Route> bucket = null;
-            if (byPath.TryGetValue(paths[i], out bucket) && bucket != null) {
+            List<Route> bucket = new List<Route>();
+            if (byPath.TryGetValue(paths[i], out bucket)) {
                 for (int j = 0; j < bucket.Count; j = j + 1) {
                     matched.Add(bucket[j]);
                 }

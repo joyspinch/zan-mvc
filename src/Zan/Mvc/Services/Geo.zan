@@ -16,12 +16,11 @@ namespace Zan.Mvc.Services;
    全部由本层产出，应用层接管内容、协议层只出形状。 */
 public class Geo {
     /* 模块内容贡献者注册表（多槽位：各模块各自注册，互不覆盖）。 */
-    static List<GeoContributor> contributors;
+    static List<GeoContributor> contributors = new List<GeoContributor>();
 
     /* 注册模块内容贡献者；组合根在 Boot.Run() 之前调用一次。 */
     public static void AddContributor(GeoContributor fn) {
         if (fn == null) { return; }
-        if (contributors == null) { contributors = new List<GeoContributor>(); }
         contributors.Add(fn);
     }
 
@@ -116,7 +115,7 @@ public class Geo {
 
     /* 汇总模块贡献：逐个调用贡献者。单个贡献者失败只记账不阻断——爬虫
        看到半张站点地图好过看到 500。 */
-    static async bool Contribute(Sitemap sm, LlmsTxt llms) {
+    static async bool Contribute(Sitemap? sm, LlmsTxt? llms) {
         if (contributors == null) { return true; }
         GeoBuilder builder = new GeoBuilder(sm, llms);
         for (int i = 0; i < contributors.Count; i = i + 1) {

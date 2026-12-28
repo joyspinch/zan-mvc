@@ -245,8 +245,8 @@ class Program {
             statusOut = ctx.GetStatus();
             sqlCountOut = Program.sqlCalls - beforeSql;
             byte[] bin = ctx.BodyBytes();
-            if (bin != null && ctx.BodyLength() > 0) {
-                int off = (ctx.BodyLength() >= 3 && (bin[0] & 255) == 239 && (bin[1] & 255) == 187 && (bin[2] & 255) == 191) ? 3 : 0;
+            if (ctx.IsBinary() && bin != null && bin.Length > 0 && ctx.BodyLength() > 0) {
+                int off = (ctx.BodyLength() >= 3 && bin.Length >= 3 && (bin[0] & 255) == 239 && (bin[1] & 255) == 187 && (bin[2] & 255) == 191) ? 3 : 0;
                 return bin.ToStr(off, ctx.BodyLength() - off);
             }
             return ctx.ResponseBody();

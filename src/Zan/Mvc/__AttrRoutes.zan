@@ -9,21 +9,23 @@ namespace Zan.Mvc;
 
 public class __AttrRoutes {
 
-    private static RouteFn autoAppRoutes = null;
-    private static RouteFn autoFrameworkRoutes = null;
+    private static RouteFn? autoAppRoutes = null;
+    private static RouteFn? autoFrameworkRoutes = null;
 
-    public static void UseAutoRoutes(RouteFn appRoutes, RouteFn frameworkRoutes = null) {
+    public static void UseAutoRoutes(RouteFn? appRoutes, RouteFn? frameworkRoutes = null) {
         autoAppRoutes = appRoutes;
         autoFrameworkRoutes = frameworkRoutes;
     }
 
     public static void ApplyAutoRoutes(WebApp app) {
         if (app == null) { return; }
-        if (autoAppRoutes != null) {
-            autoAppRoutes(app);
+        RouteFn? appFn = autoAppRoutes;
+        if (appFn != null) {
+            appFn(app);
         }
-        if (autoFrameworkRoutes != null) {
-            autoFrameworkRoutes(app);
+        RouteFn? fwFn = autoFrameworkRoutes;
+        if (fwFn != null) {
+            fwFn(app);
         }
         app.Router().InitRouteTableShared();
     }
@@ -32,7 +34,7 @@ public class __AttrRoutes {
                                         bool readOnly, bool directLifecycle, SyncControllerAction action) {
         controller.Bind(ctx);
         if (readOnly) { controller.UseReadOnly(); }
-        RequestTrace trace = ctx != null ? ctx.Trace : null;
+        RequestTrace? trace = ctx != null ? ctx.Trace : null;
         bool failed = false;
         bool syncHandled = true;
         try {
@@ -99,7 +101,7 @@ public class __AttrRoutes {
                                                 bool syncLifecycle = true) {
         controller.Bind(ctx);
         if (readOnly) { controller.UseReadOnly(); }
-        RequestTrace trace = ctx != null ? ctx.Trace : null;
+        RequestTrace? trace = ctx != null ? ctx.Trace : null;
         bool begun = false;
         bool committed = false;
         bool failed = false;
@@ -179,7 +181,7 @@ public class __AttrRoutes {
                                        bool syncLifecycle = true) {
         controller.Bind(ctx);
         if (readOnly) { controller.UseReadOnly(); }
-        RequestTrace trace = ctx != null ? ctx.Trace : null;
+        RequestTrace? trace = ctx != null ? ctx.Trace : null;
         bool begun = false;
         bool committed = false;
         bool failed = false;
@@ -254,20 +256,22 @@ public class __AttrRoutes {
         }
     }
 
-    private static List<string> stripNamespaces = null;
+    private static List<string>? stripNamespaces = null;
     private static string routePrefix = "";
-    private static Dictionary<string, string> prefixAliases = null;
+    private static Dictionary<string, string>? prefixAliases = null;
 
     private static List<string> EnsureStripNamespaces() {
-        if (stripNamespaces == null) {
-            stripNamespaces = new List<string>();
-            stripNamespaces.Add("zan");
-            stripNamespaces.Add("mvc");
-            stripNamespaces.Add("web");
-            stripNamespaces.Add("controller");
-            stripNamespaces.Add("controllers");
+        List<string>? list = stripNamespaces;
+        if (list == null) {
+            list = new List<string>();
+            list.Add("zan");
+            list.Add("mvc");
+            list.Add("web");
+            list.Add("controller");
+            list.Add("controllers");
+            stripNamespaces = list;
         }
-        return stripNamespaces;
+        return list;
     }
 
     public static void StripNamespace(string segment) {
@@ -301,11 +305,15 @@ public class __AttrRoutes {
     /* 配置化前缀映射（如将约定路径 "/admin/crm" 映射到 "/crm"），避免在控制器上硬编码 [Route]。 */
     public static void MapPrefixAlias(string fromPrefix, string toPrefix) {
         if (fromPrefix == null || fromPrefix.Length == 0 || toPrefix == null) { return; }
-        if (prefixAliases == null) { prefixAliases = new Dictionary<string, string>(); }
+        Dictionary<string, string>? aliases = prefixAliases;
+        if (aliases == null) {
+            aliases = new Dictionary<string, string>();
+            prefixAliases = aliases;
+        }
         string from = NormalizePrefix(fromPrefix);
         string to = NormalizePrefix(toPrefix);
         if (from.Length == 0) { return; }
-        prefixAliases[from] = to;
+        aliases[from] = to;
     }
 
     public static void ClearRouteConfig() {
@@ -355,13 +363,14 @@ public class __AttrRoutes {
             path = pathSb.ToString();
         }
         if (path.Length == 0) { path = "/"; }
-        if (prefixAliases != null) {
+        Dictionary<string, string>? aliases = prefixAliases;
+        if (aliases != null) {
             string bestFrom = "";
             string bestTo = "";
-            foreach (string from in prefixAliases) {
+            foreach (string from in aliases) {
                 if (from.Length > bestFrom.Length && (path == from || path.StartsWith(from + "/"))) {
                     bestFrom = from;
-                    prefixAliases.TryGetValue(from, out bestTo);
+                    aliases.TryGetValue(from, out bestTo);
                 }
             }
             if (bestFrom.Length > 0) {
@@ -383,17 +392,17 @@ public class __AttrRoutes {
         return full + "." + act;
     }
 
-    public static string PathOf(WebApp app, TypeInfo controller, string action = "Index", string fallback = "") {
+    public static string PathOf(WebApp? app, TypeInfo controller, string action = "Index", string fallback = "") {
         return __AttrRoutes.PathOfAction(app, __AttrRoutes.ActionKey(controller, action), fallback);
     }
 
-    public static string PathOfName(WebApp app, string controllerFullName, string action = "Index", string fallback = "") {
+    public static string PathOfName(WebApp? app, string controllerFullName, string action = "Index", string fallback = "") {
         if (controllerFullName == null || controllerFullName.Length == 0) { return fallback; }
         string act = (action == null || action.Length == 0) ? "Index" : action;
         return __AttrRoutes.PathOfAction(app, controllerFullName + "." + act, fallback);
     }
 
-    public static string PathOfAction(WebApp app, string key, string fallback = "") {
+    public static string PathOfAction(WebApp? app, string key, string fallback = "") {
         if (app != null && key != null && key.Length > 0) {
             List<Route> all = app.Router().All();
             string matched = "";

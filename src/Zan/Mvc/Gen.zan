@@ -212,7 +212,7 @@ public partial class Gen {
     }
 
     /* 按表名找设计行；designed 传本设计器的全部表（Pick 需要对方的路由）。 */
-    public static SysGenTable DesignedOf(List<SysGenTable> designed, string tableName) {
+    public static SysGenTable? DesignedOf(List<SysGenTable> designed, string tableName) {
         for (int i = 0; i < designed.Count; i = i + 1) {
             if (designed[i].tableName == tableName) { return designed[i]; }
         }
@@ -258,7 +258,7 @@ public partial class Gen {
     }
 
     /* 列表页签列：须为字典列或布尔列，否则视为未启用（设计行脏数据在此兜底）。 */
-    public static SysGenColumn TabColOf(SysGenTable t, List<SysGenColumn> cols) {
+    public static SysGenColumn? TabColOf(SysGenTable t, List<SysGenColumn> cols) {
         string name = t.tabColumn == null ? "" : t.tabColumn.Trim();
         if (name.Length == 0) { return null; }
         for (int i = 0; i < cols.Count; i = i + 1) {
@@ -267,10 +267,10 @@ public partial class Gen {
                 if (c.kind == "bool" || (c.dictType.Length > 0 && Safe(c.dictType))) {
                     return c;
                 }
-                return null;
+                return (null)!;
             }
         }
-        return null;
+        return (null)!;
     }
 
     /* 列表列宽只放行「纯数字+px/em/%」的紧凑形态（≤16 字符），其余按类型默认。 */

@@ -9,8 +9,8 @@ using System.Text;
 namespace Zan.Mvc.Core;
 
 public class SchemaMigrationDef {
-    public string version;
-    public string name;
-    public string checksum;
-    public SchemaMigrationFn fn;
+    public string version = "";
+    public string name = "";
+    public string checksum = "";
+    public SchemaMigrationFn? fn = null;
 }

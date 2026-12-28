@@ -31,6 +31,7 @@ public class LoginThrottle {
     private static const long RW_WRITER_ACTIVE = 4611686018427387904L;
     private static const long RW_READER_MASK = 4611686018427387903L;
 
+    private static LoginThrottleEntry emptyEntry = new LoginThrottleEntry(0, 0);
     private static Dictionary<string, LoginThrottleEntry> entries = new Dictionary<string, LoginThrottleEntry>();
     private static long entryCount = 0L;
     private static long rwState = 0L;
@@ -148,8 +149,8 @@ public class LoginThrottle {
         bool expired = false;
         LoginThrottle.EnterRead();
         try {
-            LoginThrottleEntry e = null;
-            if (!map.TryGetValue(key, out e) || e == null) { return true; }
+            LoginThrottleEntry e = LoginThrottle.emptyEntry;
+            if (!map.TryGetValue(key, out e)) { return true; }
             if (now - e.windowStart >= WindowSec) {
                 expired = true;
             } else {
@@ -161,8 +162,8 @@ public class LoginThrottle {
         if (expired) {
             LoginThrottle.EnterWrite();
             try {
-                LoginThrottleEntry e2 = null;
-                if (map.TryGetValue(key, out e2) && e2 != null && now - e2.windowStart >= WindowSec) {
+                LoginThrottleEntry e2 = LoginThrottle.emptyEntry;
+                if (map.TryGetValue(key, out e2) && now - e2.windowStart >= WindowSec) {
                     map.Remove(key);
                     Atomic.Store(ref LoginThrottle.entryCount, (long)map.Count, MemoryOrder.Release);
                 }
@@ -189,8 +190,8 @@ public class LoginThrottle {
         int now = WebApp.NowSeconds();
         LoginThrottle.EnterWrite();
         try {
-            LoginThrottleEntry e = null;
-            if (map.TryGetValue(key, out e) && e != null) {
+            LoginThrottleEntry e = LoginThrottle.emptyEntry;
+            if (map.TryGetValue(key, out e)) {
                 if (now - e.windowStart >= WindowSec) {
                     e.count = 1;
                     e.windowStart = now;
@@ -201,12 +202,12 @@ public class LoginThrottle {
             }
             if (map.Count >= MaxKeys) {
                 List<string> keys = map.Keys;
-                string oldestKey = null;
+                string? oldestKey = null;
                 int oldestStart = 2147483647;
                 for (int i = 0; i < keys.Count; i = i + 1) {
                     string k = keys[i];
-                    LoginThrottleEntry cur = null;
-                    if (map.TryGetValue(k, out cur) && cur != null) {
+                    LoginThrottleEntry cur = LoginThrottle.emptyEntry;
+                    if (map.TryGetValue(k, out cur)) {
                         if (now - cur.windowStart >= WindowSec) {
                             map.Remove(k);
                         } else if (cur.windowStart < oldestStart) {
@@ -273,8 +274,9 @@ public class LoginThrottle {
 
     private static void ShmFail(string bucket, string key) {
         string sk = ShmKey(bucket, key);
-        if (MvcTables.Inc(sk, 1L) == 1L) {
-            bool _e = MvcTables.Kv().Expire(sk, (long)WindowSec * 1000L);
+        SharedTable? kv = MvcTables.Kv();
+        if (MvcTables.Inc(sk, 1L) == 1L && kv != null) {
+            bool _e = kv.Expire(sk, (long)WindowSec * 1000L);
         }
     }
 

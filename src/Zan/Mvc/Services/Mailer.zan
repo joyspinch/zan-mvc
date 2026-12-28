@@ -127,7 +127,7 @@ public class Mailer {
         /* 465 端口直连 TLS，587/25 端口经 STARTTLS 升级。 */
         bool direct = secure && port == 465;
         if (direct) {
-            TlsContext ctx = TlsContext.CreateClient();
+            TlsContext? ctx = TlsContext.CreateClient();
             if (ctx == null) { s.Close(); return MailResult.Fail("TLS 初始化失败"); }
             TlsStream? stream = await TlsStream.ConnectAsync(ctx, tcp.GetSocket(), host);
             if (stream == null) { s.Close(); return MailResult.Fail("TLS 握手失败"); }
@@ -153,9 +153,11 @@ public class Mailer {
         if (startTls) {
             string up = await s.Say("STARTTLS");
             if (!Is(up, "220")) { return MailResult.Fail("邮件服务器拒绝 STARTTLS"); }
-            TlsContext ctx = TlsContext.CreateClient();
+            TcpClient? tcp = s.tcp;
+            if (tcp == null) { return MailResult.Fail("邮件连接已关闭"); }
+            TlsContext? ctx = TlsContext.CreateClient();
             if (ctx == null) { return MailResult.Fail("TLS 初始化失败"); }
-            TlsStream? stream = await TlsStream.ConnectAsync(ctx, s.tcp.GetSocket(), host);
+            TlsStream? stream = await TlsStream.ConnectAsync(ctx, tcp.GetSocket(), host);
             if (stream == null) { return MailResult.Fail("TLS 握手失败"); }
             s.tls = stream;
             string again = await s.Say("EHLO zanweb");

@@ -15,13 +15,13 @@ public class SysDictItem : RowView {
 
     /* sys_dict_type.code；按机器名引用，导出字典不带代理键。 */
     [Column(StringLength = 64, IsNullable = false)]
-    public string typeCode;
+    public string typeCode = "";
 
     [Column(StringLength = 64, IsNullable = false)]
-    public string value;
+    public string value = "";
 
     [Column(StringLength = 128, IsNullable = false)]
-    public string label;
+    public string label = "";
 
     public int sortOrder;
     public int status;

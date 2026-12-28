@@ -17,13 +17,13 @@ public class SysJob : RowView {
     public int id;
 
     [Column(StringLength = 64, IsNullable = false)]
-    public string name;
+    public string name = "";
 
     [Column(StringLength = 32, IsNullable = false)]
-    public string kind;
+    public string kind = "";
 
     [Column(StringLength = 128)]
-    public string param;
+    public string param = "";
 
     /* 5 .. 7 天；创建后允许行内调整。 */
     public int intervalSec;
@@ -38,7 +38,7 @@ public class SysJob : RowView {
     public long lastMs;
 
     [Column(StringLength = 255)]
-    public string lastMessage;
+    public string lastMessage = "";
 
     public long runCount;
     public long createdAt;

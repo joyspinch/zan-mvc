@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using Zan.Data;
 using Zan.Data.Redis;
 using Zan.Security.Cryptography;
@@ -37,27 +38,27 @@ public class DistributedStateStore {
         return Hex.Encode(digest, 32);
     }
 
-    public static async bool IsBucketAliveOnDbAsync(IDbConnection db, string rawKey) {
+    public static async bool IsBucketAliveOnDbAsync(IDbConnection? db, string rawKey) {
         return await IsBucketAliveAsync(rawKey);
     }
 
     public static async bool IsBucketAliveAsync(string rawKey) {
         string key = NormKey(rawKey);
         if (key.Length == 0) { return false; }
-        RedisPool r = Cache.Redis();
+        RedisPool? r = Cache.Redis();
         if (r != null) { return (await r.ExistsAsync("b:" + key)) > 0; }
         if (!MvcTables.EnsureReady()) { return false; }
         return MvcTables.GetInt(ShmKey("b:", key)) > 0L;
     }
 
-    public static async long GetWindowCountOnDbAsync(IDbConnection db, string rawKey) {
+    public static async long GetWindowCountOnDbAsync(IDbConnection? db, string rawKey) {
         return await GetWindowCountAsync(rawKey);
     }
 
     public static async long GetWindowCountAsync(string rawKey) {
         string key = NormKey(rawKey);
         if (key.Length == 0) { return 0L; }
-        RedisPool r = Cache.Redis();
+        RedisPool? r = Cache.Redis();
         if (r != null) {
             string s = await r.GetAsync("b:" + key);
             long n = 0L;
@@ -70,7 +71,7 @@ public class DistributedStateStore {
 
     /* 固定窗/配额预占累加：maxVal > 0 时超限直接返回 false；maxVal <= 0 表示无上限纯计数累加。 */
     public static async bool TryAcquireWindowOnDbAsync(
-        IDbConnection db, string rawKey, long delta, long maxVal, int windowSeconds) {
+        IDbConnection? db, string rawKey, long delta, long maxVal, int windowSeconds) {
         return await TryAcquireWindowAsync(rawKey, delta, maxVal, windowSeconds);
     }
 
@@ -80,7 +81,7 @@ public class DistributedStateStore {
         long step = delta > 0L ? delta : 1L;
         if (maxVal > 0L && step > maxVal) { return false; }
 
-        RedisPool r = Cache.Redis();
+        RedisPool? r = Cache.Redis();
         if (r != null) {
             string rk = "b:" + key;
             long nextR = await r.IncrByAsync(rk, step);
@@ -102,8 +103,9 @@ public class DistributedStateStore {
             long _rb = MvcTables.Inc(sk, -step);
             return false;
         }
-        if (next == step) {
-            bool _e = MvcTables.Kv().Expire(sk, (long)windowSeconds * 1000L);
+        SharedTable? kv = MvcTables.Kv();
+        if (next == step && kv != null) {
+            bool _e = kv.Expire(sk, (long)windowSeconds * 1000L);
         }
         return true;
     }
@@ -112,19 +114,19 @@ public class DistributedStateStore {
         bool _ok = await TryAcquireWindowAsync(rawKey, delta, 0L, windowSeconds);
     }
 
-    public static async void SetBucketTtlOnDbAsync(IDbConnection db, string rawKey, long val, int ttlSeconds) {
+    public static async void SetBucketTtlOnDbAsync(IDbConnection? db, string rawKey, long val, int ttlSeconds) {
         string key = NormKey(rawKey);
         if (key.Length == 0 || ttlSeconds <= 0) { return; }
-        RedisPool r = Cache.Redis();
+        RedisPool? r = Cache.Redis();
         if (r != null) { bool _ok = await r.SetExAsync("b:" + key, ttlSeconds, Convert.ToString(val)); return; }
         if (!MvcTables.EnsureReady()) { return; }
         bool _m = MvcTables.SetInt(ShmKey("b:", key), val, (long)ttlSeconds * 1000L);
     }
 
-    public static async void ReleaseDeltaOnDbAsync(IDbConnection db, string rawKey, long releaseDelta) {
+    public static async void ReleaseDeltaOnDbAsync(IDbConnection? db, string rawKey, long releaseDelta) {
         string key = NormKey(rawKey);
         if (key.Length == 0 || releaseDelta <= 0L) { return; }
-        RedisPool r = Cache.Redis();
+        RedisPool? r = Cache.Redis();
         if (r != null) {
             string rk = "b:" + key;
             long nextR = await r.IncrByAsync(rk, -releaseDelta);
@@ -140,13 +142,13 @@ public class DistributedStateStore {
     public static async void DeleteBucketAsync(string rawKey) {
         string key = NormKey(rawKey);
         if (key.Length == 0) { return; }
-        RedisPool r = Cache.Redis();
+        RedisPool? r = Cache.Redis();
         if (r != null) { int _d = await r.DelAsync("b:" + key); return; }
         if (!MvcTables.EnsureReady()) { return; }
         bool _m = MvcTables.Del(ShmKey("b:", key));
     }
 
-    public static async bool UpsertCodeOnDbAsync(IDbConnection db, string rawKey, string code, int ttlSeconds) {
+    public static async bool UpsertCodeOnDbAsync(IDbConnection? db, string rawKey, string code, int ttlSeconds) {
         return await UpsertCodeAsync(rawKey, code, ttlSeconds);
     }
 
@@ -154,7 +156,7 @@ public class DistributedStateStore {
         string key = NormKey(rawKey);
         if (key.Length == 0 || code == null || code.Length == 0 || ttlSeconds <= 0) { return false; }
         string hash = HashCodeVal(key, code);
-        RedisPool r = Cache.Redis();
+        RedisPool? r = Cache.Redis();
         if (r != null) {
             string rk = "c:" + key;
             int _d = await r.DelAsync(rk + ":t");
@@ -172,7 +174,7 @@ public class DistributedStateStore {
         if (seconds <= 0 || cooldownSeconds <= 0 || windowSeconds <= 0 || maxSends <= 0
             || key == null || key.Length == 0 || code == null || code.Length == 0) { return -1; }
 
-        RedisPool r = Cache.Redis();
+        RedisPool? r = Cache.Redis();
         if (r != null) {
             string cdk = "b:" + NormKey(cooldownKey);
             if (!await r.SetNxAsync(cdk, "1", cooldownSeconds)) { return 0; }
@@ -200,7 +202,7 @@ public class DistributedStateStore {
         if (key.Length == 0 || code == null || code.Length == 0) { return false; }
         string want = HashCodeVal(key, code);
 
-        RedisPool r = Cache.Redis();
+        RedisPool? r = Cache.Redis();
         if (r != null) {
             string rk = "c:" + key;
             string storedR = await r.GetAsync(rk);
