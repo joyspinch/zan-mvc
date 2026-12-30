@@ -825,7 +825,13 @@ public class Ai {
     public static async AiReply ApplySchema(string sql) {
         if (sql == null) { return AiReply.Bad("没有可执行的建表语句"); }
         string s = sql.Trim();
-        while (s.EndsWith(";")) { s = s.Substring(0, s.Length - 1).Trim(); }
+        int end = s.Length;
+        while (end > 0) {
+            int c = s[end - 1] & 255;
+            if (c == 59 || c <= 32) { end = end - 1; }
+            else { break; }
+        }
+        if (end < s.Length) { s = s.Substring(0, end); }
         if (s.Length == 0) { return AiReply.Bad("没有可执行的建表语句"); }
         if (s.Contains(";")) { return AiReply.Bad("一次只能执行一条建表语句"); }
         if (s.Contains("--") || s.Contains("/*") || s.Contains("*/")) {

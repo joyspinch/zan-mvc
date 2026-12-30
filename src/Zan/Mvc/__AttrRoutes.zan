@@ -247,8 +247,10 @@ public class __AttrRoutes {
         if (prefix == null || prefix.Length == 0) { routePrefix = ""; return; }
         string p = prefix.Trim();
         if (p.Length == 0 || p == "/") { routePrefix = ""; return; }
+        int end = p.Length;
+        while (end > 1 && (p[end - 1] & 255) == 47) { end = end - 1; }
+        if (end < p.Length) { p = p.Substring(0, end); }
         if (!p.StartsWith("/")) { p = "/" + p; }
-        while (p.Length > 1 && p.EndsWith("/")) { p = p.Substring(0, p.Length - 1); }
         routePrefix = p;
     }
 
@@ -279,8 +281,10 @@ public class __AttrRoutes {
     private static string NormalizePrefix(string raw) {
         string p = raw == null ? "" : raw.Trim().ToLower();
         if (p.Length == 0) { return ""; }
+        int end = p.Length;
+        while (end > 1 && (p[end - 1] & 255) == 47) { end = end - 1; }
+        if (end < p.Length) { p = p.Substring(0, end); }
         if (!p.StartsWith("/")) { p = "/" + p; }
-        while (p.Length > 1 && p.EndsWith("/")) { p = p.Substring(0, p.Length - 1); }
         return p;
     }
 

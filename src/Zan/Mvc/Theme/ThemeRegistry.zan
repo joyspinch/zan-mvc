@@ -271,9 +271,15 @@ public class ThemeRegistry {
 
     public static string NormalizeRel(string rel) {
         string s = rel.Trim();
-        while (s.StartsWith("./")) { s = s.Substring(2); }
-        while (s.StartsWith("/")) { s = s.Substring(1); }
-        return s;
+        int n = s.Length;
+        int start = 0;
+        while (start + 1 < n && (s[start] & 255) == 46 && (s[start + 1] & 255) == 47) {
+            start = start + 2;
+        }
+        while (start < n && (s[start] & 255) == 47) {
+            start = start + 1;
+        }
+        return start == 0 ? s : s.Substring(start);
     }
 
     private static bool HasExtension(string rel) {
@@ -283,9 +289,10 @@ public class ThemeRegistry {
     }
 
     private static string TrimTrailingSlash(string s) {
-        while (s.Length > 1 && s.EndsWith("/")) {
-            s = s.Substring(0, s.Length - 1);
+        int end = s.Length;
+        while (end > 1 && (s[end - 1] & 255) == 47) {
+            end = end - 1;
         }
-        return s;
+        return end == s.Length ? s : s.Substring(0, end);
     }
 }
