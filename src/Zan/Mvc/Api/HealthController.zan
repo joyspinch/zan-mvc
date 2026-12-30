@@ -5,6 +5,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Core;
 
 namespace Zan.Mvc.Api;
 
@@ -29,6 +30,7 @@ public class HealthController : AppController {
 
         string status = "ok";
         string dbStatus = "";
+        string schemaStatus = "";
         bool is503 = false;
 
         if (this.In("deep") == "1") {
@@ -55,6 +57,13 @@ public class HealthController : AppController {
                     dbStatus = "up";
                 }
             }
+            if (!Schema.IsReady()) {
+                status = "down";
+                schemaStatus = "not_ready";
+                is503 = true;
+            } else {
+                schemaStatus = "ready";
+            }
         }
 
         if (is503) {
@@ -69,6 +78,10 @@ public class HealthController : AppController {
         w.WriteProperty("pid", ProcessHost.Pid());
         w.WriteProperty("worker", ProcessHost.WorkerId());
         if (dbStatus.Length > 0) { w.WriteProperty("db", dbStatus); }
+        if (schemaStatus.Length > 0) { w.WriteProperty("schema", schemaStatus); }
+        if (schemaStatus == "not_ready" && Schema.LastError().Length > 0) {
+            w.WriteProperty("schemaError", Schema.LastError());
+        }
         w.WriteEndObject();
         this.Json(w.ToString());
     }
@@ -87,7 +100,7 @@ public class HealthController : AppController {
         this.Json(w.ToString());
     }
 
-    /* K8s 就绪探针：检查核心依赖（数据库、Redis）是否就绪，不可达时返回 503 让 Ingress/LB 摘除流量。 */
+    /* K8s 就绪探针：检查核心依赖（数据库、Schema 迁移）是否就绪，不可达或迁移失败时返回 503 让 Ingress/LB 摘除流量。 */
     [HttpGet]
     [Route("/healthz/ready")]
     [Description("K8s就绪探针")]
@@ -106,15 +119,22 @@ public class HealthController : AppController {
             }
             if (!dbUp) {
                 dbStatus = "unreachable";
+            } else {
+                dbStatus = "up";
             }
         }
 
-        if (!dbUp) {
+        bool schemaReady = Schema.IsReady();
+        if (!dbUp || !schemaReady) {
             this.Ctx().Status(503, "Service Unavailable");
             JsonWriter w = new JsonWriter();
             w.WriteStartObject();
             w.WriteProperty("status", "down");
             w.WriteProperty("db", dbStatus);
+            w.WriteProperty("schema", schemaReady ? "ready" : "not_ready");
+            if (!schemaReady && Schema.LastError().Length > 0) {
+                w.WriteProperty("schemaError", Schema.LastError());
+            }
             w.WriteEndObject();
             this.Json(w.ToString());
             return;
@@ -124,6 +144,7 @@ public class HealthController : AppController {
         w2.WriteStartObject();
         w2.WriteProperty("status", "ready");
         w2.WriteProperty("db", "up");
+        w2.WriteProperty("schema", "ready");
         w2.WriteEndObject();
         this.Json(w2.ToString());
     }

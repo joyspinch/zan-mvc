@@ -106,28 +106,62 @@ public class Schema {
     public static const int LeaseSec = 900;
     public static const int WaitMs = 60000;
 
+    static bool schemaChecked = false;
+    static bool schemaReady = false;
+    static string schemaError = "";
+
+    /* 供 /healthz/ready 与 /health?deep=1 检查 Schema 迁移是否就绪。 */
+    public static bool IsReady() {
+        return !schemaChecked || schemaReady;
+    }
+
+    public static string LastError() {
+        return schemaError;
+    }
+
     /* 创建/更新全部表并填充种子数据。数据库不可达或迁移失败时返回
-       false，服务器仍启动（探活应答、日志记账，Boot 负责重试与告警）。*/
+       false，服务器仍启动（探活应答、日志记账，/healthz/ready 返回 503）。*/
     public static async bool Ensure(DbContext ctx) {
         return await Ensure(ctx, Schema.emptyModels);
     }
 
     public static async bool Ensure(DbContext ctx, Meta[] appModels) {
+        schemaChecked = true;
+        schemaReady = false;
+        schemaError = "";
         IDbConnection? db = await ctx.Acquire();
-        if (db == null) { return false; }
+        if (db == null) {
+            schemaError = "acquire connection failed";
+            return false;
+        }
         try {
-            if (!await AcquireLease(db)) { return false; }
+            if (!await AcquireLease(db)) {
+                schemaError = "acquire schema lease failed";
+                return false;
+            }
             try {
                 SchemaHookFn? before = beforeSchema;
-                if (before != null && !await before(db)) { return false; }
-                if (!await Apply(db, appModels)) { return false; }
+                if (before != null && !await before(db)) {
+                    schemaError = "beforeSchema hook failed";
+                    return false;
+                }
+                if (!await Apply(db, appModels)) {
+                    schemaError = "schema apply failed";
+                    return false;
+                }
                 SchemaHookFn? after = afterSchema;
-                if (after != null && !await after(db)) { return false; }
+                if (after != null && !await after(db)) {
+                    schemaError = "afterSchema hook failed";
+                    return false;
+                }
+                schemaReady = true;
+                schemaError = "";
                 return true;
             } finally {
                 await ReleaseLease(db);
             }
         } catch (Exception ex) {
+            schemaError = ex.Message;
             Log.Error("[db] schema migration failed: " + ex.Message);
             Console.WriteLine("[db] schema migration failed: " + ex.Message);
             return false;
