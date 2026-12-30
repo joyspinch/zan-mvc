@@ -142,7 +142,7 @@ public class CrudOps {
         w.Arr("Filters");
         for (int i = 0; i < lp.Filters().Count; i = i + 1) {
             ListFilter f = lp.Filters()[i];
-            if (f.type == "text") {
+            if (f.type == "text" || f.type == "eq" || f.type == "ge" || f.type == "le") {
                 AdminUiProtocol.WriteFilterInput(w, f.title, f.name, f.ph);
             } else if (f.type == "time") {
                 AdminUiProtocol.WriteFilterDateRange(w, f.title, f.name);

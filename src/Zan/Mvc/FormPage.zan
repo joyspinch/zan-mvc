@@ -1,6 +1,7 @@
 using System;
 using Zan.Text.RegularExpressions;
 using Zan.Web;
+using Zan.Mvc.View;
 
 namespace Zan.Mvc;
 
@@ -61,6 +62,13 @@ public class FormPage {
     /* 整数：min/max 是数值界限（Validate 走数值分支，渲染 number）。 */
     public FormPage Num(string label, string name) {
         FormField f = this.Add("text", label, name).last;
+        f.type = "int";
+        return this;
+    }
+
+    /* 日期（YYYY-MM-DD 输入，按 Unix 秒存整型列）。 */
+    public FormPage Date(string label, string name) {
+        FormField f = this.Add("date", label, name).last;
         f.type = "int";
         return this;
     }
@@ -176,6 +184,12 @@ public class FormPage {
         return this;
     }
 
+    /* 表单分组页签名称。 */
+    public FormPage TabGroup(string group) {
+        this.last.tabGroup = group != null ? group : "";
+        return this;
+    }
+
     /* ---- 校验：保存动作读请求 ------------------------------------ */
 
     /* 只对可见且有规则的字段校验；返回第一条错误文案（"" = 通过），
@@ -222,6 +236,16 @@ public class FormPage {
                             return Lang.T(f.label) + "不在可选项内";
                         }
                     }
+                }
+                continue;
+            }
+            if (f.kind == "date") {
+                string dv = v != null ? v.Trim() : "";
+                if (f.required && dv.Length == 0) {
+                    return Lang.T(f.label) + "不能为空";
+                }
+                if (dv.Length > 0 && Fmt.ParseDay(dv) <= 0) {
+                    return Lang.T(f.label) + " 格式应为 YYYY-MM-DD";
                 }
                 continue;
             }

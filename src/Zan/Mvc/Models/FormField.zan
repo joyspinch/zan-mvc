@@ -18,6 +18,7 @@ public class FormField {
     public string pattern = "";
     public string showWhenField = "";
     public string showWhenValues = "";
+    public string tabGroup = "";
     public List<StrMap>? rows = null;
     public int max;
     public int min;

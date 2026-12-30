@@ -48,8 +48,14 @@ public class CrudConf {
     public bool requirePositiveTenant;
     public string formWidth;
     public bool wide;
+    public int pageSize;
+    public string tabDictField;
+    public string tabDictCode;
+    public string tabDictAll;
 
-    /* 删除门禁与导出预算配置。 */
+    /* 增/改/删门禁与导出预算配置。 */
+    public bool noCreate;
+    public bool noEdit;
     public bool noDelete;
     public string noDeleteMsg;
     public bool allowExport;
@@ -69,6 +75,7 @@ public class CrudConf {
     public string fLookupScope = "";
     public string fW = "";
     public bool fMuted;
+    public bool fNoList;
     public bool fRo;
     public bool fVir;
     public bool fInline;
@@ -87,6 +94,7 @@ public class CrudConf {
     public string fUnique = "";
     public string fShowField = "";
     public string fShowValues = "";
+    public string fTabGroup = "";
     public bool fOnlyNew;
     public bool fOnlyEdit;
 
@@ -117,6 +125,12 @@ public class CrudConf {
         this.requirePositiveTenant = false;
         this.formWidth = "600px";
         this.wide = false;
+        this.pageSize = 20;
+        this.tabDictField = "";
+        this.tabDictCode = "";
+        this.tabDictAll = "全部";
+        this.noCreate = false;
+        this.noEdit = false;
         this.noDelete = false;
         this.noDeleteMsg = "当前记录不允许删除";
         this.allowExport = true;
@@ -138,6 +152,7 @@ public class CrudConf {
         this.fLookupScope = "";
         this.fW = "";
         this.fMuted = false;
+        this.fNoList = false;
         this.fRo = false;
         this.fVir = false;
         this.fInline = false;
@@ -156,6 +171,7 @@ public class CrudConf {
         this.fUnique = "";
         this.fShowField = "";
         this.fShowValues = "";
+        this.fTabGroup = "";
         this.fOnlyNew = false;
         this.fOnlyEdit = false;
     }
@@ -222,8 +238,14 @@ public class CrudConf {
 
     public CrudConf Muted() { this.fMuted = true; return this; }
 
+    /* 不进表格列（仅用于表单/搜索/回填，如长备注或被关联显示名替代的外键列）。 */
+    public CrudConf NoList() { this.fNoList = true; return this; }
+
     /* 时间列：行值是 Unix 秒，渲染为日期（配 Ro()，时间由引擎盖戳）。 */
     public CrudConf Time() { this.fKind = "time"; return this; }
+
+    /* 可编辑日期列：表单渲染 date-picker（YYYY-MM-DD），入库转为 Unix 秒。 */
+    public CrudConf Date() { this.fKind = "date"; return this; }
 
     /* ---- 字段修饰：可写性与行为 ---------------------------------- */
 
@@ -275,6 +297,12 @@ public class CrudConf {
     public CrudConf ShowWhen(string field, string values) {
         this.fShowField = field;
         this.fShowValues = values;
+        return this;
+    }
+
+    /* 表单分组页签名称。 */
+    public CrudConf TabGroup(string group) {
+        this.fTabGroup = group != null ? group : "";
         return this;
     }
 
@@ -346,6 +374,64 @@ public class CrudConf {
         return this;
     }
 
+    /* 精确等值文本筛选。 */
+    public CrudConf FilterEq(string name, string title, string col, string ph) {
+        this.Seal();
+        ListFilter sf = new ListFilter();
+        sf.type = "eq";
+        sf.name = name;
+        sf.title = title;
+        sf.col = col;
+        sf.ph = ph != null ? ph : "";
+        sf.options = "";
+        sf.dictCode = "";
+        sf.url = "";
+        this.fs.Add(sf);
+        return this;
+    }
+
+    /* 日期区间筛选（name+From / name+To）。 */
+    public CrudConf FilterTime(string name, string title, string col) {
+        this.Seal();
+        ListFilter sf = new ListFilter();
+        sf.type = "time";
+        sf.name = name;
+        sf.title = title;
+        sf.col = col;
+        sf.ph = "";
+        sf.options = "";
+        sf.dictCode = "";
+        sf.url = "";
+        this.fs.Add(sf);
+        return this;
+    }
+
+    /* 数值区间筛选（nameFrom >= 与 nameTo <=）。 */
+    public CrudConf FilterRange(string name, string title, string col) {
+        this.Seal();
+        ListFilter ge = new ListFilter();
+        ge.type = "ge";
+        ge.name = name + "From";
+        ge.title = title + " 从";
+        ge.col = col;
+        ge.ph = title + " 下限";
+        ge.options = "";
+        ge.dictCode = "";
+        ge.url = "";
+        this.fs.Add(ge);
+        ListFilter le = new ListFilter();
+        le.type = "le";
+        le.name = name + "To";
+        le.title = title + " 到";
+        le.col = col;
+        le.ph = title + " 上限";
+        le.options = "";
+        le.dictCode = "";
+        le.url = "";
+        this.fs.Add(le);
+        return this;
+    }
+
     /* 顶栏状态页签（AdminUI Tabs）。 */
     public CrudConf Tab(string name, string field, string value) {
         this.Seal();
@@ -356,6 +442,20 @@ public class CrudConf {
         this.tabs.Add(t);
         return this;
     }
+
+    /* 字典驱动的顶栏状态页签（运行期由 ResolveDicts 自动填充全部 + 字典活动项）。 */
+    public CrudConf TabDict(string field, string dictCode, string allLabel = "全部") {
+        this.Seal();
+        this.tabDictField = field != null ? field : "";
+        this.tabDictCode = dictCode != null ? dictCode : "";
+        if (allLabel != null && allLabel.Length > 0) { this.tabDictAll = allLabel; }
+        return this;
+    }
+
+    /* 禁止新增 / 编辑 / 删除门禁。 */
+    public CrudConf NoCreate() { this.Seal(); this.noCreate = true; return this; }
+
+    public CrudConf NoEdit() { this.Seal(); this.noEdit = true; return this; }
 
     /* 审计/流水屏禁止删除门禁（同时拦截单行 DoDelete 与批量 DoBatch 删除分支）。 */
     public CrudConf NoDelete(string rejectMsg = "当前记录不允许删除") {
@@ -459,6 +559,13 @@ public class CrudConf {
         this.Seal();
         this.orderCol = col;
         this.orderDesc = desc;
+        return this;
+    }
+
+    /* 默认分页大小（默认 20）。 */
+    public CrudConf PageSize(int n) {
+        this.Seal();
+        if (n > 0) { this.pageSize = n; }
         return this;
     }
 
@@ -645,10 +752,10 @@ public class CrudConf {
         c.dictCode = this.fDict;
         if (this.fKind == "int") { c.kind = "num"; }
         else if (this.fKind == "opts") { c.kind = "tag"; }
-        else if (this.fKind == "time") { c.kind = "time"; }
+        else if (this.fKind == "time" || this.fKind == "date") { c.kind = "time"; }
         else if (this.fMuted) { c.kind = "muted"; }
         else { c.kind = "text"; }
-        this.cols.Add(c);
+        if (!this.fNoList) { this.cols.Add(c); }
 
         /* 虚拟列记录在案：行 JSON（/list、/edit 契约）要带上投影键。 */
         if (this.fVir) { this.AddVirtualCol(name); }
@@ -656,8 +763,8 @@ public class CrudConf {
         bool writable = !this.fRo && !this.fVir
             && (this.fKind == "text" || this.fKind == "area"
                 || this.fKind == "int" || this.fKind == "opts"
-                || this.fKind == "pass");
-        string defType = (this.fKind == "int" || this.fKind == "opts")
+                || this.fKind == "pass" || this.fKind == "date");
+        string defType = (this.fKind == "int" || this.fKind == "opts" || this.fKind == "date")
             ? "int" : "text";
         if (writable) {
             this.editDefs = AppendDef(this.editDefs, name, defType);
@@ -693,6 +800,7 @@ public class CrudConf {
             f.pattern = this.fPattern;
             f.showWhenField = this.fShowField;
             f.showWhenValues = this.fShowValues;
+            f.tabGroup = this.fTabGroup;
             this.forms.Add(f);
         } else if (!this.fVir) {
             if (this.fInline && (this.fKind == "text" || this.fKind == "int" || this.fKind == "opts")) {
@@ -756,6 +864,9 @@ public class CrudConf {
         for (int i = 0; i < this.fs.Count; i = i + 1) {
             ListFilter f = this.fs[i];
             if (f.type == "text") { lp.Text(f.title, f.name, f.col, f.ph); }
+            else if (f.type == "eq") { lp.Eq(f.title, f.name, f.col, f.ph); }
+            else if (f.type == "ge") { lp.Ge(f.title, f.name, f.col, f.ph); }
+            else if (f.type == "le") { lp.Le(f.title, f.name, f.col, f.ph); }
             else if (f.type == "pick") { lp.Pick(f.title, f.name, f.col, f.url); }
             else if (f.type == "time") { lp.Time(f.title, f.name, f.col); }
             else { lp.Select(f.title, f.name, f.col, f.options); }
@@ -792,7 +903,8 @@ public class CrudConf {
         if (this.wide) { fp.Wide(); }
         for (int i = 0; i < this.forms.Count; i = i + 1) {
             FormField f = this.forms[i];
-            if (f.kind == "text" && f.type == "int") { fp.Num(f.label, f.name); }
+            if (f.kind == "date") { fp.Date(f.label, f.name); }
+            else if (f.kind == "text" && f.type == "int") { fp.Num(f.label, f.name); }
             else if (f.kind == "text") { fp.Text(f.label, f.name); }
             else if (f.kind == "pass") { fp.Pass(f.label, f.name); }
             else if (f.kind == "area") { fp.Area(f.label, f.name); }
@@ -813,6 +925,9 @@ public class CrudConf {
             if (f.onlyEdit) { fp.OnlyEdit(); }
             if (f.showWhenField != null && f.showWhenField.Length > 0) {
                 fp.ShowWhen(f.showWhenField, f.showWhenValues);
+            }
+            if (f.tabGroup != null && f.tabGroup.Length > 0) {
+                fp.TabGroup(f.tabGroup);
             }
         }
         return fp;

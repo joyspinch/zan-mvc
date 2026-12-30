@@ -145,6 +145,13 @@ public abstract class CrudScreenController : AdminController {
                 f.options = await LoadLookupOpts(conf, f.lookupTable, f.lookupKey, f.lookupLabel, f.blank, f.lookupScopeCol, lookupCache);
             }
         }
+        if (conf.tabDictField.Length > 0 && conf.tabDictCode.Length > 0 && conf.tabs.Count == 0) {
+            conf.Tab(conf.tabDictAll.Length > 0 ? conf.tabDictAll : "全部", conf.tabDictField, "");
+            List<SysDictItem> tabItems = await new SysDictItemDao(this.Held()).ByTypeCodeActive(conf.tabDictCode);
+            for (int i = 0; i < tabItems.Count; i = i + 1) {
+                conf.Tab(tabItems[i].label, conf.tabDictField, Convert.ToString(tabItems[i].value));
+            }
+        }
     }
 
     private async string LoadDictOpts(string dictCode, StrMap cache) {
@@ -286,9 +293,9 @@ public abstract class CrudScreenController : AdminController {
         CrudConf conf = this.Def();
         if (!this.DataReady()) { return; }
         conf.Seal();
-        List<OrmCond> conds = ListPage.CollectFilters(conf.fs, this);
+        List<OrmCond> conds = this.CollectAllFilters(conf);
         long total = await this.CountRows(conf, conds);
-        ListQuery q = this.PagedAny();
+        ListQuery q = this.PagedAny(conf.orderCol, conf.pageSize > 0 ? conf.pageSize : 20);
         List<StrMap> rows = await this.LoadRows(conf, conds, q);
         string summaryJson = await this.BuildSummaryJson(conf, conds, rows, total);
         JsonWriter w = new JsonWriter();
@@ -326,13 +333,25 @@ public abstract class CrudScreenController : AdminController {
         if (r == null || r.RowCount() == 0) { this.Fail(404, "0404", "记录不存在"); return; }
         if (!await this.RowAllowed(conf, r)) { this.Fail(404, "0404", "记录不存在"); return; }
         this.LoadKeys(conf, r);
+        HashSet<string> dateFields = new HashSet<string>();
+        for (int i = 0; i < conf.forms.Count; i = i + 1) {
+            if (conf.forms[i].kind == "date") { dateFields.Add(conf.forms[i].name); }
+        }
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
         for (int j = 0; j < this.rowKeys.Count; j = j + 1) {
-            int col = r.GetColumnIndex(this.rowKeys[j]);
+            string k = this.rowKeys[j];
+            int col = r.GetColumnIndex(k);
             string v = "";
-            if (col >= 0 && !r.IsNull(0, col)) { v = r.GetString(0, col); }
-            w.WriteProperty(this.rowKeys[j], v);
+            if (col >= 0 && !r.IsNull(0, col)) {
+                if (dateFields.Contains(k)) {
+                    long sec = r.GetLong(0, col);
+                    v = sec > 0 ? Fmt.DayInput(sec) : "";
+                } else {
+                    v = r.GetString(0, col);
+                }
+            }
+            w.WriteProperty(k, v);
         }
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
@@ -372,12 +391,14 @@ public abstract class CrudScreenController : AdminController {
             w.WriteProperty("field", f.name);
             w.WriteProperty("label", f.label);
             string comp = "input";
-            if (f.kind == "int" || (f.kind == "text" && f.type == "int")) { comp = "input-number"; }
+            if (f.kind == "date") { comp = "date-picker"; }
+            else if (f.kind == "int" || (f.kind == "text" && f.type == "int")) { comp = "input-number"; }
             else if (f.kind == "area") { comp = "textarea"; }
             else if (f.kind == "pass") { comp = "password"; }
             else if (f.kind == "select") { comp = "select"; }
             w.WriteProperty("component", comp);
             w.WriteProperty("span", f.span ? 24 : 12);
+            if (f.tabGroup != null && f.tabGroup.Length > 0) { w.WriteProperty("tabGroup", f.tabGroup); }
             w.WriteProperty("required", f.required);
             if (f.ph.Length > 0) { w.WriteProperty("placeholder", f.ph); }
             if (f.value.Length > 0) { w.WriteProperty("defaultValue", f.value); }
@@ -432,6 +453,12 @@ public abstract class CrudScreenController : AdminController {
         if (!await this.Can(isNew ? (int)PermBit.Create : (int)PermBit.Update)) {
             this.Fail(403, "0403", "无操作权限"); return;
         }
+        if (isNew && conf.noCreate) {
+            this.Fail(404, "0404", "该表未开放新增"); return;
+        }
+        if (!isNew && conf.noEdit) {
+            this.Fail(404, "0404", "该表未开放编辑"); return;
+        }
         if (conf.tenantCol.Length > 0 && conf.requirePositiveTenant && this.TenantId() <= 0) {
             this.Fail(400, "0004", "请先切入具体企业后再执行此操作"); return;
         }
@@ -471,7 +498,10 @@ public abstract class CrudScreenController : AdminController {
                     }
                 }
             }
-            if (def.Get("type") == "int") { row.Set(f.name, Filter.ToLong(v, 0)); }
+            if (f.kind == "date") {
+                string dv = v.Trim();
+                row.Set(f.name, dv.Length > 0 ? Fmt.ParseDay(dv) : 0L);
+            } else if (def.Get("type") == "int") { row.Set(f.name, Filter.ToLong(v, 0)); }
             else { row.Set(f.name, v); }
         }
         if (isNew) {
@@ -628,6 +658,7 @@ public abstract class CrudScreenController : AdminController {
     public virtual async Task DoField() {
         CrudConf conf = this.Def();
         await this.ResolveDicts(conf);
+        if (conf.noEdit) { this.Fail(404, "0404", "该表未开放编辑"); return; }
         int id = this.ResolveSingleId();
         if (id <= 0) { this.Fail(400, "0004", "缺少 id"); return; }
         string field = this.In("field").Trim();
@@ -676,7 +707,7 @@ public abstract class CrudScreenController : AdminController {
         }
         await this.ResolveDicts(conf);
         if (!this.DataReady()) { return; }
-        List<OrmCond> conds = ListPage.CollectFilters(conf.fs, this);
+        List<OrmCond> conds = this.CollectAllFilters(conf);
         int cap = conf.maxExportRows > 0 ? conf.maxExportRows : 5000;
         if (cap > 50000) { cap = 50000; }
 
@@ -1049,6 +1080,38 @@ public abstract class CrudScreenController : AdminController {
             if (val.Length > 0) { m.Set(val, lbl); }
         }
         return m;
+    }
+
+    /* 收集筛选条件（ListPage 常规筛选 + 顶栏状态页签字段等值筛选）。 */
+    private List<OrmCond> CollectAllFilters(CrudConf conf) {
+        List<OrmCond> conds = ListPage.CollectFilters(conf.fs, this);
+        HashSet<string> tabSeen = new HashSet<string>();
+        List<string> tabFields = new List<string>();
+        for (int i = 0; i < conf.tabs.Count; i = i + 1) {
+            string tf = conf.tabs[i].Get("field");
+            if (tf.Length > 0 && tabSeen.Add(tf)) { tabFields.Add(tf); }
+        }
+        if (conf.tabDictField.Length > 0 && tabSeen.Add(conf.tabDictField)) {
+            tabFields.Add(conf.tabDictField);
+        }
+        if (tabFields.Count > 0) {
+            HashSet<string> existing = new HashSet<string>();
+            for (int i = 0; i < conf.fs.Count; i = i + 1) { existing.Add(conf.fs[i].name); }
+            for (int i = 0; i < tabFields.Count; i = i + 1) {
+                string tf = tabFields[i];
+                if (existing.Contains(tf)) { continue; }
+                string tv = this.In(tf).Trim();
+                if (tv.Length > 0 && tv != "-1") {
+                    OrmCond tc = new OrmCond();
+                    tc.name = tf;
+                    tc.col = tf;
+                    tc.kind = "EQ";
+                    tc.value = tv;
+                    conds.Add(tc);
+                }
+            }
+        }
+        return conds;
     }
 
     /* 计数：声明条件下的总行数（分页不参与）。 */

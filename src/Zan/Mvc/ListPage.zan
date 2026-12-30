@@ -76,6 +76,20 @@ public class ListPage {
         return this.AddFilter("text", title, name, col, ph, "", "");
     }
 
+    /* 文本精确等值筛选。 */
+    public ListPage Eq(string title, string name, string col, string ph) {
+        return this.AddFilter("eq", title, name, col, ph, "", "");
+    }
+
+    /* 数值下限（>=）与上限（<=）筛选。 */
+    public ListPage Ge(string title, string name, string col, string ph) {
+        return this.AddFilter("ge", title, name, col, ph, "", "");
+    }
+
+    public ListPage Le(string title, string name, string col, string ph) {
+        return this.AddFilter("le", title, name, col, ph, "", "");
+    }
+
     /* 下拉等值筛选；options 形如 "1=启用,0=禁用"，首项自动补"全部"。 */
     public ListPage Select(string title, string name, string col, string options) {
         return this.AddFilter("select", title, name, col, "", options, "");
@@ -314,6 +328,21 @@ public class ListPage {
                 string v = c.In(f.name).Trim();
                 if (v.Length > 0) {
                     out_.Add(Cond(f.name, f.col, "LIKE", v));
+                }
+            } else if (f.type == "eq") {
+                string v = c.In(f.name).Trim();
+                if (v.Length > 0) {
+                    out_.Add(Cond(f.name, f.col, "EQ", v));
+                }
+            } else if (f.type == "ge") {
+                string v = c.In(f.name).Trim();
+                if (v.Length > 0) {
+                    out_.Add(Cond(f.name, f.col, "GE", v));
+                }
+            } else if (f.type == "le") {
+                string v = c.In(f.name).Trim();
+                if (v.Length > 0) {
+                    out_.Add(Cond(f.name, f.col, "LE", v));
                 }
             } else if (f.type == "select" || f.type == "pick") {
                 string v = c.In(f.name).Trim();
