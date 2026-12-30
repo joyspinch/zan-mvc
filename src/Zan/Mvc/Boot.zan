@@ -29,6 +29,7 @@ public partial class Boot {
     static long slowSqlUs = 200000;
 
     /* 可选能力编译期裁剪委托槽：仅当调用 Boot.UseAdmin() 或对应 Boot.Use*() 时注入。 */
+    static bool adminSchemaHookInstalled = false;
     static AppFn? authWireHook = null;
     static AppFn? assetsWireHook = null;
     static AppFn? geoWireHook = null;
@@ -43,6 +44,7 @@ public partial class Boot {
     public static MvcPreset UseApi() {
         preset = MvcPreset.Api();
         Schema.SetIncludeAdminSchema(false);
+        adminSchemaHookInstalled = false;
         authWireHook = null;
         assetsWireHook = null;
         geoWireHook = null;
@@ -54,6 +56,39 @@ public partial class Boot {
         pushMetricsHook = null;
         initPermissionsHook = null;
         return preset;
+    }
+
+    /* 检查 MvcPreset 开关与 Boot.Use*() 静态钩子是否一致，返回缺失挂载的诊断列表。 */
+    public static List<string> ValidatePresetWiring() {
+        List<string> issues = new List<string>();
+        if (preset.includeAdminSchema && !adminSchemaHookInstalled) {
+            issues.Add("preset.includeAdminSchema=true but Boot.UseAdminSchema() was not called");
+        }
+        if (preset.enableViewsAndStatic && assetsWireHook == null) {
+            issues.Add("preset.enableViewsAndStatic=true but Boot.UseStatic() was not called");
+        }
+        if (preset.enableMetricsHistory && metricsStartHook == null) {
+            issues.Add("preset.enableMetricsHistory=true but Boot.UseMetrics() was not called");
+        }
+        if (preset.enableJobs && jobsArmHook == null) {
+            issues.Add("preset.enableJobs=true but Boot.UseJobs() was not called");
+        }
+        if (preset.enableGeo && geoWireHook == null) {
+            issues.Add("preset.enableGeo=true but Boot.UseGeo() was not called");
+        }
+        if (preset.enableMenuSync && initPermissionsHook == null) {
+            issues.Add("preset.enableMenuSync=true but Boot.UseAuth() was not called");
+        }
+        return issues;
+    }
+
+    private static void WarnPresetHookMismatches() {
+        List<string> issues = ValidatePresetWiring();
+        for (int i = 0; i < issues.Count; i = i + 1) {
+            string msg = "[mvc] wiring mismatch: " + issues[i] + " (call Boot.UseAdmin() or the corresponding Boot.Use*())";
+            Log.Warn(msg);
+            Console.WriteLine(msg);
+        }
     }
 
     public static MvcPreset Preset() {
@@ -290,6 +325,7 @@ public partial class Boot {
         }
 
         /* 启动时执行一次 Schema 迁移和数据初始化。 */
+        WarnPresetHookMismatches();
         MvcModules.ApplyConfigure();
         Schema.SetIncludeAdminSchema(preset.includeAdminSchema);
         bool ready = false;

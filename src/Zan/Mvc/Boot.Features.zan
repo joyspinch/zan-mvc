@@ -33,6 +33,7 @@ public partial class Boot {
 
     public static MvcPreset UseAdminSchema() {
         AdminSchema.Install();
+        adminSchemaHookInstalled = true;
         preset.includeAdminSchema = true;
         Schema.SetIncludeAdminSchema(true);
         return preset;

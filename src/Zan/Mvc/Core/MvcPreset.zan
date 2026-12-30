@@ -40,7 +40,7 @@ public class MvcPreset {
         p.enableMenuSync = false;
         p.enableGeo = false;
         p.enableJobs = false;
-        p.enableMetricsHistory = true;
+        p.enableMetricsHistory = false;
         p.enableViewsAndStatic = false;
         return p;
     }

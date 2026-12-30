@@ -59,11 +59,28 @@ class Program {
             conn.Close();
         }
 
-        // 3. 验证切回 UseAdmin() 后可自由流式覆盖且恢复后台 Schema 同步
-        MvcPreset admin = Boot.UseAdmin().WithGeo(false);
-        if (admin.name != "admin" || !admin.includeAdminSchema || admin.enableGeo || !Schema.IncludeAdminSchema()) {
-            Console.WriteLine("FAIL: UseAdmin fluent override mismatch");
+        // 3. 验证 Api 预设零错配、单改 WithJobs(true) 可检出错配、补齐 UseJobs() 后恢复一致
+        if (api.enableMetricsHistory || Boot.ValidatePresetWiring().Count != 0) {
+            Console.WriteLine("FAIL: UseApi should have zero wiring mismatches");
             return 6;
+        }
+        api.WithJobs(true);
+        if (Boot.ValidatePresetWiring().Count != 1) {
+            Console.WriteLine("FAIL: WithJobs(true) without UseJobs() should report 1 mismatch");
+            return 7;
+        }
+        Boot.UseJobs();
+        if (Boot.ValidatePresetWiring().Count != 0) {
+            Console.WriteLine("FAIL: Boot.UseJobs() should resolve wiring mismatch");
+            return 8;
+        }
+
+        // 4. 验证切回 UseAdmin() 后可自由流式覆盖且恢复后台 Schema 同步且零错配
+        MvcPreset admin = Boot.UseAdmin().WithGeo(false);
+        if (admin.name != "admin" || !admin.includeAdminSchema || admin.enableGeo
+            || !Schema.IncludeAdminSchema() || Boot.ValidatePresetWiring().Count != 0) {
+            Console.WriteLine("FAIL: UseAdmin fluent override mismatch");
+            return 9;
         }
 
         Console.WriteLine("OK: mvc_preset_and_schema_layering");
