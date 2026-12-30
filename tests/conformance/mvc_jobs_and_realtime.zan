@@ -1,26 +1,15 @@
-// JobHost.Register + JobHost.Enqueue / AppController.PostTask + Zan.Mvc.Realtime 端到端回归测试。
+// JobHost.Register + JobHost.Enqueue 与 Zan.Mvc.Realtime 端到端回归测试。
 using System;
 using System.Collections.Generic;
 using System.IO;
 using Zan.Data;
 using Zan.Data.Orm;
 using Zan.Data.Sqlite;
-using Zan.Json;
 using Zan.Web;
 using Zan.Mvc;
 using Zan.Mvc.Core;
 using Zan.Mvc.Model;
 using Zan.Mvc.Services;
-
-[Route("/api/demo/orders")]
-class DemoOrdersController : AppController {
-    [HttpPost]
-    public async void Print() {
-        string orderNo = this.Param("orderNo", "ORD-000");
-        int jobId = await this.PostTask("order.print", orderNo, "打印订单-" + orderNo);
-        this.Ok(Json.Obj("jobId", jobId));
-    }
-}
 
 class Program {
     static int failures;
@@ -40,25 +29,6 @@ class Program {
         return "printed:" + job.param;
     }
 
-    static async string Dispatch(WebApp app, string rawHttp, out int statusOut) {
-        HttpRequest req = HttpRequest.Parse(rawHttp);
-        HttpContext ctx = new HttpContext(req, "127.0.0.1");
-        try {
-            Route? hit = app.Router().Match(ctx);
-            if (hit == null) {
-                statusOut = 404;
-                return "";
-            }
-            ctx.SetRouteAction(hit.Action());
-            HttpHandler? h = hit.Handler();
-            if (h != null) { await h(ctx); }
-            statusOut = ctx.GetStatus();
-            return ctx.ResponseBody();
-        } finally {
-            ctx.Dispose();
-        }
-    }
-
     static async void Main() {
         Log.EchoToConsole(false);
         string cwd = Directory.GetCurrentDirectory();
@@ -76,7 +46,6 @@ class Program {
         DbPool pool = SqliteConnector.Pool(dbPath, 1);
         DbContext dbCtx = DbContext.Of(pool);
         AdminSchema.Install();
-        WebApp app = new WebApp("127.0.0.1", 0);
         try {
             bool ready = await Schema.Ensure(dbCtx);
             Program.Check(ready, "Schema.Ensure ready");
@@ -85,10 +54,7 @@ class Program {
             IZanSql? orm = services.Orm();
             Program.Check(orm != null, "orm ready");
 
-            MvcRoutes.Register(app);
-            WebHost.Use(app);
-
-            /* 1. JobHost.Register 注册自定义任务处理器 */
+            /* 1. JobHost.Register 注册自定义持久化任务处理器 */
             JobHost.Register("order.print", "打印订单", Program.HandleOrderPrint);
             Program.Check(JobHost.Known("order.print"), "JobHost.Known recognizes registered kind");
             Program.Check(JobHost.KindName("order.print") == "打印订单", "JobHost.KindName returns display name");
@@ -99,7 +65,7 @@ class Program {
             }
             Program.Check(hasPrint, "JobHost.Kinds includes registered kind");
 
-            /* 2. JobHost.Enqueue 一行派发一次性异步任务，Tick 严格执行一次并自动停用 */
+            /* 2. JobHost.Enqueue 持久化一次性任务，Tick 严格执行一次并自动停用 */
             int jid1 = await JobHost.Enqueue("order.print", "ORD-2026-001", "打印#001");
             Program.Check(jid1 > 0, "JobHost.Enqueue returns positive id");
             await JobHost.Tick();
@@ -115,20 +81,7 @@ class Program {
             int logCnt = await orm!.Select<SysJobLog>().Where(a => a.jobId == jid1).CountAsync();
             Program.Check(logCnt == 1, "sys_job_log recorded 1 run log");
 
-            /* 3. AppController.PostTask 控制器一行派发 */
-            string body = "{\"orderNo\":\"ORD-2026-002\"}";
-            string raw = "POST /api/demo/orders/print HTTP/1.1\r\nHost: test\r\nContent-Type: application/json\r\nContent-Length: "
-                + Convert.ToString(body.Length) + "\r\n\r\n" + body;
-            int st = 0;
-            string resp = await Dispatch(app, raw, out st);
-            JsonDoc? doc = JsonDoc.Parse(resp);
-            int jid2 = doc != null ? doc.PathInt("data.jobId", 0) : 0;
-            Program.Check(st == 200 && jid2 > jid1, "AppController.PostTask enqueues job and returns id");
-            await JobHost.Tick();
-            Program.Check(Program.printRuns == 2 && Program.lastPrintedParam == "ORD-2026-002",
-                "Tick executes controller PostTask job once");
-
-            /* 4. Zan.Mvc.Realtime 门面：在线计数、空用户静默跳过、SSE 登记与注销零泄漏 */
+            /* 3. Zan.Mvc.Realtime 门面：在线计数、空用户静默跳过、SSE 登记与注销零泄漏 */
             Realtime.Clear();
             Program.Check(Realtime.OnlineCount() == 0, "Realtime starts with 0 online");
             HttpContext sseCtx = new HttpContext(HttpRequest.Parse("GET /sse HTTP/1.1\r\nHost: test\r\n\r\n"), "127.0.0.1");
@@ -147,9 +100,7 @@ class Program {
             Realtime.Clear();
             JobHost.ClearCustom();
             MvcHooks.Clear();
-            WebHost.Use(null);
             AppServices.Use(null);
-            app.Dispose();
             pool.Close();
             if (Directory.Exists(fixture)) {
                 Directory.DeleteRecursive(fixture);

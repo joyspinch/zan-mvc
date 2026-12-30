@@ -623,11 +623,6 @@ public abstract class AppController : Controller {
         }
     }
 
-    /* 一行派发异步持久化任务（对标 PHP PostTask）：写入 sys_job 由 JobHost 乐观锁抢单执行并落库运行日志。 */
-    protected async int PostTask(string kind, string param = "", string name = "") {
-        return await JobHost.EnqueueAsync(this.HeldOrm(), kind, param, name);
-    }
-
     protected void SetCookie(string name, string value, int maxAgeSeconds = 3600) {
         HttpContext c = this.Ctx();
         if (c != null && name != null && name.Length > 0) {
