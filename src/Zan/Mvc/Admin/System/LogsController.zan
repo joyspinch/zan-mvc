@@ -2,7 +2,6 @@ using System;
 using Zan.Data;
 using Zan.Data.Orm;
 using Zan.Json;
-using System.Text;
 using Zan.Web;
 
 
@@ -64,9 +63,6 @@ public class LogsController : AdminController {
         AdminUiProtocol.Ok(this, w.ToString());
     }
 
-    [HttpPost]
-    [Custom(Perm = PermBit.View)]
-    [Description("操作日志列表数据")]
     private List<OrmCond> OpFilterConds() {
         return ListPage.Of()
             .Text("操作人 / 标题", "kw", "t.username|t.title", "搜索操作人 / 标题")
@@ -74,6 +70,9 @@ public class LogsController : AdminController {
             .Collect(this);
     }
 
+    [HttpPost]
+    [Custom(Perm = PermBit.View)]
+    [Description("操作日志列表数据")]
     public async void List() {
         if (!this.DataReady()) { return; }
         List<OrmCond> conds = this.OpFilterConds();

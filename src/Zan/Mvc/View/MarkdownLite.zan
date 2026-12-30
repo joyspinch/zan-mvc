@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace Zan.Mvc.View;
 
@@ -20,83 +18,85 @@ public class MarkdownLite {
         while (cap < total) { cap = cap * 2L; }
         if (cap > 2147483647L) { cap = total; }
         byte[] next = new byte[(int)cap];
-        if (pos > 0) {
-            Buffer.BlockCopy(buf, 0, next, 0, pos);
-        }
+        if (pos > 0) { Buffer.BlockCopy(buf, 0, next, 0, pos); }
         return next;
     }
 
-    // 处理同时含 * 与 ` 的行内片段（冷路径：两遍渲染，第一遍写 scratch，第二遍直写输出）。
+    private static int WriteLit(byte[] dst, int pos, string s) {
+        Buffer.CopyString(s, 0, dst, pos, s.Length);
+        return pos + s.Length;
+    }
+
+    private static int WriteEscaped(byte[] dst, int pos, string src, int start, int end, bool hasEsc) {
+        if (end <= start) { return pos; }
+        if (!hasEsc) {
+            Buffer.CopyString(src, start, dst, pos, end - start);
+            return pos + (end - start);
+        }
+        int seg = start;
+        for (int i = start; i < end; i = i + 1) {
+            int c = src[i] & 255;
+            if (c == 38 || c == 60 || c == 62 || c == 34) {
+                if (i > seg) { Buffer.CopyString(src, seg, dst, pos, i - seg); pos = pos + (i - seg); }
+                if (c == 38) { pos = WriteLit(dst, pos, "&amp;"); }
+                else if (c == 60) { pos = WriteLit(dst, pos, "&lt;"); }
+                else if (c == 62) { pos = WriteLit(dst, pos, "&gt;"); }
+                else { pos = WriteLit(dst, pos, "&quot;"); }
+                seg = i + 1;
+            }
+        }
+        if (end > seg) { Buffer.CopyString(src, seg, dst, pos, end - seg); pos = pos + (end - seg); }
+        return pos;
+    }
+
+    private static int FindDoubleStar(string src, int from, int end) {
+        for (int i = from; i + 1 < end; i = i + 1) {
+            if ((src[i] & 255) == 42 && (src[i + 1] & 255) == 42) { return i; }
+        }
+        return -1;
+    }
+
+    private static int RenderBold(byte[] dst, int pos, string src, int start, int end, bool hasEsc) {
+        int from = start;
+        while (from < end) {
+            int at = FindDoubleStar(src, from, end);
+            if (at < 0) { break; }
+            int close = FindDoubleStar(src, at + 2, end);
+            if (close < 0) { break; }
+            if (close == at + 2) { from = at + 2; continue; }
+            pos = WriteEscaped(dst, pos, src, from, at, hasEsc);
+            pos = WriteLit(dst, pos, "<strong>");
+            pos = WriteEscaped(dst, pos, src, at + 2, close, hasEsc);
+            pos = WriteLit(dst, pos, "</strong>");
+            from = close + 2;
+        }
+        return WriteEscaped(dst, pos, src, from, end, hasEsc);
+    }
+
+    private static int RenderCode(byte[] dst, int pos, string src, int start, int end, bool hasEsc) {
+        int from = start;
+        while (from < end) {
+            int at = Buffer.IndexOf(src, from, end - from, 96);
+            if (at < 0) { break; }
+            int close = Buffer.IndexOf(src, at + 1, end - (at + 1), 96);
+            if (close < 0) { break; }
+            if (close == at + 1) { from = at + 1; continue; }
+            pos = WriteEscaped(dst, pos, src, from, at, hasEsc);
+            pos = WriteLit(dst, pos, "<code>");
+            pos = WriteEscaped(dst, pos, src, at + 1, close, hasEsc);
+            pos = WriteLit(dst, pos, "</code>");
+            from = close + 1;
+        }
+        return WriteEscaped(dst, pos, src, from, end, hasEsc);
+    }
+
     private static int RenderBothMarkers(ref byte[] buf, int pos,
         ref byte[] scratch, string src, int start, int end) {
-        int spanLen = end - start;
-        int needScr = spanLen * 7 + 64;
+        int needScr = (end - start) * 7 + 64;
         if (scratch.Length < needScr) {
             scratch = new byte[needScr > 256 ? needScr : 256];
         }
-        int sp = 0;
-        int f1 = start;
-        while (f1 < end) {
-            int at = -1;
-            for (int i = f1; i + 1 < end; i = i + 1) {
-                if ((src[i] & 255) == 42 && (src[i + 1] & 255) == 42) { at = i; break; }
-            }
-            if (at < 0) { break; }
-            int close = -1;
-            for (int i = at + 2; i + 1 < end; i = i + 1) {
-                if ((src[i] & 255) == 42 && (src[i + 1] & 255) == 42) { close = i; break; }
-            }
-            if (close < 0) { break; }
-            if (close == at + 2) { f1 = at + 2; continue; }
-            // Esc [f1..at)
-            int seg = f1;
-            for (int i = f1; i < at; i = i + 1) {
-                int c = src[i] & 255;
-                if (c == 38 || c == 60 || c == 62 || c == 34) {
-                    if (i > seg) { Buffer.CopyString(src, seg, scratch, sp, i - seg); sp = sp + (i - seg); }
-                    if (c == 38) { scratch[sp] = 38; scratch[sp+1] = 97; scratch[sp+2] = 109; scratch[sp+3] = 112; scratch[sp+4] = 59; sp = sp + 5; }
-                    else if (c == 60) { scratch[sp] = 38; scratch[sp+1] = 108; scratch[sp+2] = 116; scratch[sp+3] = 59; sp = sp + 4; }
-                    else if (c == 62) { scratch[sp] = 38; scratch[sp+1] = 103; scratch[sp+2] = 116; scratch[sp+3] = 59; sp = sp + 4; }
-                    else { scratch[sp] = 38; scratch[sp+1] = 113; scratch[sp+2] = 117; scratch[sp+3] = 111; scratch[sp+4] = 116; scratch[sp+5] = 59; sp = sp + 6; }
-                    seg = i + 1;
-                }
-            }
-            if (at > seg) { Buffer.CopyString(src, seg, scratch, sp, at - seg); sp = sp + (at - seg); }
-            Buffer.CopyString("<strong>", 0, scratch, sp, 8); sp = sp + 8;
-            // Esc [at+2..close)
-            seg = at + 2;
-            for (int i = at + 2; i < close; i = i + 1) {
-                int c = src[i] & 255;
-                if (c == 38 || c == 60 || c == 62 || c == 34) {
-                    if (i > seg) { Buffer.CopyString(src, seg, scratch, sp, i - seg); sp = sp + (i - seg); }
-                    if (c == 38) { scratch[sp] = 38; scratch[sp+1] = 97; scratch[sp+2] = 109; scratch[sp+3] = 112; scratch[sp+4] = 59; sp = sp + 5; }
-                    else if (c == 60) { scratch[sp] = 38; scratch[sp+1] = 108; scratch[sp+2] = 116; scratch[sp+3] = 59; sp = sp + 4; }
-                    else if (c == 62) { scratch[sp] = 38; scratch[sp+1] = 103; scratch[sp+2] = 116; scratch[sp+3] = 59; sp = sp + 4; }
-                    else { scratch[sp] = 38; scratch[sp+1] = 113; scratch[sp+2] = 117; scratch[sp+3] = 111; scratch[sp+4] = 116; scratch[sp+5] = 59; sp = sp + 6; }
-                    seg = i + 1;
-                }
-            }
-            if (close > seg) { Buffer.CopyString(src, seg, scratch, sp, close - seg); sp = sp + (close - seg); }
-            Buffer.CopyString("</strong>", 0, scratch, sp, 9); sp = sp + 9;
-            f1 = close + 2;
-        }
-        if (f1 < end) {
-            int seg = f1;
-            for (int i = f1; i < end; i = i + 1) {
-                int c = src[i] & 255;
-                if (c == 38 || c == 60 || c == 62 || c == 34) {
-                    if (i > seg) { Buffer.CopyString(src, seg, scratch, sp, i - seg); sp = sp + (i - seg); }
-                    if (c == 38) { scratch[sp] = 38; scratch[sp+1] = 97; scratch[sp+2] = 109; scratch[sp+3] = 112; scratch[sp+4] = 59; sp = sp + 5; }
-                    else if (c == 60) { scratch[sp] = 38; scratch[sp+1] = 108; scratch[sp+2] = 116; scratch[sp+3] = 59; sp = sp + 4; }
-                    else if (c == 62) { scratch[sp] = 38; scratch[sp+1] = 103; scratch[sp+2] = 116; scratch[sp+3] = 59; sp = sp + 4; }
-                    else { scratch[sp] = 38; scratch[sp+1] = 113; scratch[sp+2] = 117; scratch[sp+3] = 111; scratch[sp+4] = 116; scratch[sp+5] = 59; sp = sp + 6; }
-                    seg = i + 1;
-                }
-            }
-            if (end > seg) { Buffer.CopyString(src, seg, scratch, sp, end - seg); sp = sp + (end - seg); }
-        }
-
-        // 第二遍：在 scratch[0..sp) 上处理 `code`
+        int sp = RenderBold(scratch, 0, src, start, end, true);
         int maxOut = sp * 7 + 16;
         if (pos + maxOut > buf.Length) {
             buf = MarkdownLite.GrowBuf(buf, pos, maxOut);
@@ -111,9 +111,9 @@ public class MarkdownLite {
             int pre = at - f2;
             int inner = close - (at + 1);
             if (pre > 0) { Buffer.BlockCopy(scratch, f2, buf, pos, pre); pos = pos + pre; }
-            Buffer.CopyString("<code>", 0, buf, pos, 6); pos = pos + 6;
+            pos = WriteLit(buf, pos, "<code>");
             if (inner > 0) { Buffer.BlockCopy(scratch, at + 1, buf, pos, inner); pos = pos + inner; }
-            Buffer.CopyString("</code>", 0, buf, pos, 7); pos = pos + 7;
+            pos = WriteLit(buf, pos, "</code>");
             f2 = close + 1;
         }
         int rem = sp - f2;
@@ -121,11 +121,18 @@ public class MarkdownLite {
         return pos;
     }
 
+    private static int CloseOpen(byte[] buf, int pos, ref bool inQuote, ref bool inList, ref bool inOrder,
+                                 bool keepQuote, bool keepList, bool keepOrder) {
+        if (!keepQuote && inQuote) { pos = WriteLit(buf, pos, "</blockquote>\n"); inQuote = false; }
+        if (!keepList && inList) { pos = WriteLit(buf, pos, "</ul>\n"); inList = false; }
+        if (!keepOrder && inOrder) { pos = WriteLit(buf, pos, "</ol>\n"); inOrder = false; }
+        return pos;
+    }
+
     public static string Html(string md) {
         if (md == null || md.Length == 0) { return ""; }
         int len = md.Length;
-        int initCap = len * 2 + 128;
-        byte[] buf = new byte[initCap];
+        byte[] buf = new byte[len * 2 + 128];
         byte[] scratch = new byte[0];
         int pos = 0;
 
@@ -153,83 +160,42 @@ public class MarkdownLite {
             }
             int tLen = tEnd - tStart;
 
-            // 预留本行足够空间（最坏情况：关闭块标签 + 开启块标签 + `"` 6.33x 膨胀按 7x 上界预留），防堆缓冲写越界。
             int lineNeed = (lineEnd - lineStart) * 7 + 96;
             if (pos + lineNeed > buf.Length) {
                 buf = MarkdownLite.GrowBuf(buf, pos, lineNeed);
             }
 
             if (tLen >= 3 && (md[tStart] & 255) == 96 && (md[tStart + 1] & 255) == 96 && (md[tStart + 2] & 255) == 96) {
-                if (inQuote) { Buffer.CopyString("</blockquote>\n", 0, buf, pos, 14); pos = pos + 14; inQuote = false; }
-                if (inList) { Buffer.CopyString("</ul>\n", 0, buf, pos, 6); pos = pos + 6; inList = false; }
-                if (inOrder) { Buffer.CopyString("</ol>\n", 0, buf, pos, 6); pos = pos + 6; inOrder = false; }
-                if (inCode) {
-                    Buffer.CopyString("</code></pre>\n", 0, buf, pos, 14); pos = pos + 14;
-                    inCode = false;
-                } else {
-                    Buffer.CopyString("<pre><code>", 0, buf, pos, 11); pos = pos + 11;
-                    inCode = true;
-                }
+                pos = CloseOpen(buf, pos, ref inQuote, ref inList, ref inOrder, false, false, false);
+                pos = WriteLit(buf, pos, inCode ? "</code></pre>\n" : "<pre><code>");
+                inCode = !inCode;
             } else if (inCode) {
-                int seg = lineStart;
-                for (int i = lineStart; i < lineEnd; i = i + 1) {
-                    int c = md[i] & 255;
-                    if (c == 38 || c == 60 || c == 62 || c == 34) {
-                        if (i > seg) { Buffer.CopyString(md, seg, buf, pos, i - seg); pos = pos + (i - seg); }
-                        if (c == 38) { buf[pos] = 38; buf[pos+1] = 97; buf[pos+2] = 109; buf[pos+3] = 112; buf[pos+4] = 59; pos = pos + 5; }
-                        else if (c == 60) { buf[pos] = 38; buf[pos+1] = 108; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                        else if (c == 62) { buf[pos] = 38; buf[pos+1] = 103; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                        else { buf[pos] = 38; buf[pos+1] = 113; buf[pos+2] = 117; buf[pos+3] = 111; buf[pos+4] = 116; buf[pos+5] = 59; pos = pos + 6; }
-                        seg = i + 1;
-                    }
-                }
-                if (lineEnd > seg) { Buffer.CopyString(md, seg, buf, pos, lineEnd - seg); pos = pos + (lineEnd - seg); }
+                pos = WriteEscaped(buf, pos, md, lineStart, lineEnd, true);
                 buf[pos] = 10; pos = pos + 1;
             } else if (tLen == 0) {
-                if (inQuote) { Buffer.CopyString("</blockquote>\n", 0, buf, pos, 14); pos = pos + 14; inQuote = false; }
-                if (inList) { Buffer.CopyString("</ul>\n", 0, buf, pos, 6); pos = pos + 6; inList = false; }
-                if (inOrder) { Buffer.CopyString("</ol>\n", 0, buf, pos, 6); pos = pos + 6; inOrder = false; }
+                pos = CloseOpen(buf, pos, ref inQuote, ref inList, ref inOrder, false, false, false);
             } else {
                 int c0 = md[tStart] & 255;
                 int contentStart = tStart;
-                // blockKind: 0=p, 1=h5, 2=h4, 3=h3, 4=ul li, 5=quote p, 6=ol li
-                int blockKind = 0;
+                string closeTag = "</p>\n";
 
                 if (c0 == 35 && tLen >= 4 && (md[tStart + 1] & 255) == 35 && (md[tStart + 2] & 255) == 35 && (md[tStart + 3] & 255) == 32) {
-                    if (inQuote) { Buffer.CopyString("</blockquote>\n", 0, buf, pos, 14); pos = pos + 14; inQuote = false; }
-                    if (inList) { Buffer.CopyString("</ul>\n", 0, buf, pos, 6); pos = pos + 6; inList = false; }
-                    if (inOrder) { Buffer.CopyString("</ol>\n", 0, buf, pos, 6); pos = pos + 6; inOrder = false; }
-                    buf[pos] = 60; buf[pos+1] = 104; buf[pos+2] = 53; buf[pos+3] = 62; pos = pos + 4;
-                    contentStart = tStart + 4;
-                    blockKind = 1;
+                    pos = CloseOpen(buf, pos, ref inQuote, ref inList, ref inOrder, false, false, false);
+                    pos = WriteLit(buf, pos, "<h5>"); contentStart = tStart + 4; closeTag = "</h5>\n";
                 } else if (c0 == 35 && tLen >= 3 && (md[tStart + 1] & 255) == 35 && (md[tStart + 2] & 255) == 32) {
-                    if (inQuote) { Buffer.CopyString("</blockquote>\n", 0, buf, pos, 14); pos = pos + 14; inQuote = false; }
-                    if (inList) { Buffer.CopyString("</ul>\n", 0, buf, pos, 6); pos = pos + 6; inList = false; }
-                    if (inOrder) { Buffer.CopyString("</ol>\n", 0, buf, pos, 6); pos = pos + 6; inOrder = false; }
-                    buf[pos] = 60; buf[pos+1] = 104; buf[pos+2] = 52; buf[pos+3] = 62; pos = pos + 4;
-                    contentStart = tStart + 3;
-                    blockKind = 2;
+                    pos = CloseOpen(buf, pos, ref inQuote, ref inList, ref inOrder, false, false, false);
+                    pos = WriteLit(buf, pos, "<h4>"); contentStart = tStart + 3; closeTag = "</h4>\n";
                 } else if (c0 == 35 && tLen >= 2 && (md[tStart + 1] & 255) == 32) {
-                    if (inQuote) { Buffer.CopyString("</blockquote>\n", 0, buf, pos, 14); pos = pos + 14; inQuote = false; }
-                    if (inList) { Buffer.CopyString("</ul>\n", 0, buf, pos, 6); pos = pos + 6; inList = false; }
-                    if (inOrder) { Buffer.CopyString("</ol>\n", 0, buf, pos, 6); pos = pos + 6; inOrder = false; }
-                    buf[pos] = 60; buf[pos+1] = 104; buf[pos+2] = 51; buf[pos+3] = 62; pos = pos + 4;
-                    contentStart = tStart + 2;
-                    blockKind = 3;
+                    pos = CloseOpen(buf, pos, ref inQuote, ref inList, ref inOrder, false, false, false);
+                    pos = WriteLit(buf, pos, "<h3>"); contentStart = tStart + 2; closeTag = "</h3>\n";
                 } else if (c0 == 45 && tLen >= 2 && (md[tStart + 1] & 255) == 32) {
-                    if (inOrder) { Buffer.CopyString("</ol>\n", 0, buf, pos, 6); pos = pos + 6; inOrder = false; }
-                    if (inQuote) { Buffer.CopyString("</blockquote>\n", 0, buf, pos, 14); pos = pos + 14; inQuote = false; }
-                    if (!inList) { Buffer.CopyString("<ul>\n", 0, buf, pos, 5); pos = pos + 5; inList = true; }
-                    buf[pos] = 60; buf[pos+1] = 108; buf[pos+2] = 105; buf[pos+3] = 62; pos = pos + 4;
-                    contentStart = tStart + 2;
-                    blockKind = 4;
+                    pos = CloseOpen(buf, pos, ref inQuote, ref inList, ref inOrder, false, true, false);
+                    if (!inList) { pos = WriteLit(buf, pos, "<ul>\n"); inList = true; }
+                    pos = WriteLit(buf, pos, "<li>"); contentStart = tStart + 2; closeTag = "</li>\n";
                 } else if (c0 == 62 && tLen >= 2 && (md[tStart + 1] & 255) == 32) {
-                    if (inList) { Buffer.CopyString("</ul>\n", 0, buf, pos, 6); pos = pos + 6; inList = false; }
-                    if (inOrder) { Buffer.CopyString("</ol>\n", 0, buf, pos, 6); pos = pos + 6; inOrder = false; }
-                    if (!inQuote) { Buffer.CopyString("<blockquote>", 0, buf, pos, 12); pos = pos + 12; inQuote = true; }
-                    buf[pos] = 60; buf[pos+1] = 112; buf[pos+2] = 62; pos = pos + 3;
-                    contentStart = tStart + 2;
-                    blockKind = 5;
+                    pos = CloseOpen(buf, pos, ref inQuote, ref inList, ref inOrder, true, false, false);
+                    if (!inQuote) { pos = WriteLit(buf, pos, "<blockquote>"); inQuote = true; }
+                    pos = WriteLit(buf, pos, "<p>"); contentStart = tStart + 2; closeTag = "</p>";
                 } else {
                     int dot = 0;
                     if (c0 >= 48 && c0 <= 57) {
@@ -244,23 +210,15 @@ public class MarkdownLite {
                         }
                     }
                     if (dot > 0) {
-                        if (inList) { Buffer.CopyString("</ul>\n", 0, buf, pos, 6); pos = pos + 6; inList = false; }
-                        if (inQuote) { Buffer.CopyString("</blockquote>\n", 0, buf, pos, 14); pos = pos + 14; inQuote = false; }
-                        if (!inOrder) { Buffer.CopyString("<ol>\n", 0, buf, pos, 5); pos = pos + 5; inOrder = true; }
-                        buf[pos] = 60; buf[pos+1] = 108; buf[pos+2] = 105; buf[pos+3] = 62; pos = pos + 4;
-                        contentStart = tStart + dot;
-                        blockKind = 6;
+                        pos = CloseOpen(buf, pos, ref inQuote, ref inList, ref inOrder, false, false, true);
+                        if (!inOrder) { pos = WriteLit(buf, pos, "<ol>\n"); inOrder = true; }
+                        pos = WriteLit(buf, pos, "<li>"); contentStart = tStart + dot; closeTag = "</li>\n";
                     } else {
-                        if (inQuote) { Buffer.CopyString("</blockquote>\n", 0, buf, pos, 14); pos = pos + 14; inQuote = false; }
-                        if (inList) { Buffer.CopyString("</ul>\n", 0, buf, pos, 6); pos = pos + 6; inList = false; }
-                        if (inOrder) { Buffer.CopyString("</ol>\n", 0, buf, pos, 6); pos = pos + 6; inOrder = false; }
-                        buf[pos] = 60; buf[pos+1] = 112; buf[pos+2] = 62; pos = pos + 3;
-                        contentStart = tStart;
-                        blockKind = 0;
+                        pos = CloseOpen(buf, pos, ref inQuote, ref inList, ref inOrder, false, false, false);
+                        pos = WriteLit(buf, pos, "<p>");
                     }
                 }
 
-                // 单遍扫描行内特殊字节，内联直写（零跨单元辅助调用）。
                 bool hasEsc = false;
                 bool hasStar = false;
                 bool hasTick = false;
@@ -272,175 +230,16 @@ public class MarkdownLite {
                 }
 
                 if (!hasStar && !hasTick) {
-                    int n = tEnd - contentStart;
-                    if (n > 0) {
-                        if (!hasEsc) {
-                            Buffer.CopyString(md, contentStart, buf, pos, n);
-                            pos = pos + n;
-                        } else {
-                            int seg = contentStart;
-                            for (int i = contentStart; i < tEnd; i = i + 1) {
-                                int c = md[i] & 255;
-                                if (c == 38 || c == 60 || c == 62 || c == 34) {
-                                    if (i > seg) { Buffer.CopyString(md, seg, buf, pos, i - seg); pos = pos + (i - seg); }
-                                    if (c == 38) { buf[pos] = 38; buf[pos+1] = 97; buf[pos+2] = 109; buf[pos+3] = 112; buf[pos+4] = 59; pos = pos + 5; }
-                                    else if (c == 60) { buf[pos] = 38; buf[pos+1] = 108; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                                    else if (c == 62) { buf[pos] = 38; buf[pos+1] = 103; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                                    else { buf[pos] = 38; buf[pos+1] = 113; buf[pos+2] = 117; buf[pos+3] = 111; buf[pos+4] = 116; buf[pos+5] = 59; pos = pos + 6; }
-                                    seg = i + 1;
-                                }
-                            }
-                            if (tEnd > seg) { Buffer.CopyString(md, seg, buf, pos, tEnd - seg); pos = pos + (tEnd - seg); }
-                        }
-                    }
+                    pos = WriteEscaped(buf, pos, md, contentStart, tEnd, hasEsc);
                 } else if (hasStar && hasTick) {
                     pos = MarkdownLite.RenderBothMarkers(ref buf, pos, ref scratch, md, contentStart, tEnd);
-                    if (pos + 32 > buf.Length) {
-                        buf = MarkdownLite.GrowBuf(buf, pos, 32);
-                    }
+                    if (pos + 32 > buf.Length) { buf = MarkdownLite.GrowBuf(buf, pos, 32); }
                 } else if (hasStar) {
-                    int from = contentStart;
-                    while (from < tEnd) {
-                        int at = -1;
-                        for (int i = from; i + 1 < tEnd; i = i + 1) {
-                            if ((md[i] & 255) == 42 && (md[i + 1] & 255) == 42) { at = i; break; }
-                        }
-                        if (at < 0) { break; }
-                        int close = -1;
-                        for (int i = at + 2; i + 1 < tEnd; i = i + 1) {
-                            if ((md[i] & 255) == 42 && (md[i + 1] & 255) == 42) { close = i; break; }
-                        }
-                        if (close < 0) { break; }
-                        if (close == at + 2) { from = at + 2; continue; }
-                        if (at > from) {
-                            if (!hasEsc) { Buffer.CopyString(md, from, buf, pos, at - from); pos = pos + (at - from); }
-                            else {
-                                int seg = from;
-                                for (int i = from; i < at; i = i + 1) {
-                                    int c = md[i] & 255;
-                                    if (c == 38 || c == 60 || c == 62 || c == 34) {
-                                        if (i > seg) { Buffer.CopyString(md, seg, buf, pos, i - seg); pos = pos + (i - seg); }
-                                        if (c == 38) { buf[pos] = 38; buf[pos+1] = 97; buf[pos+2] = 109; buf[pos+3] = 112; buf[pos+4] = 59; pos = pos + 5; }
-                                        else if (c == 60) { buf[pos] = 38; buf[pos+1] = 108; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                                        else if (c == 62) { buf[pos] = 38; buf[pos+1] = 103; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                                        else { buf[pos] = 38; buf[pos+1] = 113; buf[pos+2] = 117; buf[pos+3] = 111; buf[pos+4] = 116; buf[pos+5] = 59; pos = pos + 6; }
-                                        seg = i + 1;
-                                    }
-                                }
-                                if (at > seg) { Buffer.CopyString(md, seg, buf, pos, at - seg); pos = pos + (at - seg); }
-                            }
-                        }
-                        Buffer.CopyString("<strong>", 0, buf, pos, 8); pos = pos + 8;
-                        if (!hasEsc) { Buffer.CopyString(md, at + 2, buf, pos, close - at - 2); pos = pos + (close - at - 2); }
-                        else {
-                            int seg = at + 2;
-                            for (int i = at + 2; i < close; i = i + 1) {
-                                int c = md[i] & 255;
-                                if (c == 38 || c == 60 || c == 62 || c == 34) {
-                                    if (i > seg) { Buffer.CopyString(md, seg, buf, pos, i - seg); pos = pos + (i - seg); }
-                                    if (c == 38) { buf[pos] = 38; buf[pos+1] = 97; buf[pos+2] = 109; buf[pos+3] = 112; buf[pos+4] = 59; pos = pos + 5; }
-                                    else if (c == 60) { buf[pos] = 38; buf[pos+1] = 108; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                                    else if (c == 62) { buf[pos] = 38; buf[pos+1] = 103; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                                    else { buf[pos] = 38; buf[pos+1] = 113; buf[pos+2] = 117; buf[pos+3] = 111; buf[pos+4] = 116; buf[pos+5] = 59; pos = pos + 6; }
-                                    seg = i + 1;
-                                }
-                            }
-                            if (close > seg) { Buffer.CopyString(md, seg, buf, pos, close - seg); pos = pos + (close - seg); }
-                        }
-                        Buffer.CopyString("</strong>", 0, buf, pos, 9); pos = pos + 9;
-                        from = close + 2;
-                    }
-                    if (from < tEnd) {
-                        if (!hasEsc) { Buffer.CopyString(md, from, buf, pos, tEnd - from); pos = pos + (tEnd - from); }
-                        else {
-                            int seg = from;
-                            for (int i = from; i < tEnd; i = i + 1) {
-                                int c = md[i] & 255;
-                                if (c == 38 || c == 60 || c == 62 || c == 34) {
-                                    if (i > seg) { Buffer.CopyString(md, seg, buf, pos, i - seg); pos = pos + (i - seg); }
-                                    if (c == 38) { buf[pos] = 38; buf[pos+1] = 97; buf[pos+2] = 109; buf[pos+3] = 112; buf[pos+4] = 59; pos = pos + 5; }
-                                    else if (c == 60) { buf[pos] = 38; buf[pos+1] = 108; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                                    else if (c == 62) { buf[pos] = 38; buf[pos+1] = 103; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                                    else { buf[pos] = 38; buf[pos+1] = 113; buf[pos+2] = 117; buf[pos+3] = 111; buf[pos+4] = 116; buf[pos+5] = 59; pos = pos + 6; }
-                                    seg = i + 1;
-                                }
-                            }
-                            if (tEnd > seg) { Buffer.CopyString(md, seg, buf, pos, tEnd - seg); pos = pos + (tEnd - seg); }
-                        }
-                    }
+                    pos = RenderBold(buf, pos, md, contentStart, tEnd, hasEsc);
                 } else {
-                    int from = contentStart;
-                    while (from < tEnd) {
-                        int at = Buffer.IndexOf(md, from, tEnd - from, 96);
-                        if (at < 0) { break; }
-                        int close = Buffer.IndexOf(md, at + 1, tEnd - (at + 1), 96);
-                        if (close < 0) { break; }
-                        if (close == at + 1) { from = at + 1; continue; }
-                        if (at > from) {
-                            if (!hasEsc) { Buffer.CopyString(md, from, buf, pos, at - from); pos = pos + (at - from); }
-                            else {
-                                int seg = from;
-                                for (int i = from; i < at; i = i + 1) {
-                                    int c = md[i] & 255;
-                                    if (c == 38 || c == 60 || c == 62 || c == 34) {
-                                        if (i > seg) { Buffer.CopyString(md, seg, buf, pos, i - seg); pos = pos + (i - seg); }
-                                        if (c == 38) { buf[pos] = 38; buf[pos+1] = 97; buf[pos+2] = 109; buf[pos+3] = 112; buf[pos+4] = 59; pos = pos + 5; }
-                                        else if (c == 60) { buf[pos] = 38; buf[pos+1] = 108; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                                        else if (c == 62) { buf[pos] = 38; buf[pos+1] = 103; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                                        else { buf[pos] = 38; buf[pos+1] = 113; buf[pos+2] = 117; buf[pos+3] = 111; buf[pos+4] = 116; buf[pos+5] = 59; pos = pos + 6; }
-                                        seg = i + 1;
-                                    }
-                                }
-                                if (at > seg) { Buffer.CopyString(md, seg, buf, pos, at - seg); pos = pos + (at - seg); }
-                            }
-                        }
-                        Buffer.CopyString("<code>", 0, buf, pos, 6); pos = pos + 6;
-                        if (!hasEsc) { Buffer.CopyString(md, at + 1, buf, pos, close - at - 1); pos = pos + (close - at - 1); }
-                        else {
-                            int seg = at + 1;
-                            for (int i = at + 1; i < close; i = i + 1) {
-                                int c = md[i] & 255;
-                                if (c == 38 || c == 60 || c == 62 || c == 34) {
-                                    if (i > seg) { Buffer.CopyString(md, seg, buf, pos, i - seg); pos = pos + (i - seg); }
-                                    if (c == 38) { buf[pos] = 38; buf[pos+1] = 97; buf[pos+2] = 109; buf[pos+3] = 112; buf[pos+4] = 59; pos = pos + 5; }
-                                    else if (c == 60) { buf[pos] = 38; buf[pos+1] = 108; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                                    else if (c == 62) { buf[pos] = 38; buf[pos+1] = 103; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                                    else { buf[pos] = 38; buf[pos+1] = 113; buf[pos+2] = 117; buf[pos+3] = 111; buf[pos+4] = 116; buf[pos+5] = 59; pos = pos + 6; }
-                                    seg = i + 1;
-                                }
-                            }
-                            if (close > seg) { Buffer.CopyString(md, seg, buf, pos, close - seg); pos = pos + (close - seg); }
-                        }
-                        Buffer.CopyString("</code>", 0, buf, pos, 7); pos = pos + 7;
-                        from = close + 1;
-                    }
-                    if (from < tEnd) {
-                        if (!hasEsc) { Buffer.CopyString(md, from, buf, pos, tEnd - from); pos = pos + (tEnd - from); }
-                        else {
-                            int seg = from;
-                            for (int i = from; i < tEnd; i = i + 1) {
-                                int c = md[i] & 255;
-                                if (c == 38 || c == 60 || c == 62 || c == 34) {
-                                    if (i > seg) { Buffer.CopyString(md, seg, buf, pos, i - seg); pos = pos + (i - seg); }
-                                    if (c == 38) { buf[pos] = 38; buf[pos+1] = 97; buf[pos+2] = 109; buf[pos+3] = 112; buf[pos+4] = 59; pos = pos + 5; }
-                                    else if (c == 60) { buf[pos] = 38; buf[pos+1] = 108; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                                    else if (c == 62) { buf[pos] = 38; buf[pos+1] = 103; buf[pos+2] = 116; buf[pos+3] = 59; pos = pos + 4; }
-                                    else { buf[pos] = 38; buf[pos+1] = 113; buf[pos+2] = 117; buf[pos+3] = 111; buf[pos+4] = 116; buf[pos+5] = 59; pos = pos + 6; }
-                                    seg = i + 1;
-                                }
-                            }
-                            if (tEnd > seg) { Buffer.CopyString(md, seg, buf, pos, tEnd - seg); pos = pos + (tEnd - seg); }
-                        }
-                    }
+                    pos = RenderCode(buf, pos, md, contentStart, tEnd, hasEsc);
                 }
-
-                // 闭合块尾标签
-                if (blockKind == 0) { buf[pos] = 60; buf[pos+1] = 47; buf[pos+2] = 112; buf[pos+3] = 62; buf[pos+4] = 10; pos = pos + 5; }
-                else if (blockKind == 4 || blockKind == 6) { Buffer.CopyString("</li>\n", 0, buf, pos, 6); pos = pos + 6; }
-                else if (blockKind == 5) { buf[pos] = 60; buf[pos+1] = 47; buf[pos+2] = 112; buf[pos+3] = 62; pos = pos + 4; }
-                else if (blockKind == 3) { Buffer.CopyString("</h3>\n", 0, buf, pos, 6); pos = pos + 6; }
-                else if (blockKind == 2) { Buffer.CopyString("</h4>\n", 0, buf, pos, 6); pos = pos + 6; }
-                else { Buffer.CopyString("</h5>\n", 0, buf, pos, 6); pos = pos + 6; }
+                pos = WriteLit(buf, pos, closeTag);
             }
 
             if (found < 0) { break; }
@@ -451,13 +250,9 @@ public class MarkdownLite {
             lineStart = nextStart;
         }
 
-        if (pos + 48 > buf.Length) {
-            buf = MarkdownLite.GrowBuf(buf, pos, 48);
-        }
-        if (inQuote) { Buffer.CopyString("</blockquote>\n", 0, buf, pos, 14); pos = pos + 14; }
-        if (inList) { Buffer.CopyString("</ul>\n", 0, buf, pos, 6); pos = pos + 6; }
-        if (inOrder) { Buffer.CopyString("</ol>\n", 0, buf, pos, 6); pos = pos + 6; }
-        if (inCode) { Buffer.CopyString("</code></pre>\n", 0, buf, pos, 14); pos = pos + 14; }
+        if (pos + 48 > buf.Length) { buf = MarkdownLite.GrowBuf(buf, pos, 48); }
+        pos = CloseOpen(buf, pos, ref inQuote, ref inList, ref inOrder, false, false, false);
+        if (inCode) { pos = WriteLit(buf, pos, "</code></pre>\n"); }
         return pos == 0 ? "" : Buffer.GetString(buf, 0, pos);
     }
 }

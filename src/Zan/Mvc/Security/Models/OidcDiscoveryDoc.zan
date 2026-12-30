@@ -1,0 +1,9 @@
+
+namespace Zan.Mvc.Security;
+
+public class OidcDiscoveryDoc {
+    public string authorizeUrl = "";
+    public string tokenUrl = "";
+    public string userInfoUrl = "";
+    public long expiresAt = 0L;
+}

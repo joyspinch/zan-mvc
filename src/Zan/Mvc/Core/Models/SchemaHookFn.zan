@@ -1,0 +1,6 @@
+using Zan.Data;
+
+namespace Zan.Mvc.Core;
+
+/* Schema 初始化回调：与 Schema 共用持约连接，必须幂等。 */
+public async delegate bool SchemaHookFn(IDbConnection db);

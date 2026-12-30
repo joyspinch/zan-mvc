@@ -4,14 +4,6 @@ using Zan.Json;
 
 namespace Zan.Mvc.Theme;
 
-// 模板管道过滤器委托：入参为当前字符串与可选过滤器参数，返回转换后的字符串。
-public delegate string ThemeFilterFn(string value, string arg);
-
-// CMS 声明式数据查询委托：响应 {% query target = "cms.posts" category="news" limit=6 %}。
-public async delegate JsonValue ThemeQueryFn(Dictionary<string, string> args);
-
-// 全局动态数据提供者委托：每次渲染前注入站点配置、导航菜单、OEM 品牌等公共上下文。
-public async delegate JsonValue ThemeGlobalFn();
 
 // 主题模板渲染上下文（支持点路径访问如 post.author.name、嵌套作用域栈与对象/数组值）。
 public class ThemeData {

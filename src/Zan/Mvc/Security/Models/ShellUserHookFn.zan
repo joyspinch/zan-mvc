@@ -1,0 +1,11 @@
+using System.Collections.Generic;
+using Zan.Data;
+using Zan.Web;
+
+
+
+
+namespace Zan.Mvc.Security;
+
+/* 前端壳用户信息扩展点：为 /api/shell/me 提供自定义主体（或追加扩展字段）的 Raw JSON 字段。 */
+public async delegate bool ShellUserHookFn(HttpContext ctx, IDbConnection db, string uid, Dictionary<string, string> userRawJson);

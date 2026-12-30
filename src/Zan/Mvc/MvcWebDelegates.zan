@@ -1,5 +1,3 @@
-using System;
-using System.Reflection;
 using Zan.Web;
 
 namespace Zan.Mvc;
@@ -9,4 +7,3 @@ namespace Zan.Mvc;
    运行时不执行 AttributeReader 反射或字符串 actionKey 二次派发。 */
 public async delegate void ControllerAction(Controller controller, HttpContext ctx);
 
-public delegate void SyncControllerAction(Controller controller, HttpContext ctx);

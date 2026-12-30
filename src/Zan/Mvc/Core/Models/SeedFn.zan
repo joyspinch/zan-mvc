@@ -1,0 +1,6 @@
+using Zan.Data.Orm;
+
+namespace Zan.Mvc.Core;
+
+/* 表结构与种子数据扩展挂点：启动时由 Boot 一次性应用。 */
+public async delegate bool SeedFn(IZanSql fsql);

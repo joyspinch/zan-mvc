@@ -10,8 +10,6 @@ using Zan.Data.SqlServer;
 
 namespace Zan.Mvc.Core;
 
-public delegate DbPool DbPoolFactoryFn(string sqlitePath, string host, int port,
-    string name, string user, string password, string dsn, bool tls, int size);
 
 /* 数据库/Redis 启动引导，由 config/app.json 的 [database] 和 [cache] 段驱动。主进程调用 OpenPool/OpenRedis，注入 DbContext/CacheContext。内置支持 sqlite / mysql / mariadb / postgres / postgresql / kingbase / opengauss / sqlserver / mssql / odbc / oracle / dm，亦可通过 Db.RegisterDriver 注册自定义或扩展驱动。*/
 public class Db {

@@ -1,0 +1,9 @@
+using Zan.Data;
+
+
+
+
+namespace Zan.Mvc.Security;
+
+/* 存储与外部网关就绪探测扩展点：在系统设置检测动作中附加业务级就绪摘要。 */
+public async delegate string StorageTestHookFn(IDbConnection db);

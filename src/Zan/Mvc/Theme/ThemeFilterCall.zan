@@ -1,0 +1,12 @@
+
+namespace Zan.Mvc.Theme;
+
+public class ThemeFilterCall {
+    public string name;
+    public string arg;
+
+    public ThemeFilterCall(string name, string arg) {
+        this.name = name != null ? name : "";
+        this.arg = arg != null ? arg : "";
+    }
+}

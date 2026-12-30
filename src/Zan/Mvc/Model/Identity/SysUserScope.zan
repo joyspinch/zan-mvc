@@ -1,5 +1,3 @@
-using Zan.Data;
-using Zan.Data.Orm;
 
 namespace Zan.Mvc.Model;
 

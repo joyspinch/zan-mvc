@@ -1,0 +1,11 @@
+using Zan.Data;
+using Zan.Json;
+using Zan.Web;
+
+
+
+
+namespace Zan.Mvc.Security;
+
+/* 权益实时校验扩展点：在 POST /api/auth/entitlements/verify 中校验当前登录主体对 product/feature/deviceId 的商业权益。 */
+public async delegate bool AuthEntitlementVerifyHookFn(IDbConnection db, HttpContext ctx, string uid, TenantScope scope, string product, string feature, string deviceId, JsonWriter writer);

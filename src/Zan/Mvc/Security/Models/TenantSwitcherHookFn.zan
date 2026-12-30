@@ -1,0 +1,9 @@
+using Zan.Data;
+
+
+
+
+namespace Zan.Mvc.Security;
+
+/* 通用壳视角切换器扩展点：按当前用户权限返回顶栏视角切换协议 JSON。 */
+public async delegate string TenantSwitcherHookFn(IDbConnection db, string uid, TenantScope scope);

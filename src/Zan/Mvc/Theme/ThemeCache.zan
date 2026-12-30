@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Threading;
 
 namespace Zan.Mvc.Theme;
 
@@ -29,8 +28,6 @@ internal class PageCacheEntry {
 
 // 模板预编译 AST 缓存（支持开发态热重载）+ 整页/片段 TTL 缓存（支持按标签精准失效）。
 public class ThemeCache {
-    private static const long RW_WRITER_ACTIVE = 4611686018427387904L;
-    private static const long RW_READER_MASK = 4611686018427387903L;
     private static CompiledTemplateEntry emptyAst = new CompiledTemplateEntry(0L, new List<ThemeNode>());
     private static PageCacheEntry emptyPage = new PageCacheEntry("", 0L, new List<string>());
 
@@ -38,103 +35,23 @@ public class ThemeCache {
     private Dictionary<string, PageCacheEntry> pageCache;
     private bool hotReload;
     private long hotReloadAtomic;
-
-    // 前后 128B 缓存行隔离：消除与对象头 ARC 引用计数及字段区的伪共享，且避免外置锁对象的额外 ARC 开销。
-    private long padPre0; private long padPre1; private long padPre2; private long padPre3;
-    private long padPre4; private long padPre5; private long padPre6; private long padPre7;
-    private long padPre8; private long padPre9; private long padPre10; private long padPre11;
-    private long padPre12; private long padPre13; private long padPre14; private long padPre15;
-    private long rwState;
-    private long pad0; private long pad1; private long pad2; private long pad3;
-    private long pad4; private long pad5; private long pad6; private long pad7;
-    private long pad8; private long pad9; private long pad10; private long pad11;
-    private long pad12; private long pad13; private long pad14;
+    private ThemeRwLock rw;
 
     public ThemeCache() {
         this.astCache = new Dictionary<string, CompiledTemplateEntry>();
         this.pageCache = new Dictionary<string, PageCacheEntry>();
         this.hotReload = false;
         this.hotReloadAtomic = 0L;
-        this.rwState = 0L;
-    }
-
-    [AlwaysInline]
-    private void EnterRead() {
-        if ((Atomic.Load(ref this.rwState, MemoryOrder.Relaxed) & ThemeCache.RW_WRITER_ACTIVE) == 0L) {
-            long prev = Atomic.FetchAdd(ref this.rwState, 1L, MemoryOrder.Acquire);
-            if ((prev & ThemeCache.RW_WRITER_ACTIVE) == 0L) {
-                return;
-            }
-            long _back = Atomic.FetchAdd(ref this.rwState, 0L - 1L, MemoryOrder.Relaxed);
-        }
-        this.EnterReadContended();
-    }
-
-    [NoInline]
-    private void EnterReadContended() {
-        int spins = 0;
-        while (true) {
-            while ((Atomic.Load(ref this.rwState, MemoryOrder.Relaxed) & ThemeCache.RW_WRITER_ACTIVE) != 0L) {
-                if (spins < 64) {
-                    Atomic.Pause();
-                    spins = spins + 1;
-                } else {
-                    Thread.Sleep(0);
-                    spins = 0;
-                }
-            }
-            long prev = Atomic.FetchAdd(ref this.rwState, 1L, MemoryOrder.Acquire);
-            if ((prev & ThemeCache.RW_WRITER_ACTIVE) == 0L) {
-                return;
-            }
-            long _back = Atomic.FetchAdd(ref this.rwState, 0L - 1L, MemoryOrder.Relaxed);
-        }
-    }
-
-    [AlwaysInline]
-    private void ExitRead() {
-        long _prev = Atomic.FetchAdd(ref this.rwState, 0L - 1L, MemoryOrder.Release);
-    }
-
-    private void EnterWrite() {
-        int spins = 0;
-        while (true) {
-            long cur = Atomic.Load(ref this.rwState, MemoryOrder.Relaxed);
-            if ((cur & ThemeCache.RW_WRITER_ACTIVE) == 0L) {
-                if (Atomic.CompareExchange(ref this.rwState, cur, cur | ThemeCache.RW_WRITER_ACTIVE, MemoryOrder.Acquire, MemoryOrder.Relaxed) == cur) {
-                    break;
-                }
-            } else if (spins < 64) {
-                Atomic.Pause();
-                spins = spins + 1;
-            } else {
-                Thread.Sleep(0);
-                spins = 0;
-            }
-        }
-        spins = 0;
-        while ((Atomic.Load(ref this.rwState, MemoryOrder.Acquire) & ThemeCache.RW_READER_MASK) != 0L) {
-            if (spins < 64) {
-                Atomic.Pause();
-                spins = spins + 1;
-            } else {
-                Thread.Sleep(0);
-                spins = 0;
-            }
-        }
-    }
-
-    private void ExitWrite() {
-        long _prev = Atomic.FetchAdd(ref this.rwState, 0L - ThemeCache.RW_WRITER_ACTIVE, MemoryOrder.Release);
+        this.rw = new ThemeRwLock();
     }
 
     public void SetHotReload(bool on) {
-        this.EnterWrite();
+        this.rw.EnterWrite();
         try {
             this.hotReload = on;
             Atomic.Store(ref this.hotReloadAtomic, on ? 1L : 0L, MemoryOrder.Release);
         } finally {
-            this.ExitWrite();
+            this.rw.ExitWrite();
         }
     }
 
@@ -147,27 +64,23 @@ public class ThemeCache {
         bool checkMtime = Atomic.Load(ref this.hotReloadAtomic, MemoryOrder.Acquire) != 0L;
         CompiledTemplateEntry hit = ThemeCache.emptyAst;
         bool found = false;
-        this.EnterRead();
+        this.rw.EnterRead();
         try {
             found = this.astCache.TryGetValue(fullPath, out hit);
         } finally {
-            this.ExitRead();
+            this.rw.ExitRead();
         }
-        if (found && !checkMtime) {
-            return hit.nodes;
-        }
+        if (found && !checkMtime) { return hit.nodes; }
         long diskMtime = File.GetLastWriteTime(fullPath);
-        if (found && hit.mtime == diskMtime) {
-            return hit.nodes;
-        }
+        if (found && hit.mtime == diskMtime) { return hit.nodes; }
         if (!File.Exists(fullPath)) { return null; }
         string src = File.ReadAllText(fullPath);
         List<ThemeNode> parsed = ThemeParser.Parse(src);
-        this.EnterWrite();
+        this.rw.EnterWrite();
         try {
             this.astCache[fullPath] = new CompiledTemplateEntry(diskMtime, parsed);
         } finally {
-            this.ExitWrite();
+            this.rw.ExitWrite();
         }
         return parsed;
     }
@@ -176,7 +89,7 @@ public class ThemeCache {
         if (key == null || key.Length == 0) { return null; }
         long now = DateTime.GetCurrentUnixMilliseconds();
         bool expired = false;
-        this.EnterRead();
+        this.rw.EnterRead();
         try {
             PageCacheEntry e = ThemeCache.emptyPage;
             if (!this.pageCache.TryGetValue(key, out e)) { return null; }
@@ -186,17 +99,17 @@ public class ThemeCache {
                 return e.html;
             }
         } finally {
-            this.ExitRead();
+            this.rw.ExitRead();
         }
         if (expired) {
-            this.EnterWrite();
+            this.rw.EnterWrite();
             try {
                 PageCacheEntry e2 = ThemeCache.emptyPage;
                 if (this.pageCache.TryGetValue(key, out e2) && e2.expireMs > 0L && now >= e2.expireMs) {
                     this.pageCache.Remove(key);
                 }
             } finally {
-                this.ExitWrite();
+                this.rw.ExitWrite();
             }
         }
         return null;
@@ -211,11 +124,11 @@ public class ThemeCache {
                 if (tags[i] != null && tags[i].Length > 0) { tagList.Add(tags[i]); }
             }
         }
-        this.EnterWrite();
+        this.rw.EnterWrite();
         try {
             this.pageCache[key] = new PageCacheEntry(html != null ? html : "", expire, tagList);
         } finally {
-            this.ExitWrite();
+            this.rw.ExitWrite();
         }
     }
 
@@ -223,7 +136,7 @@ public class ThemeCache {
     public int InvalidateTag(string tag) {
         if (tag == null || tag.Length == 0) { return 0; }
         int removed = 0;
-        this.EnterWrite();
+        this.rw.EnterWrite();
         try {
             List<string> drop = new List<string>();
             foreach (string k in this.pageCache) {
@@ -237,24 +150,24 @@ public class ThemeCache {
                 removed = removed + 1;
             }
         } finally {
-            this.ExitWrite();
+            this.rw.ExitWrite();
         }
         return removed;
     }
 
     public void ClearPages() {
-        this.EnterWrite();
+        this.rw.EnterWrite();
         try { this.pageCache.Clear(); }
-        finally { this.ExitWrite(); }
+        finally { this.rw.ExitWrite(); }
     }
 
     public void ClearAll() {
-        this.EnterWrite();
+        this.rw.EnterWrite();
         try {
             this.astCache.Clear();
             this.pageCache.Clear();
         } finally {
-            this.ExitWrite();
+            this.rw.ExitWrite();
         }
     }
 }

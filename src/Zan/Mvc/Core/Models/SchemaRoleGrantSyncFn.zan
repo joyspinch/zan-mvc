@@ -1,0 +1,6 @@
+using Zan.Web;
+
+namespace Zan.Mvc.Core;
+
+/* 路由派生角色授权同步委托（用于 AdminSchema 向 Core/Schema 注册同步逻辑）。 */
+public async delegate bool SchemaRoleGrantSyncFn(WebApp app);

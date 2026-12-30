@@ -1,0 +1,8 @@
+
+namespace Zan.Mvc.Services;
+
+public class LiveRow {
+    public int worker;
+    public long age;
+    public string json = "";
+}

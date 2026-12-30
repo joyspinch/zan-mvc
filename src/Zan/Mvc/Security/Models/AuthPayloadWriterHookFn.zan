@@ -1,0 +1,11 @@
+using Zan.Data;
+using Zan.Json;
+using Zan.Web;
+
+
+
+
+namespace Zan.Mvc.Security;
+
+/* 认证响应扩展点：在 /api/auth/login（action="login"）与 /api/auth/me（action="me"）输出 JSON 对象结束前注入附加字段。 */
+public async delegate void AuthPayloadWriterHookFn(IDbConnection db, HttpContext ctx, string uid, TenantScope scope, string action, JsonWriter writer);

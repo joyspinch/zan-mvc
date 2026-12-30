@@ -1,0 +1,11 @@
+using System.Collections.Generic;
+using Zan.Data;
+using Zan.Web;
+
+
+
+
+namespace Zan.Mvc.Security;
+
+/* 菜单扩展点：菜单树收集完成、排序输出前执行，可用于动态过滤、改写或追加菜单项。 */
+public async delegate void MenuHookFn(IDbConnection db, string uid, string activePath, List<MenuNode> nodes);

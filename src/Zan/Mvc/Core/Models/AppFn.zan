@@ -1,0 +1,6 @@
+using Zan.Web;
+
+namespace Zan.Mvc.Core;
+
+/* 项目侧 WebApp 接线委托：Boot 装配完标准件之后、路由注册之前调用。 */
+public delegate void AppFn(WebApp app);

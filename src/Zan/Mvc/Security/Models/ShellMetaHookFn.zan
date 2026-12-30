@@ -1,0 +1,11 @@
+using System.Collections.Generic;
+using Zan.Data;
+using Zan.Web;
+
+
+
+
+namespace Zan.Mvc.Security;
+
+/* 前端壳元数据扩展点：向 /api/shell/meta 追加应用级配置。 */
+public async delegate void ShellMetaHookFn(HttpContext ctx, IDbConnection db, Dictionary<string, string> extraRawJson);

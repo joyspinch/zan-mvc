@@ -1,0 +1,6 @@
+using Zan.Data.Orm;
+
+namespace Zan.Mvc.Core;
+
+/* 模块化 Schema 模型组提供者委托（用于 AdminSchema 等模块向 Core/Schema 注册模型）。 */
+public delegate Meta[] SchemaModelsFn();

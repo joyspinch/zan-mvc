@@ -1,0 +1,5 @@
+
+namespace Zan.Mvc.Theme;
+
+// 模板管道过滤器委托：入参为当前字符串与可选过滤器参数，返回转换后的字符串。
+public delegate string ThemeFilterFn(string value, string arg);

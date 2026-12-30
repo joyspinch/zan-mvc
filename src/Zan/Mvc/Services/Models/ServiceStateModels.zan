@@ -1,11 +1,3 @@
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System;
-using Zan.Data.Orm;
-using Zan.Data;
-using Zan.Linq;
-using Zan.Web;
 
 namespace Zan.Mvc.Services;
 
@@ -21,22 +13,6 @@ public class JobRunResult {
     }
 }
 
-public class ClusterTopEntry {
-    public string key = "";
-    public long count;
-    public long errors;
-    public long failed;
-    public long rejected;
-    public long totalUs;
-    public long maxUs;
-    public long avgUs;
-}
-
-public class LiveRow {
-    public int worker;
-    public long age;
-    public string json = "";
-}
 
 /* 内存分钟桶：实体行 + 同一批请求的耗时直方图。直方图是 p95 的载体，
  不落列——刷写时算一次档位上沿存进行里，随后桶连同直方图一起丢弃。 */

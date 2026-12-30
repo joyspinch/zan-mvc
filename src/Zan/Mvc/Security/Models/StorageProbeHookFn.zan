@@ -1,0 +1,9 @@
+using Zan.Data;
+
+
+
+
+namespace Zan.Mvc.Security;
+
+/* 对象存储多租户摘要与连通探测扩展点。 */
+public async delegate string StorageProbeHookFn(IDbConnection db, int tenantId, bool liveCheck);

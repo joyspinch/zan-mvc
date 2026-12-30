@@ -1,0 +1,10 @@
+
+namespace Zan.Mvc.Security;
+
+public class OidcIdentity {
+    public string sub = "";
+    public string email = "";
+    public bool emailVerified = false;
+    public string username = "";
+    public string name = "";
+}

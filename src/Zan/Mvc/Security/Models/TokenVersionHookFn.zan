@@ -1,0 +1,8 @@
+
+
+
+
+namespace Zan.Mvc.Security;
+
+/* 自定义主体令牌版本号校验扩展点：用于非 SysUser 主体的版本号校验；返回 < 0 时回退默认 AuthUser 校验。 */
+public async delegate int TokenVersionHookFn(string uid);

@@ -1,0 +1,10 @@
+using System.Collections.Generic;
+using Zan.Data;
+
+
+
+
+namespace Zan.Mvc.Security;
+
+/* 仪表盘摘要扩展点：向 /api/admin/summary 与后台仪表盘注入业务自定义 KPI 指标。 */
+public async delegate void SummaryHookFn(IDbConnection db, DataScope scope, Dictionary<string, string> metrics);

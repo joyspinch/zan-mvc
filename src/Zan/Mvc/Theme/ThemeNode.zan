@@ -1,0 +1,21 @@
+using System.Collections.Generic;
+
+namespace Zan.Mvc.Theme;
+
+public class ThemeNode {
+    public int kind;
+    public string text = "";
+    public string expr = "";
+    public string varName = "";
+    public string iterName = "";
+    public List<ThemeFilterCall>? filters = null;
+    public Dictionary<string, string>? args = null;
+    public List<ThemeNode>? body = null;
+    public List<string>? elifConds = null;
+    public List<List<ThemeNode>>? elifBodies = null;
+    public List<ThemeNode>? elseBody = null;
+
+    public ThemeNode(int kind) {
+        this.kind = kind;
+    }
+}

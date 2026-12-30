@@ -1,7 +1,4 @@
 using System;
-using System.Diagnostics;
-using System.Text;
-using Zan.Data.Orm;
 using Zan.Web;
 
 

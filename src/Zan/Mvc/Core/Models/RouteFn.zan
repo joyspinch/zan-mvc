@@ -1,0 +1,6 @@
+using Zan.Web;
+
+namespace Zan.Mvc.Core;
+
+/* 项目侧路由注册委托：经此挂点执行编译期属性路由注册。 */
+public delegate void RouteFn(WebApp app);

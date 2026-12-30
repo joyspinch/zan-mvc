@@ -1,0 +1,7 @@
+using System.Collections.Generic;
+using Zan.Json;
+
+namespace Zan.Mvc.Theme;
+
+// CMS 声明式数据查询委托：响应 {% query target = "cms.posts" category="news" limit=6 %}。
+public async delegate JsonValue ThemeQueryFn(Dictionary<string, string> args);

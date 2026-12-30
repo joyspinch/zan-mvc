@@ -1,0 +1,10 @@
+using Zan.Data;
+using Zan.Web;
+
+
+
+
+namespace Zan.Mvc.Security;
+
+/* 权益验签公钥扩展点：在 GET /api/auth/entitlements/public-key 中返回用于离线验签的公钥 PEM（如 RS256）。 */
+public async delegate string AuthPublicKeyHookFn(IDbConnection db, HttpContext ctx);

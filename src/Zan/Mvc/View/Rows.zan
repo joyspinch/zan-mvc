@@ -1,4 +1,3 @@
-using System;
 using Zan.Web;
 
 namespace Zan.Mvc.View;

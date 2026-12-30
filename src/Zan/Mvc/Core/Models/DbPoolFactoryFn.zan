@@ -1,0 +1,6 @@
+using Zan.Data;
+
+namespace Zan.Mvc.Core;
+
+public delegate DbPool DbPoolFactoryFn(string sqlitePath, string host, int port,
+    string name, string user, string password, string dsn, bool tls, int size);

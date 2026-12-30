@@ -1,6 +1,4 @@
 using System;
-using System.Reflection;
-using System.Text;
 using Zan.Web;
 
 using Zan.Mvc.Core;
@@ -25,34 +23,33 @@ public class __AttrRoutes {
         return object.ReferenceEquals(savedCtx, ctx) ? c : null;
     }
 
+    private static void FinishSyncCleanup(Controller controller, bool directLifecycle, bool failed, RequestTrace? trace) {
+        int afterStage = trace != null ? trace.Begin("controller_after") : -1;
+        try {
+            if (directLifecycle) {
+                controller.After();
+            } else if (!controller.TryAfterSync()) {
+                try { controller.OnAfter(); }
+                finally { controller.ReleaseHeldLocks(); }
+            } else {
+                controller.ReleaseHeldLocks();
+            }
+        } catch (Exception cleanupFailure) {
+            if (trace != null) { trace.Fail(afterStage, "exception"); }
+            if (!failed) { throw; }
+            MvcFailure.Report(trace, "mvc.cleanup", cleanupFailure);
+        } catch {
+            if (trace != null) { trace.Fail(afterStage, "NonException"); }
+            if (!failed) { throw; }
+            MvcFailure.Report(trace, "mvc.cleanup");
+        } finally {
+            if (trace != null) { trace.End(afterStage); }
+        }
+    }
+
     public static void RunDirectSyncAction(Controller controller, HttpContext ctx,
                                            bool readOnly, SyncControllerAction action) {
-        RequestTrace? trace = ctx != null ? ctx.Trace : null;
-        if (trace != null) {
-            bool _ok = __AttrRoutes.TryRunSyncAction(controller, ctx, "", readOnly, true, action);
-            return;
-        }
-        controller.Bind(ctx);
-        if (readOnly) { controller.UseReadOnly(); }
-        bool failedFast = false;
-        try {
-            if (controller.Before()) {
-                action(controller, ctx);
-            }
-        } catch {
-            failedFast = true;
-            throw;
-        } finally {
-            try {
-                controller.After();
-            } catch (Exception cleanupFailure) {
-                if (!failedFast) { throw; }
-                MvcFailure.Report(null, "mvc.cleanup", cleanupFailure);
-            } catch {
-                if (!failedFast) { throw; }
-                MvcFailure.Report(null, "mvc.cleanup");
-            }
-        }
+        bool _ok = __AttrRoutes.TryRunSyncAction(controller, ctx, "", readOnly, true, action);
     }
 
     public static void UseAutoRoutes(RouteFn? appRoutes, RouteFn? frameworkRoutes = null) {
@@ -63,13 +60,9 @@ public class __AttrRoutes {
     public static void ApplyAutoRoutes(WebApp app) {
         if (app == null) { return; }
         RouteFn? appFn = autoAppRoutes;
-        if (appFn != null) {
-            appFn(app);
-        }
+        if (appFn != null) { appFn(app); }
         RouteFn? fwFn = autoFrameworkRoutes;
-        if (fwFn != null) {
-            fwFn(app);
-        }
+        if (fwFn != null) { fwFn(app); }
         app.Router().InitRouteTableShared();
     }
 
@@ -78,65 +71,6 @@ public class __AttrRoutes {
         controller.Bind(ctx);
         if (readOnly) { controller.UseReadOnly(); }
         RequestTrace? trace = ctx != null ? ctx.Trace : null;
-        if (trace == null) {
-            if (directLifecycle) {
-                bool failedFast = false;
-                try {
-                    if (controller.Before()) {
-                        action(controller, ctx);
-                    }
-                    return true;
-                } catch {
-                    failedFast = true;
-                    throw;
-                } finally {
-                    try {
-                        controller.After();
-                    } catch (Exception cleanupFailure) {
-                        if (!failedFast) { throw; }
-                        MvcFailure.Report(null, "mvc.cleanup", cleanupFailure);
-                    } catch {
-                        if (!failedFast) { throw; }
-                        MvcFailure.Report(null, "mvc.cleanup");
-                    }
-                }
-            }
-            bool failedSync = false;
-            bool handledSync = true;
-            try {
-                bool proceedSync = false;
-                if (!controller.TryBeforeSync(out proceedSync)) {
-                    handledSync = false;
-                    __AttrRoutes.t_pendingController = controller;
-                    __AttrRoutes.t_pendingContext = ctx;
-                    return false;
-                }
-                if (proceedSync) {
-                    action(controller, ctx);
-                }
-                return true;
-            } catch {
-                failedSync = true;
-                throw;
-            } finally {
-                if (handledSync) {
-                    try {
-                        if (!controller.TryAfterSync()) {
-                            try { controller.OnAfter(); }
-                            finally { controller.ReleaseHeldLocks(); }
-                        } else {
-                            controller.ReleaseHeldLocks();
-                        }
-                    } catch (Exception cleanupFailure) {
-                        if (!failedSync) { throw; }
-                        MvcFailure.Report(null, "mvc.cleanup", cleanupFailure);
-                    } catch {
-                        if (!failedSync) { throw; }
-                        MvcFailure.Report(null, "mvc.cleanup");
-                    }
-                }
-            }
-        }
         bool failed = false;
         bool syncHandled = true;
         try {
@@ -175,27 +109,89 @@ public class __AttrRoutes {
             throw;
         } finally {
             if (syncHandled) {
-                int afterStage = trace != null ? trace.Begin("controller_after") : -1;
-                try {
-                    if (directLifecycle) {
-                        controller.After();
-                    } else if (!controller.TryAfterSync()) {
-                        try { controller.OnAfter(); }
-                        finally { controller.ReleaseHeldLocks(); }
-                    } else {
-                        controller.ReleaseHeldLocks();
-                    }
-                } catch (Exception cleanupFailure) {
-                    if (trace != null) { trace.Fail(afterStage, "exception"); }
-                    if (!failed) { throw; }
-                    MvcFailure.Report(trace, "mvc.cleanup", cleanupFailure);
-                } catch {
-                    if (trace != null) { trace.Fail(afterStage, "NonException"); }
-                    if (!failed) { throw; }
-                    MvcFailure.Report(trace, "mvc.cleanup");
-                } finally {
-                    if (trace != null) { trace.End(afterStage); }
+                FinishSyncCleanup(controller, directLifecycle, failed, trace);
+            }
+        }
+    }
+
+    private static async void RunActionCore(Controller controller, HttpContext ctx,
+                                            bool readOnly, bool transaction,
+                                            SyncControllerAction? syncAction, ControllerAction? asyncAction,
+                                            bool syncLifecycle) {
+        controller.Bind(ctx);
+        if (readOnly) { controller.UseReadOnly(); }
+        RequestTrace? trace = ctx != null ? ctx.Trace : null;
+        bool begun = false;
+        bool committed = false;
+        bool failed = false;
+        try {
+            bool proceed = false;
+            int beforeStage = trace != null ? trace.Begin("controller_before") : -1;
+            try {
+                if (!syncLifecycle || !controller.TryBeforeSync(out proceed)) {
+                    proceed = await controller.OnBeforeAsync();
                 }
+                if (!proceed && trace != null) { trace.Fail(beforeStage, "short_circuit"); }
+            } catch {
+                if (trace != null) { trace.Fail(beforeStage, "exception"); }
+                throw;
+            } finally {
+                if (trace != null) { trace.End(beforeStage); }
+            }
+            if (proceed) {
+                if (transaction) {
+                    bool ready = await controller.TxBegin();
+                    if (!ready) { throw new ApiError(503, "0503", "服务不可用"); }
+                    begun = true;
+                }
+                int actionStage = trace != null ? trace.Begin("mvc_action") : -1;
+                try {
+                    if (syncAction != null) { syncAction(controller, ctx); }
+                    else if (asyncAction != null) { await asyncAction(controller, ctx); }
+                    if (trace != null && begun && !ctx.Ended()) { trace.Fail(actionStage, "no_response"); }
+                } catch {
+                    if (trace != null) { trace.Fail(actionStage, "exception"); }
+                    throw;
+                } finally {
+                    if (trace != null) { trace.End(actionStage); }
+                }
+                if (begun) {
+                    if (!ctx.Ended()) {
+                        throw new ApiError(500, "500", "handler produced no response");
+                    }
+                    await controller.TxCommit();
+                    begun = false;
+                    committed = true;
+                }
+            }
+        } catch {
+            failed = true;
+            if (begun) {
+                try { await controller.TxRollback(); }
+                catch (Exception rollbackFailure) { MvcFailure.Report(trace, "mvc.rollback", rollbackFailure); }
+                catch { MvcFailure.Report(trace, "mvc.rollback"); }
+            }
+            throw;
+        } finally {
+            int afterStage = trace != null ? trace.Begin("controller_after") : -1;
+            try {
+                try {
+                    if (!syncLifecycle || !controller.TryAfterSync()) {
+                        await controller.OnAfterAsync();
+                    }
+                } finally {
+                    controller.ReleaseHeldLocks();
+                }
+            } catch (Exception cleanupFailure) {
+                if (trace != null) { trace.Fail(afterStage, "exception"); }
+                if (!failed && !committed) { throw; }
+                MvcFailure.Report(trace, "mvc.cleanup", cleanupFailure);
+            } catch {
+                if (trace != null) { trace.Fail(afterStage, "NonException"); }
+                if (!failed && !committed) { throw; }
+                MvcFailure.Report(trace, "mvc.cleanup");
+            } finally {
+                if (trace != null) { trace.End(afterStage); }
             }
         }
     }
@@ -205,161 +201,13 @@ public class __AttrRoutes {
                                                 bool syncLifecycle = true) {
         __AttrRoutes.t_pendingController = null;
         __AttrRoutes.t_pendingContext = null;
-        controller.Bind(ctx);
-        if (readOnly) { controller.UseReadOnly(); }
-        RequestTrace? trace = ctx != null ? ctx.Trace : null;
-        bool begun = false;
-        bool committed = false;
-        bool failed = false;
-        try {
-            bool proceed = false;
-            int beforeStage = trace != null ? trace.Begin("controller_before") : -1;
-            try {
-                if (!syncLifecycle || !controller.TryBeforeSync(out proceed)) {
-                    proceed = await controller.OnBeforeAsync();
-                }
-                if (!proceed && trace != null) { trace.Fail(beforeStage, "short_circuit"); }
-            } catch {
-                if (trace != null) { trace.Fail(beforeStage, "exception"); }
-                throw;
-            } finally {
-                if (trace != null) { trace.End(beforeStage); }
-            }
-            if (proceed) {
-                if (transaction) {
-                    bool ready = await controller.TxBegin();
-                    if (!ready) { throw new ApiError(503, "0503", "服务不可用"); }
-                    begun = true;
-                }
-                int actionStage = trace != null ? trace.Begin("mvc_action") : -1;
-                try {
-                    action(controller, ctx);
-                    if (trace != null && begun && !ctx.Ended()) { trace.Fail(actionStage, "no_response"); }
-                } catch {
-                    if (trace != null) { trace.Fail(actionStage, "exception"); }
-                    throw;
-                } finally {
-                    if (trace != null) { trace.End(actionStage); }
-                }
-                if (begun) {
-                    if (!ctx.Ended()) {
-                        throw new ApiError(500, "500", "handler produced no response");
-                    }
-                    await controller.TxCommit();
-                    begun = false;
-                    committed = true;
-                }
-            }
-        } catch {
-            failed = true;
-            if (begun) {
-                try { await controller.TxRollback(); }
-                catch (Exception rollbackFailure) { MvcFailure.Report(trace, "mvc.rollback", rollbackFailure); }
-                catch { MvcFailure.Report(trace, "mvc.rollback"); }
-            }
-            throw;
-        } finally {
-            int afterStage = trace != null ? trace.Begin("controller_after") : -1;
-            try {
-                try {
-                    if (!syncLifecycle || !controller.TryAfterSync()) {
-                        await controller.OnAfterAsync();
-                    }
-                } finally {
-                    controller.ReleaseHeldLocks();
-                }
-            } catch (Exception cleanupFailure) {
-                if (trace != null) { trace.Fail(afterStage, "exception"); }
-                if (!failed && !committed) { throw; }
-                MvcFailure.Report(trace, "mvc.cleanup", cleanupFailure);
-            } catch {
-                if (trace != null) { trace.Fail(afterStage, "NonException"); }
-                if (!failed && !committed) { throw; }
-                MvcFailure.Report(trace, "mvc.cleanup");
-            } finally {
-                if (trace != null) { trace.End(afterStage); }
-            }
-        }
+        await RunActionCore(controller, ctx, readOnly, transaction, action, null, syncLifecycle);
     }
 
     public static async void RunAction(Controller controller, HttpContext ctx, string view,
                                        bool readOnly, bool transaction, ControllerAction action,
                                        bool syncLifecycle = true) {
-        controller.Bind(ctx);
-        if (readOnly) { controller.UseReadOnly(); }
-        RequestTrace? trace = ctx != null ? ctx.Trace : null;
-        bool begun = false;
-        bool committed = false;
-        bool failed = false;
-        try {
-            bool proceed = false;
-            int beforeStage = trace != null ? trace.Begin("controller_before") : -1;
-            try {
-                if (!syncLifecycle || !controller.TryBeforeSync(out proceed)) {
-                    proceed = await controller.OnBeforeAsync();
-                }
-                if (!proceed && trace != null) { trace.Fail(beforeStage, "short_circuit"); }
-            } catch {
-                if (trace != null) { trace.Fail(beforeStage, "exception"); }
-                throw;
-            } finally {
-                if (trace != null) { trace.End(beforeStage); }
-            }
-            if (proceed) {
-                if (transaction) {
-                    bool ready = await controller.TxBegin();
-                    if (!ready) { throw new ApiError(503, "0503", "服务不可用"); }
-                    begun = true;
-                }
-                int actionStage = trace != null ? trace.Begin("mvc_action") : -1;
-                try {
-                    await action(controller, ctx);
-                    if (trace != null && begun && !ctx.Ended()) { trace.Fail(actionStage, "no_response"); }
-                } catch {
-                    if (trace != null) { trace.Fail(actionStage, "exception"); }
-                    throw;
-                } finally {
-                    if (trace != null) { trace.End(actionStage); }
-                }
-                if (begun) {
-                    if (!ctx.Ended()) {
-                        throw new ApiError(500, "500", "handler produced no response");
-                    }
-                    await controller.TxCommit();
-                    begun = false;
-                    committed = true;
-                }
-            }
-        } catch {
-            failed = true;
-            if (begun) {
-                try { await controller.TxRollback(); }
-                catch (Exception rollbackFailure) { MvcFailure.Report(trace, "mvc.rollback", rollbackFailure); }
-                catch { MvcFailure.Report(trace, "mvc.rollback"); }
-            }
-            throw;
-        } finally {
-            int afterStage = trace != null ? trace.Begin("controller_after") : -1;
-            try {
-                try {
-                    if (!syncLifecycle || !controller.TryAfterSync()) {
-                        await controller.OnAfterAsync();
-                    }
-                } finally {
-                    controller.ReleaseHeldLocks();
-                }
-            } catch (Exception cleanupFailure) {
-                if (trace != null) { trace.Fail(afterStage, "exception"); }
-                if (!failed && !committed) { throw; }
-                MvcFailure.Report(trace, "mvc.cleanup", cleanupFailure);
-            } catch {
-                if (trace != null) { trace.Fail(afterStage, "NonException"); }
-                if (!failed && !committed) { throw; }
-                MvcFailure.Report(trace, "mvc.cleanup");
-            } finally {
-                if (trace != null) { trace.End(afterStage); }
-            }
-        }
+        await RunActionCore(controller, ctx, readOnly, transaction, null, action, syncLifecycle);
     }
 
     private static List<string>? stripNamespaces = null;

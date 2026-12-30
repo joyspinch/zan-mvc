@@ -1,0 +1,6 @@
+using Zan.Json;
+
+namespace Zan.Mvc.Theme;
+
+// 全局动态数据提供者委托：每次渲染前注入站点配置、导航菜单、OEM 品牌等公共上下文。
+public async delegate JsonValue ThemeGlobalFn();

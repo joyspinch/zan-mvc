@@ -1,0 +1,10 @@
+using System;
+using Zan.Data;
+
+
+
+
+namespace Zan.Mvc.Security;
+
+/* Prometheus OpenMetrics 业务预警指标扩展挂点：在 /api/monitor/prometheus 输出尾部追加应用级业务指标。 */
+public async delegate void PrometheusHookFn(IDbConnection db, StringBuilder sb);

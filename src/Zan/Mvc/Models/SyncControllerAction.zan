@@ -1,0 +1,5 @@
+using Zan.Web;
+
+namespace Zan.Mvc;
+
+public delegate void SyncControllerAction(Controller controller, HttpContext ctx);

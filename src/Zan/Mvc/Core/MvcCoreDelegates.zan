@@ -1,27 +1,8 @@
-using System;
 using Zan.Data;
-using Zan.Data.Orm;
-using Zan.Web;
 
 namespace Zan.Mvc.Core;
 
 /* 版本化数据库迁移执行委托（在 Schema 的 sys_lock 分布式租约内执行）。 */
 public async delegate bool SchemaMigrationFn(IDbConnection db);
 
-/* 项目侧 WebApp 接线委托：Boot 装配完标准件之后、路由注册之前调用。 */
-public delegate void AppFn(WebApp app);
 
-/* 项目侧路由注册委托：经此挂点执行编译期属性路由注册。 */
-public delegate void RouteFn(WebApp app);
-
-/* Schema 初始化回调：与 Schema 共用持约连接，必须幂等。 */
-public async delegate bool SchemaHookFn(IDbConnection db);
-
-/* 表结构与种子数据扩展挂点：启动时由 Boot 一次性应用。 */
-public async delegate bool SeedFn(IZanSql fsql);
-
-/* 模块化 Schema 模型组提供者委托（用于 AdminSchema 等模块向 Core/Schema 注册模型）。 */
-public delegate Meta[] SchemaModelsFn();
-
-/* 路由派生角色授权同步委托（用于 AdminSchema 向 Core/Schema 注册同步逻辑）。 */
-public async delegate bool SchemaRoleGrantSyncFn(WebApp app);
