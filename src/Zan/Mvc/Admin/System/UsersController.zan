@@ -359,7 +359,7 @@ public class UsersController : AdminController {
     }
 
     /* 一份声明：Form 渲染与 Save 校验同源（新增/编辑屏 = 声明 + 两动作）。
-       部门选项由调用方查询传入（Save 校验用不到，传空列表即可）。 */
+       部门选项由调用方按当前租户查询传入，确保 Save 校验允许该租户下的有效部门。 */
     private static FormPage UserForm(List<StrMap> deptRows) {
         return FormPage.Of()
             .Text("账号", "username").Req().Max(32).Ph("登录名")
@@ -382,7 +382,15 @@ public class UsersController : AdminController {
         }
         /* 声明即校验：与 Form 渲染同一份约束（required/min/max），
            初始密码规则（新增才必填、至少 8 位）也出自声明。 */
-        FormPage fp = UserForm(new List<StrMap>());
+        List<SysDepartment> depts = await new SysDepartmentDao(this.Held()).AllInTenant(this.TenantId());
+        List<StrMap> deptRows = new List<StrMap>();
+        for (int i = 0; i < depts.Count; i = i + 1) {
+            StrMap row = new StrMap();
+            row.Set("id", Convert.ToString(depts[i].id));
+            row.Set("name", depts[i].name);
+            deptRows.Add(row);
+        }
+        FormPage fp = UserForm(deptRows);
         fp.Id(Convert.ToString(id));
         string invalid = fp.Validate(this);
         if (invalid.Length > 0) { this.Fail(400, "0004", invalid); return; }
