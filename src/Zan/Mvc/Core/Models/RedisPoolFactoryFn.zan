@@ -1,0 +1,7 @@
+using Zan.Data.Redis;
+
+namespace Zan.Mvc.Core;
+
+/* Redis 连接池按需构建委托（用于编译期裁剪解耦）。 */
+public delegate RedisPool? RedisPoolFactoryFn(string host, int port, string password,
+    int database, int poolSize, int connectTimeoutMs, bool ssl);

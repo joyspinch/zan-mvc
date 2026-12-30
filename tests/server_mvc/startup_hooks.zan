@@ -381,6 +381,7 @@ class Program {
         Cfg.Auth.bootstrapPassword = "startup-hook-bootstrap-password";
         DbPool pool = SqliteConnector.Pool(path, 1);
         DbContext ctx = DbContext.Of(pool);
+        AdminSchema.Install();
         Boot.OnBeforeSchema(Program.BeforeSchema);
         Boot.OnAfterSchema(Program.AfterSchema);
         Meta[] appModels = new Meta[] { Meta.For<StartupEntity>() };

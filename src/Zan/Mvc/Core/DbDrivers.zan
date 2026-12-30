@@ -1,0 +1,70 @@
+using Zan.Data;
+using Zan.Data.MySql;
+using Zan.Data.Postgres;
+using Zan.Data.Redis;
+using Zan.Data.SqlServer;
+
+namespace Zan.Mvc.Core;
+
+/* 数据库与 Redis 可选驱动按需注册表（独立类型，避免与 Db 合并导致编译器拉入未用驱动）。 */
+public class DbDrivers {
+    private static DbPool CreateMySqlPool(string sqlitePath, string host, int port,
+            string name, string user, string password, string dsn, bool tls, int size) {
+        return MySqlAsyncConnector.Pool(host, port > 0 ? port : 3306, name, user, password, size);
+    }
+
+    private static DbPool CreatePostgresPool(string sqlitePath, string host, int port,
+            string name, string user, string password, string dsn, bool tls, int size) {
+        return PgConnector.Pool(host, port > 0 ? port : 5432, name, user, password, size);
+    }
+
+    private static DbPool CreateSqlServerPool(string sqlitePath, string host, int port,
+            string name, string user, string password, string dsn, bool tls, int size) {
+        int msPort = port > 0 ? port : 1433;
+        if (tls) {
+            return SqlServerConnector.SecurePool(host, msPort, name, user, password, size);
+        }
+        return SqlServerConnector.Pool(host, msPort, name, user, password, size);
+    }
+
+    private static RedisPool? CreateRedisPool(string host, int port, string password,
+            int database, int poolSize, int connectTimeoutMs, bool ssl) {
+        RedisOptions opts = new RedisOptions();
+        opts.host = host;
+        opts.port = port;
+        opts.password = password;
+        opts.database = database;
+        opts.poolSize = poolSize;
+        opts.connectTimeoutMs = connectTimeoutMs;
+        opts.ssl = ssl;
+        return new RedisPool(opts);
+    }
+
+    public static void UseMySql() {
+        Db.RegisterDriver("mysql", CreateMySqlPool);
+        Db.RegisterDriver("mariadb", CreateMySqlPool);
+    }
+
+    public static void UsePostgres() {
+        Db.RegisterDriver("postgres", CreatePostgresPool);
+        Db.RegisterDriver("postgresql", CreatePostgresPool);
+        Db.RegisterDriver("kingbase", CreatePostgresPool);
+        Db.RegisterDriver("opengauss", CreatePostgresPool);
+    }
+
+    public static void UseSqlServer() {
+        Db.RegisterDriver("sqlserver", CreateSqlServerPool);
+        Db.RegisterDriver("mssql", CreateSqlServerPool);
+    }
+
+    public static void UseRedis() {
+        Db.RegisterRedisFactory(CreateRedisPool);
+    }
+
+    public static void UseAllDrivers() {
+        UseMySql();
+        UsePostgres();
+        UseSqlServer();
+        UseRedis();
+    }
+}

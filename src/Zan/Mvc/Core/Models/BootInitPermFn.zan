@@ -1,0 +1,6 @@
+using Zan.Web;
+
+namespace Zan.Mvc.Core;
+
+/* Boot 权限索引与共享表初始化委托（用于编译期裁剪解耦）。 */
+public async delegate void BootInitPermFn(WebApp app, bool ready);

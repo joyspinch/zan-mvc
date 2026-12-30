@@ -2,30 +2,34 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Zan.Data;
-using Zan.Data.MySql;
-using Zan.Data.Postgres;
 using Zan.Data.Redis;
 using Zan.Data.Sqlite;
-using Zan.Data.SqlServer;
 
 namespace Zan.Mvc.Core;
 
-
-/* 数据库/Redis 启动引导，由 config/app.json 的 [database] 和 [cache] 段驱动。主进程调用 OpenPool/OpenRedis，注入 DbContext/CacheContext。内置支持 sqlite / mysql / mariadb / postgres / postgresql / kingbase / opengauss / sqlserver / mssql / odbc / oracle / dm，亦可通过 Db.RegisterDriver 注册自定义或扩展驱动。*/
-public class Db {
+/* 数据库/Redis 启动引导，由 config/app.json 的 [database] 和 [cache] 段驱动。
+   核心默认仅静态链接 SQLite；MySQL/PostgreSQL/SQLServer/Redis 经 Boot.UseAdmin()
+   或 Boot.UseMySql()/UsePostgres()/UseSqlServer()/UseRedis() 按需注册，确保纯 SQLite API
+   在编译期零冗余驱动代码。 */
+public partial class Db {
     private static DbPool DummyDriver(string sqlitePath, string host, int port,
         string name, string user, string password, string dsn, bool tls, int size) {
         return SqliteConnector.Pool(":memory:", 1);
     }
     private static object driverLock = new object();
     private static Dictionary<string, DbPoolFactoryFn> customDrivers = new Dictionary<string, DbPoolFactoryFn>();
+    private static RedisPoolFactoryFn? redisFactory = null;
 
-    /* 注册自定义数据库驱动工厂（driver 名称大小写不敏感），优先于内置驱动匹配。*/
+    /* 注册自定义或可选数据库驱动工厂（driver 名称大小写不敏感），优先于内置 SQLite 匹配。*/
     public static void RegisterDriver(string driver, DbPoolFactoryFn factory) {
         if (driver == null || driver.Length == 0 || factory == null) { return; }
         lock (Db.driverLock) {
             Db.customDrivers[driver.Trim().ToLower()] = factory;
         }
+    }
+
+    public static void RegisterRedisFactory(RedisPoolFactoryFn? factory) {
+        Db.redisFactory = factory;
     }
 
     private static DbPool BuildPool(string driver, string sqlitePath, string host, int port,
@@ -41,18 +45,16 @@ public class Db {
             return custom(sqlitePath, host, port, name, user, password, dsn, tls, size);
         }
         if (drv == "mysql" || drv == "mariadb") {
-            /* 协程驱动：等待空闲连接和等待服务端均挂起协程，单 worker 可同时有 poolSize 个查询在途。*/
-            return MySqlAsyncConnector.Pool(host, port > 0 ? port : 3306, name, user, password, size);
+            throw DbException.Of("MySQL 驱动 '" + drv
+                + "' 为按需可选模块；请在启动入口调用 DbDrivers.UseMySql() 或 DbDrivers.UseAllDrivers()");
         }
         if (drv == "postgres" || drv == "postgresql" || drv == "kingbase" || drv == "opengauss") {
-            return PgConnector.Pool(host, port > 0 ? port : 5432, name, user, password, size);
+            throw DbException.Of("PostgreSQL 驱动 '" + drv
+                + "' 为按需可选模块；请在启动入口调用 DbDrivers.UsePostgres() 或 DbDrivers.UseAllDrivers()");
         }
         if (drv == "sqlserver" || drv == "mssql") {
-            int msPort = port > 0 ? port : 1433;
-            if (tls) {
-                return SqlServerConnector.SecurePool(host, msPort, name, user, password, size);
-            }
-            return SqlServerConnector.Pool(host, msPort, name, user, password, size);
+            throw DbException.Of("SQL Server 驱动 '" + drv
+                + "' 为按需可选模块；请在启动入口调用 DbDrivers.UseSqlServer() 或 DbDrivers.UseAllDrivers()");
         }
         if (drv == "odbc" || drv == "oracle" || drv == "dm") {
             throw DbException.Of("ODBC 驱动 '" + drv
@@ -82,22 +84,23 @@ public class Db {
     public static void EnsureFileDir(string path) {
         string dir = Path.GetDirectoryName(path);
         if (dir == "") { return; }
-        /* 递归创建；已存在层级无副作用，每次启动零开销。*/
         Directory.CreateDirectoryRecursive(dir);
     }
 
-    /* 配置了 [redis].host 时直连创建 RedisPool，未配置返回 null（纯单机模式）。*/
+    /* 配置了 [redis].host 且已注册 Redis 驱动时创建 RedisPool，否则返回 null（纯单机模式）。*/
     public static RedisPool? OpenRedis() {
         string host = Cfg.Redis.host != null ? Cfg.Redis.host.Trim() : "";
         if (host.Length == 0) { return null; }
-        RedisOptions opts = new RedisOptions();
-        opts.host = host;
-        opts.port = Cfg.Redis.port > 0 ? Cfg.Redis.port : 6379;
-        opts.password = Cfg.Redis.password != null ? Cfg.Redis.password : "";
-        opts.database = Cfg.Redis.database > 0 ? Cfg.Redis.database : 0;
-        opts.poolSize = Cfg.Redis.poolSize > 0 ? Cfg.Redis.poolSize : 8;
-        opts.connectTimeoutMs = Cfg.Redis.connectTimeoutMs > 0 ? Cfg.Redis.connectTimeoutMs : 3000;
-        opts.ssl = Cfg.Redis.ssl;
-        return new RedisPool(opts);
+        RedisPoolFactoryFn? fn = Db.redisFactory;
+        if (fn == null) {
+            throw DbException.Of("Redis 客户端为按需可选模块；请在启动入口调用 DbDrivers.UseRedis() 或 DbDrivers.UseAllDrivers()");
+        }
+        return fn(host,
+            Cfg.Redis.port > 0 ? Cfg.Redis.port : 6379,
+            Cfg.Redis.password != null ? Cfg.Redis.password : "",
+            Cfg.Redis.database > 0 ? Cfg.Redis.database : 0,
+            Cfg.Redis.poolSize > 0 ? Cfg.Redis.poolSize : 8,
+            Cfg.Redis.connectTimeoutMs > 0 ? Cfg.Redis.connectTimeoutMs : 3000,
+            Cfg.Redis.ssl);
     }
 }

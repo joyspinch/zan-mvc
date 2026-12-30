@@ -5,7 +5,6 @@ using Zan.Web;
 
 
 using Zan.Mvc.Core;
-using Zan.Mvc.Services;
 
 namespace Zan.Mvc;
 
@@ -68,7 +67,8 @@ public partial class Boot {
            语句的 WHERE/LIMIT 尾巴，统计屏读不出语句形状。 */
         if (norm.Length > 400) { norm = norm.Substring(0, 400); }
         bool slow = us >= slowSqlUs;
-        MetricsStore.RecordSql(norm, us, slow);
+        BootSqlMetricsFn? sqlFn = sqlMetricsHook;
+        if (sqlFn != null) { sqlFn(norm, us, slow); }
         if (slow) {
             Log.Warn("[slow-sql] " + Convert.ToString(us) + "us " + norm);
         }
@@ -242,12 +242,16 @@ public partial class Boot {
             return;
         }
         if (ctx.MetricsExcluded()) {
-            MetricsStore.Pushed(ctx.Method(), ctx.RoutePattern(), ctx.Frames(),
-                ctx.FrameBytes());
+            BootPushMetricsFn? pushFn = pushMetricsHook;
+            if (pushFn != null) {
+                pushFn(ctx.Method(), ctx.RoutePattern(), ctx.Frames(), ctx.FrameBytes());
+            }
             return;
         }
-        MetricsStore.Record(ctx.Method(), ctx.RoutePattern(), ctx.GetStatus(),
-            elapsedUs);
+        BootReqMetricsFn? reqFn = reqMetricsHook;
+        if (reqFn != null) {
+            reqFn(ctx.Method(), ctx.RoutePattern(), ctx.GetStatus(), elapsedUs);
+        }
         if (elapsedUs > (long)slowMs * 1000) {
             Console.WriteLine("[slow] " + SafeLogToken(ctx.Method(), 32) + " "
                 + SafeLogToken(ctx.Path(), 512) + " "

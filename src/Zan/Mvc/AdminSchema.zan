@@ -13,16 +13,19 @@ using Zan.Mvc.Security;
 
 namespace Zan.Mvc;
 
-/* 管理后台模块 Schema 与默认种子提供者：通过 [ModuleInitializer] 自动向
-   Core/Schema 注册 29 张后台系统表、内置种子与路由派生授权，使 Core/Schema
-   彻底解除对 Sys* 实体与 DAO 的反向耦合。 */
+/* 管理后台模块 Schema 与默认种子提供者：由 Boot.UseAdmin() 或 AdminSchema.Install()
+   按需向 Core/Schema 注册 26 张后台系统表、内置种子与路由派生授权，使纯 API 应用在
+   编译期彻底裁剪全部 Sys* 实体与 DAO，不经 [ModuleInitializer] 隐式拉入。 */
 public class AdminSchema {
-    [ModuleInitializer]
+    private static bool installed = false;
+
     public static void Init() {
         Install();
     }
 
     public static void Install() {
+        if (installed) { return; }
+        installed = true;
         Schema.RegisterAdminProvider(Models, SeedAll, SeedAdmin, SyncRoleGrants);
     }
 

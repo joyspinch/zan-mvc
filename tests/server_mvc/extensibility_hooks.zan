@@ -356,6 +356,8 @@ class Program {
 
         DbPool pool = SqliteConnector.Pool(dbPath, 1);
         DbContext dbCtx = DbContext.Of(pool);
+        AdminSchema.Install();
+        CrudMenu.Install();
         WebApp app = new WebApp("127.0.0.1", 0);
         try {
             bool ready = await Schema.Ensure(dbCtx);

@@ -11,12 +11,18 @@ using Zan.Mvc.Security;
 
 namespace Zan.Mvc;
 
-/* CRUD 设计表菜单贡献者：通过 MvcHooks.OnMenu 为有权访问通用数据屏的账号追加
-   已迁移但尚未生成独立模块的设计表入口，使 AdminController 不再直接耦合
-   SysGenTableDao 与 Monitor.DataController。 */
+/* CRUD 设计表菜单贡献者：由 Boot.UseAdmin() 或 CrudMenu.Install() 按需挂载至
+   MvcHooks.OnMenu，使纯 API 应用在编译期不拉入 SysGenTableDao 与 MenuBuilder。 */
 public class CrudMenu {
-    [ModuleInitializer]
+    private static bool installed = false;
+
     public static void Init() {
+        Install();
+    }
+
+    public static void Install() {
+        if (installed) { return; }
+        installed = true;
         MvcHooks.OnMenu(AppendDesigned);
     }
 

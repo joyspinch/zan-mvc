@@ -25,6 +25,11 @@
     "out": "tests/conformance/mvc_password_safety.out",
     "src": "tests/conformance/mvc_password_safety.zan"
   },
+  "mvc_preset_and_schema_layering": {
+    "arc": true,
+    "out": "tests/server_mvc/mvc_preset_and_schema_layering.out",
+    "src": "tests/server_mvc/mvc_preset_and_schema_layering.zan"
+  },
   "mvc_session_revocation": {
     "arc": true,
     "out": "tests/conformance/mvc_session_revocation.out",
