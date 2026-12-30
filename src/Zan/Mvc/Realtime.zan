@@ -1,0 +1,132 @@
+using System;
+using System.Collections.Generic;
+using Zan.Web;
+
+namespace Zan.Mvc;
+
+/* MVC 实时推送统一门面（下沉自模板 NotifyHub 胶水层）：
+   - WebSocket 主通道复用 Zan.Web.WsHub（按用户/分组路由、跨节点背板、断线自动注销）；
+   - SSE 回退通道同源管理，业务侧一行 Realtime.SendToUser / SendToGroup / Broadcast 即可双通道送达。 */
+public class Realtime {
+    private static WsHub wsHub = new WsHub();
+    private static object sseLock = new object();
+    private static List<string> sseUids = new List<string>();
+    private static List<HttpContext> sseConns = new List<HttpContext>();
+
+    public static WsHub Hub() {
+        return Realtime.wsHub;
+    }
+
+    public static void JoinWs(string uid, WsSession conn) {
+        if (conn == null || uid == null || uid.Length == 0) { return; }
+        Realtime.wsHub.Register(uid, conn);
+    }
+
+    public static void JoinWs(int userId, WsSession conn) {
+        if (userId <= 0) { return; }
+        Realtime.JoinWs(Convert.ToString(userId), conn);
+    }
+
+    public static void LeaveWs(WsSession conn) {
+        if (conn == null) { return; }
+        Realtime.wsHub.Unregister(conn);
+    }
+
+    public static void JoinGroup(string group, WsSession conn) {
+        if (conn == null || group == null || group.Length == 0) { return; }
+        Realtime.wsHub.JoinGroup(group, conn);
+    }
+
+    public static void LeaveGroup(string group, WsSession conn) {
+        if (conn == null || group == null || group.Length == 0) { return; }
+        Realtime.wsHub.LeaveGroup(group, conn);
+    }
+
+    public static void JoinSse(string uid, HttpContext conn) {
+        if (conn == null || uid == null || uid.Length == 0) { return; }
+        lock (Realtime.sseLock) {
+            int at = Realtime.sseConns.IndexOf(conn);
+            if (at >= 0) {
+                Realtime.sseConns.RemoveAt(at);
+                Realtime.sseUids.RemoveAt(at);
+            }
+            Realtime.sseUids.Add(uid);
+            Realtime.sseConns.Add(conn);
+        }
+    }
+
+    public static void JoinSse(int userId, HttpContext conn) {
+        if (userId <= 0) { return; }
+        Realtime.JoinSse(Convert.ToString(userId), conn);
+    }
+
+    public static void LeaveSse(HttpContext conn) {
+        if (conn == null) { return; }
+        lock (Realtime.sseLock) {
+            int at = Realtime.sseConns.IndexOf(conn);
+            if (at >= 0) {
+                Realtime.sseConns.RemoveAt(at);
+                Realtime.sseUids.RemoveAt(at);
+            }
+        }
+    }
+
+    /* 向指定用户推送实时帧（WS 主通道 + SSE 回退通道）；不在线静默跳过。 */
+    public static async void SendToUser(string uid, string eventType, string json) {
+        if (uid == null || uid.Length == 0 || json == null) { return; }
+        Realtime.wsHub.SendToUser(uid, json);
+        List<HttpContext>? targets = null;
+        lock (Realtime.sseLock) {
+            for (int j = Realtime.sseConns.Count - 1; j >= 0; j = j - 1) {
+                if (Realtime.sseUids[j] == uid) {
+                    if (targets == null) { targets = new List<HttpContext>(); }
+                    targets.Add(Realtime.sseConns[j]);
+                }
+            }
+        }
+        if (targets != null) {
+            string ev = (eventType != null && eventType.Length > 0) ? eventType : "message";
+            for (int k = 0; k < targets.Count; k = k + 1) {
+                HttpContext c = targets[k];
+                bool ok = await c.SseSend(ev, json);
+                if (!ok) { Realtime.LeaveSse(c); }
+            }
+        }
+    }
+
+    public static async void SendToUser(int userId, string eventType, string json) {
+        if (userId <= 0) { return; }
+        await Realtime.SendToUser(Convert.ToString(userId), eventType, json);
+    }
+
+    public static async void SendToUser(int userId, string json) {
+        await Realtime.SendToUser(userId, "notify", json);
+    }
+
+    /* 向指定分组推送（WS 集群背板透明支持）。 */
+    public static void SendToGroup(string group, string json) {
+        if (group == null || group.Length == 0 || json == null) { return; }
+        Realtime.wsHub.SendToGroup(group, json);
+    }
+
+    /* 全量广播。 */
+    public static void Broadcast(string json) {
+        if (json == null) { return; }
+        Realtime.wsHub.Broadcast(json);
+    }
+
+    public static int OnlineCount() {
+        int ws = Realtime.wsHub.OnlineCount();
+        int sse = 0;
+        lock (Realtime.sseLock) { sse = Realtime.sseConns.Count; }
+        return ws + sse;
+    }
+
+    public static void Clear() {
+        Realtime.wsHub.Clear();
+        lock (Realtime.sseLock) {
+            Realtime.sseUids.Clear();
+            Realtime.sseConns.Clear();
+        }
+    }
+}

@@ -555,6 +555,21 @@ class Program {
             await Dispatch(app, JsonReq("POST", "/admin/slot/titems/edit",
                 "{\"id\":" + other + "}"), adminId, out st, out sqlCnt);
             Program.Check(st == 404, "single delete removed own row");
+
+            /* 11. UTF-8 字符数长度校验（.Max(32) 应允许 32 个汉字而非 32 字节）与 TbarExport 默认动作直连 */
+            Program.Check(confBody.Contains("options?export=csv"),
+                "TbarExport default action targets options?export=csv");
+            string cjk32 = "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二";
+            string cjk33 = cjk32 + "三";
+            await Dispatch(app, JsonReq("POST", "/admin/slot/titems/save",
+                "{\"name\":\"中文编码仓\",\"code\":\"" + cjk32 + "\",\"groupId\":" + Convert.ToString(g1Id) + "}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 200, "Max(32) accepts 32 Chinese characters (96 UTF-8 bytes)");
+            string cjkOver = await Dispatch(app, JsonReq("POST", "/admin/slot/titems/save",
+                "{\"name\":\"超长中文编码仓\",\"code\":\"" + cjk33 + "\",\"groupId\":" + Convert.ToString(g1Id) + "}"),
+                adminId, out st, out sqlCnt);
+            Program.Check(st == 400 && cjkOver.Contains("不能超过 32 个字符"),
+                "Max(32) rejects 33 Chinese characters");
         } finally {
             MvcHooks.Clear();
             DbTrace.Sink(null);

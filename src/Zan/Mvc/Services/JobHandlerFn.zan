@@ -1,0 +1,8 @@
+using System;
+using Zan.Data.Orm;
+using Zan.Mvc.Model;
+
+namespace Zan.Mvc.Services;
+
+/* 自定义异步任务执行体委托：通过 JobHost.Register 注册后可被定时调度或 JobHost.Enqueue 一行派发。 */
+public async delegate string JobHandlerFn(IZanSql fsql, SysJob job);

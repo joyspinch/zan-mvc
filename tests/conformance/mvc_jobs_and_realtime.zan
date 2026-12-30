@@ -1,0 +1,161 @@
+// JobHost.Register + JobHost.Enqueue / AppController.PostTask + Zan.Mvc.Realtime 端到端回归测试。
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Zan.Data;
+using Zan.Data.Orm;
+using Zan.Data.Sqlite;
+using Zan.Json;
+using Zan.Web;
+using Zan.Mvc;
+using Zan.Mvc.Core;
+using Zan.Mvc.Model;
+using Zan.Mvc.Services;
+
+[Route("/api/demo/orders")]
+class DemoOrdersController : AppController {
+    [HttpPost]
+    public async void Print() {
+        string orderNo = this.Param("orderNo", "ORD-000");
+        int jobId = await this.PostTask("order.print", orderNo, "打印订单-" + orderNo);
+        this.Ok(Json.Obj("jobId", jobId));
+    }
+}
+
+class Program {
+    static int failures;
+    static int printRuns;
+    static string lastPrintedParam = "";
+
+    static void Check(bool ok, string label) {
+        if (!ok) {
+            Program.failures = Program.failures + 1;
+            Console.WriteLine("FAIL " + label);
+        }
+    }
+
+    static async string HandleOrderPrint(IZanSql fsql, SysJob job) {
+        Program.printRuns = Program.printRuns + 1;
+        Program.lastPrintedParam = job.param;
+        return "printed:" + job.param;
+    }
+
+    static async string Dispatch(WebApp app, string rawHttp, out int statusOut) {
+        HttpRequest req = HttpRequest.Parse(rawHttp);
+        HttpContext ctx = new HttpContext(req, "127.0.0.1");
+        try {
+            Route? hit = app.Router().Match(ctx);
+            if (hit == null) {
+                statusOut = 404;
+                return "";
+            }
+            ctx.SetRouteAction(hit.Action());
+            HttpHandler? h = hit.Handler();
+            if (h != null) { await h(ctx); }
+            statusOut = ctx.GetStatus();
+            return ctx.ResponseBody();
+        } finally {
+            ctx.Dispose();
+        }
+    }
+
+    static async void Main() {
+        Log.EchoToConsole(false);
+        string cwd = Directory.GetCurrentDirectory();
+        string fixture = Path.Combine(cwd, "_scratch/mvc_jobs_and_realtime");
+        if (Directory.Exists(fixture)) {
+            Directory.DeleteRecursive(fixture);
+        }
+        Directory.CreateDirectoryRecursive(fixture);
+        string dbPath = Path.Combine(fixture, "jobs_rt.db");
+
+        Cfg.Auth.secret = "0123456789abcdef0123456789abcdef";
+        Cfg.Auth.iter = 1000;
+        Cfg.Auth.bootstrapPassword = "jobs-rt-test-bootstrap-pw";
+
+        DbPool pool = SqliteConnector.Pool(dbPath, 1);
+        DbContext dbCtx = DbContext.Of(pool);
+        AdminSchema.Install();
+        WebApp app = new WebApp("127.0.0.1", 0);
+        try {
+            bool ready = await Schema.Ensure(dbCtx);
+            Program.Check(ready, "Schema.Ensure ready");
+            AppServices services = new AppServices(dbCtx, null);
+            AppServices.Use(services);
+            IZanSql? orm = services.Orm();
+            Program.Check(orm != null, "orm ready");
+
+            MvcRoutes.Register(app);
+            WebHost.Use(app);
+
+            /* 1. JobHost.Register 注册自定义任务处理器 */
+            JobHost.Register("order.print", "打印订单", Program.HandleOrderPrint);
+            Program.Check(JobHost.Known("order.print"), "JobHost.Known recognizes registered kind");
+            Program.Check(JobHost.KindName("order.print") == "打印订单", "JobHost.KindName returns display name");
+            List<string> kinds = JobHost.Kinds();
+            bool hasPrint = false;
+            for (int i = 0; i < kinds.Count; i = i + 1) {
+                if (kinds[i] == "order.print") { hasPrint = true; }
+            }
+            Program.Check(hasPrint, "JobHost.Kinds includes registered kind");
+
+            /* 2. JobHost.Enqueue 一行派发一次性异步任务，Tick 严格执行一次并自动停用 */
+            int jid1 = await JobHost.Enqueue("order.print", "ORD-2026-001", "打印#001");
+            Program.Check(jid1 > 0, "JobHost.Enqueue returns positive id");
+            await JobHost.Tick();
+            Program.Check(Program.printRuns == 1 && Program.lastPrintedParam == "ORD-2026-001",
+                "first Tick executes one-shot job with param");
+            await JobHost.Tick();
+            Program.Check(Program.printRuns == 1, "second Tick does not re-run completed one-shot job");
+
+            SysJob? doneJob = await orm!.Select<SysJob>().WherePk(jid1).FirstAsync();
+            Program.Check(doneJob != null && doneJob.enabled == 0 && doneJob.runCount == 1
+                && doneJob.lastOk == 1 && doneJob.lastMessage == "printed:ORD-2026-001",
+                "sys_job updated with enabled=0, runCount=1, lastOk=1, lastMessage");
+            int logCnt = await orm!.Select<SysJobLog>().Where(a => a.jobId == jid1).CountAsync();
+            Program.Check(logCnt == 1, "sys_job_log recorded 1 run log");
+
+            /* 3. AppController.PostTask 控制器一行派发 */
+            string body = "{\"orderNo\":\"ORD-2026-002\"}";
+            string raw = "POST /api/demo/orders/print HTTP/1.1\r\nHost: test\r\nContent-Type: application/json\r\nContent-Length: "
+                + Convert.ToString(body.Length) + "\r\n\r\n" + body;
+            int st = 0;
+            string resp = await Dispatch(app, raw, out st);
+            JsonDoc? doc = JsonDoc.Parse(resp);
+            int jid2 = doc != null ? doc.PathInt("data.jobId", 0) : 0;
+            Program.Check(st == 200 && jid2 > jid1, "AppController.PostTask enqueues job and returns id");
+            await JobHost.Tick();
+            Program.Check(Program.printRuns == 2 && Program.lastPrintedParam == "ORD-2026-002",
+                "Tick executes controller PostTask job once");
+
+            /* 4. Zan.Mvc.Realtime 门面：在线计数、空用户静默跳过、SSE 登记与注销零泄漏 */
+            Realtime.Clear();
+            Program.Check(Realtime.OnlineCount() == 0, "Realtime starts with 0 online");
+            HttpContext sseCtx = new HttpContext(HttpRequest.Parse("GET /sse HTTP/1.1\r\nHost: test\r\n\r\n"), "127.0.0.1");
+            try {
+                Realtime.JoinSse(42, sseCtx);
+                Program.Check(Realtime.OnlineCount() == 1, "Realtime.JoinSse increments online count");
+                await Realtime.SendToUser(999, "{\"type\":\"ping\"}");
+                Realtime.SendToGroup("vip", "{\"type\":\"notice\"}");
+                Realtime.Broadcast("{\"type\":\"all\"}");
+                Realtime.LeaveSse(sseCtx);
+                Program.Check(Realtime.OnlineCount() == 0, "Realtime.LeaveSse decrements online count");
+            } finally {
+                sseCtx.Dispose();
+            }
+        } finally {
+            Realtime.Clear();
+            JobHost.ClearCustom();
+            MvcHooks.Clear();
+            WebHost.Use(null);
+            AppServices.Use(null);
+            app.Dispose();
+            pool.Close();
+            if (Directory.Exists(fixture)) {
+                Directory.DeleteRecursive(fixture);
+            }
+        }
+
+        Console.WriteLine("failures=" + Convert.ToString(Program.failures));
+    }
+}

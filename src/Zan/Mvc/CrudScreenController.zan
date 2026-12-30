@@ -859,7 +859,7 @@ public abstract class CrudScreenController : AdminController {
                 }
                 return "";
             }
-            if (f.max > 0 && value.Length > f.max) {
+            if (f.max > 0 && FormPage.Utf8CharCount(value) > f.max) {
                 return "不能超过 " + Convert.ToString(f.max) + " 个字符";
             }
             return "";

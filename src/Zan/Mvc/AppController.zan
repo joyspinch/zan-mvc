@@ -256,7 +256,7 @@ public abstract class AppController : Controller {
     }
 
     /* 当前请求生效的业务租户 ID（即 activeTenantId；单租户默认与平台全域态均为 0）。 */
-    public int TenantId() {
+    public virtual int TenantId() {
         TenantScope? ts = this.tenantScope;
         if (ts != null) { return ts.activeTenantId; }
         return 0;
@@ -621,6 +621,11 @@ public abstract class AppController : Controller {
         if (c != null && url != null && url.Length > 0) {
             c.Redirect(url);
         }
+    }
+
+    /* 一行派发异步持久化任务（对标 PHP PostTask）：写入 sys_job 由 JobHost 乐观锁抢单执行并落库运行日志。 */
+    protected async int PostTask(string kind, string param = "", string name = "") {
+        return await JobHost.EnqueueAsync(this.HeldOrm(), kind, param, name);
     }
 
     protected void SetCookie(string name, string value, int maxAgeSeconds = 3600) {

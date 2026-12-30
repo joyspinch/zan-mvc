@@ -430,11 +430,11 @@ public class CrudConf {
         return this;
     }
 
-    /* 工具栏导出下载按钮（默认直连 DoExport CSV，亦可传自定义相对动作如 "export?xlsx=1"）。 */
-    public CrudConf TbarExport(string name = "导出 CSV", string action = "export") {
+    /* 工具栏导出下载按钮（默认直连 options?export=csv 触发 DoExport CSV，亦可传自定义相对动作如 "export?xlsx=1"）。 */
+    public CrudConf TbarExport(string name = "导出 CSV", string action = "options?export=csv") {
         this.Seal();
         this.allowExport = true;
-        string target = (action != null && action.Length > 0) ? action : "export";
+        string target = (action != null && action.Length > 0) ? action : "options?export=csv";
         return this.Btn("download", (name != null && name.Length > 0) ? name : "导出 CSV", target, "", "");
     }
 

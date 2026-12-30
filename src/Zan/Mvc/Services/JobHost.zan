@@ -1,23 +1,25 @@
 using System;
+using System.Collections.Generic;
 using Zan.Data;
 using Zan.Data.Orm;
 using Zan.Diagnostics;
 using System.IO;
 using Zan.IO;
 using Zan.Linq;
-
-
-
+using Zan.Web;
 using Zan.Mvc.Core;
 using Zan.Mvc.Model;
 
 namespace Zan.Mvc.Services;
 
-/* 进程内定时任务调度器。每个 worker 都跑同一条循环，到点后以
+/* 进程内定时任务与一次性异步任务调度器。每个 worker 都跑同一条循环，到点后以
    「UPDATE sys_job SET last_run_at=now WHERE id=? AND last_run_at=旧值 AND enabled=1」
    的乐观锁抢单——只有一个进程能把行改掉，多 worker 天然不重复执行，
-   不依赖主从角色或共享内存。执行体是内置 kind（ping/log.cleanup），
-   定义入库、实现内聚在本类；运行历史写 sys_job_log 并按条数修剪。 */
+   不依赖主从角色或共享内存。支持：
+   - 内置 kind（ping/log.cleanup）；
+   - JobHost.Register(kind, displayName, handler) 开放注册业务任务处理函数；
+   - JobHost.Enqueue / EnqueueAsync 一行派发一次性异步任务（intervalSec=0，抢单即自动停用），
+     运行历史统一落库 sys_job_log 并按条数修剪。 */
 public class JobHost {
     /* 内存镜像只用于到期判断，数据库才是权威；管理页改动经 Touch()
        立即失效本 worker 镜像，其他 worker 最迟 30 秒重读一次。 */
@@ -27,8 +29,85 @@ public class JobHost {
     private static bool armed = false;
     private static int ticks = 0;
 
+    /* 业务自定义任务注册表（kind -> handler / displayName）。 */
+    private static List<string> customKinds = new List<string>();
+    private static Dictionary<string, JobHandlerFn> customHandlers = new Dictionary<string, JobHandlerFn>();
+    private static Dictionary<string, string> customNames = new Dictionary<string, string>();
+
     /* 每任务保留的最近运行记录条数。 */
     public static const int KeepLogs = 200;
+
+    /* 注册业务异步任务处理函数（同名覆盖）。 */
+    public static void Register(string kind, string displayName, JobHandlerFn handler) {
+        if (kind == null || kind.Length == 0 || handler == null) { return; }
+        string k = kind.Trim();
+        if (k.Length == 0) { return; }
+        string label = (displayName != null && displayName.Length > 0) ? displayName : k;
+        lock (jobsLock) {
+            if (!customHandlers.ContainsKey(k)) {
+                customKinds.Add(k);
+            }
+            customHandlers[k] = handler;
+            customNames[k] = label;
+        }
+    }
+
+    /* 注销指定业务任务处理函数。 */
+    public static void Unregister(string kind) {
+        if (kind == null || kind.Length == 0) { return; }
+        string k = kind.Trim();
+        lock (jobsLock) {
+            if (customHandlers.Remove(k)) {
+                customNames.Remove(k);
+                int idx = customKinds.IndexOf(k);
+                if (idx >= 0) { customKinds.RemoveAt(idx); }
+            }
+        }
+    }
+
+    /* 清空全部自定义任务注册（供测试收尾零泄漏清理）。 */
+    public static void ClearCustom() {
+        lock (jobsLock) {
+            customKinds.Clear();
+            customHandlers.Clear();
+            customNames.Clear();
+        }
+    }
+
+    /* 一行派发一次性异步任务（使用当前 AppServices 默认 ORM）：写入 sys_job(intervalSec=0)
+       并触发 Touch()，由后台循环乐观锁抢单执行一次并记录 sys_job_log。返回任务 ID，不可用返回 0。 */
+    public static async int Enqueue(string kind, string param = "", string name = "") {
+        AppServices? sv = AppServices.Current();
+        IZanSql? fsql = sv != null ? sv.Orm() : null;
+        if (fsql == null) { return 0; }
+        return await EnqueueAsync(fsql, kind, param, name);
+    }
+
+    /* 在指定 ORM/请求租约上派发一次性异步任务（可参与当前控制器事务）。 */
+    public static async int EnqueueAsync(IZanSql fsql, string kind, string param = "", string name = "") {
+        if (fsql == null || kind == null || kind.Length == 0) { return 0; }
+        string k = kind.Trim();
+        if (!Known(k)) { throw new Exception("未注册的任务类型 " + k); }
+        long now = WebApp.NowSeconds();
+        SysJob row = new SysJob();
+        string title = (name != null && name.Trim().Length > 0) ? name.Trim() : KindName(k);
+        if (title.Length > 64) { title = title.Substring(0, 64); }
+        row.name = title;
+        row.kind = k;
+        row.param = NormalizeParam(k, param != null ? param : "");
+        row.intervalSec = 0;
+        row.enabled = 1;
+        row.lastRunAt = 0;
+        row.lastOk = 0;
+        row.lastMs = 0;
+        row.lastMessage = "";
+        row.runCount = 0;
+        row.createdAt = now;
+        row.updatedAt = now;
+        int id = (int)(await fsql.Insert<SysJob>(row).ExecuteIdentityAsync());
+        if (id > 0) { Touch(); }
+        return id;
+    }
 
     /* 管理页增删改后调用：本 worker 下个 tick 重读任务表。 */
     public static void Touch() {
@@ -79,7 +158,11 @@ public class JobHost {
             for (int i = 0; i < jobs.Count; i = i + 1) {
                 SysJob j = jobs[i];
                 if (j.enabled != 1) { continue; }
-                if (now - j.lastRunAt < j.intervalSec) { continue; }
+                if (j.intervalSec <= 0) {
+                    if (j.lastRunAt > 0) { continue; }
+                } else if (now - j.lastRunAt < j.intervalSec) {
+                    continue;
+                }
                 if (dueIds == null) { dueIds = new List<int>(); }
                 dueIds.Add(j.id);
             }
@@ -116,11 +199,16 @@ public class JobHost {
         try {
             SysJob? j = await fsql.Select<SysJob>().WherePk(jobId).FirstAsync();
             if (j == null || j.enabled != 1) { return; }
-            if (now - j.lastRunAt < j.intervalSec) { return; }
-            int claimed = await Claim(fsql, j.id, j.lastRunAt, now, true);
+            bool oneShot = j.intervalSec <= 0;
+            if (oneShot) {
+                if (j.lastRunAt > 0) { return; }
+            } else if (now - j.lastRunAt < j.intervalSec) {
+                return;
+            }
+            int claimed = await Claim(fsql, j.id, j.lastRunAt, now, true, oneShot);
             if (claimed == 0) { return; }
             if (claimed != 1) { throw new Exception("任务抢单结果异常"); }
-            RefreshMirror(jobId, now);
+            RefreshMirror(jobId, now, oneShot);
             string _m = await Run(fsql, j, now);
         } catch (Exception ex) {
             Log.Error("[jobs] fire failed: " + ex.Message);
@@ -129,13 +217,13 @@ public class JobHost {
         }
     }
 
-    /* 抢单成功后把内存镜像的 lastRunAt 推到本次时间，避免下个 tick
-       重复发起注定失败的抢单 UPDATE。 */
-    public static void RefreshMirror(int jobId, long now) {
+    /* 抢单成功后把内存镜像的 lastRunAt 推到本次时间（一次性任务同时置停用），避免下个 tick 重复抢单。 */
+    public static void RefreshMirror(int jobId, long now, bool disableOneShot = false) {
         lock (jobsLock) {
             for (int i = 0; i < jobs.Count; i = i + 1) {
                 if (jobs[i].id == jobId) {
                     jobs[i].lastRunAt = now;
+                    if (disableOneShot) { jobs[i].enabled = 0; }
                 }
             }
         }
@@ -222,14 +310,14 @@ public class JobHost {
         }
     }
 
-    private static async int Claim(IZanSql fsql, int jobId, long previous, long now, bool requireEnabled) {
+    private static async int Claim(IZanSql fsql, int jobId, long previous, long now, bool requireEnabled, bool disableOnClaim = false) {
         if (previous >= now) { return 0; }
         // 抢单条件必须保留在 UPDATE 中，避免 ORM 先查候选、再按主键更新。
         ExprNode stamp = ExprNode.Binary("==", ExprNode.Member("lastRunAt"), ExprNode.Const(previous));
         UpdateQuery<SysJob> claim = fsql.Update<SysJob>()
-            .Set(a => a.lastRunAt, now)
-            .WherePk(jobId)
-            .Where(stamp);
+            .Set(a => a.lastRunAt, now);
+        if (disableOnClaim) { claim = claim.Set(a => a.enabled, 0); }
+        claim = claim.WherePk(jobId).Where(stamp);
         if (requireEnabled) { claim.WhereEq("enabled", 1); }
         return await claim.ExecuteAffrowsAsync();
     }
@@ -237,18 +325,28 @@ public class JobHost {
     /* 手动执行允许停用任务。抢单必须推进秒级时间戳，同秒不能重复认领。 */
     public static async JobRunResult RunNowResult(IZanSql fsql, SysJob j) {
         long now = WebApp.NowSeconds();
-        int claimed = await Claim(fsql, j.id, j.lastRunAt, now, false);
+        int claimed = await Claim(fsql, j.id, j.lastRunAt, now, false, false);
         if (claimed == 0) {
             return new JobRunResult(false, false, "任务状态已变更或刚刚执行，请刷新后重试");
         }
         if (claimed != 1) { throw new Exception("任务抢单结果异常"); }
-        RefreshMirror(j.id, now);
+        RefreshMirror(j.id, now, false);
         return await RunClaimed(fsql, j, now);
     }
 
-    /* kind 分发表：新增内置任务在此加一支，并在 Kinds/Known/KindName/
-       NormalizeParam 登记。fsql 供任务自行读写业务表。 */
+    /* kind 分发表：优先派发 JobHost.Register 注册的业务处理函数，再走内置 ping/log.cleanup。 */
     public static async string Execute(IZanSql fsql, SysJob j) {
+        JobHandlerFn? fn = null;
+        lock (jobsLock) {
+            JobHandlerFn found;
+            if (customHandlers.TryGetValue(j.kind, out found)) {
+                fn = found;
+            }
+        }
+        if (fn != null) {
+            string res = await fn(fsql, j);
+            return res != null ? res : "ok";
+        }
         if (j.kind == "ping") {
             return "pong @" + Convert.ToString(WebApp.NowSeconds());
         }
@@ -281,27 +379,44 @@ public class JobHost {
             + Convert.ToString(days) + " 天的日志文件";
     }
 
-    /* 表单可选择的内置任务类型。 */
+    /* 表单可选择的任务类型（内置 + 已注册自定义任务）。 */
     public static List<string> Kinds() {
         List<string> outp = new List<string>();
         outp.Add("ping");
         outp.Add("log.cleanup");
+        lock (jobsLock) {
+            for (int i = 0; i < customKinds.Count; i = i + 1) {
+                string k = customKinds[i];
+                if (k != "ping" && k != "log.cleanup") {
+                    outp.Add(k);
+                }
+            }
+        }
         return outp;
     }
 
     /* kind 是否受支持。 */
     public static bool Known(string kind) {
-        return kind == "ping" || kind == "log.cleanup";
+        if (kind == "ping" || kind == "log.cleanup") { return true; }
+        lock (jobsLock) {
+            return customHandlers.ContainsKey(kind);
+        }
     }
 
     /* 列表与表单显示用名称。 */
     public static string KindName(string kind) {
+        lock (jobsLock) {
+            string customLabel = "";
+            if (customNames.TryGetValue(kind, out customLabel) && customLabel.Length > 0) {
+                return customLabel;
+            }
+        }
         if (kind == "ping") { return "存活心跳"; }
         if (kind == "log.cleanup") { return "日志清理"; }
         return kind;
     }
 
-    /* param 的按类归一：不合法回落默认值。 */
+    /* param 的按类归一：内置 log.cleanup 钳位天数，自定义任务保留参数文本（限 128 字节）。 */
     public static string NormalizeParam(string kind, string param) {
         if (kind == "log.cleanup") {
             int days = Filter.ToInt(param, 30);
@@ -309,11 +424,15 @@ public class JobHost {
             if (days > 365) { days = 365; }
             return Convert.ToString(days);
         }
-        return "";
+        if (kind == "ping") { return ""; }
+        string p = param != null ? param.Trim() : "";
+        if (p.Length > 128) { p = p.Substring(0, 128); }
+        return p;
     }
 
     /* 间隔的人读文本。 */
     public static string IntervalText(int sec) {
+        if (sec <= 0) { return "一次性"; }
         if (sec % 86400 == 0) {
             return "每 " + Convert.ToString(sec / 86400) + " 天";
         }

@@ -249,10 +249,11 @@ public class FormPage {
                 }
                 continue;
             }
-            if (f.min > 0 && v.Length > 0 && v.Length < f.min) {
+            int charLen = Utf8CharCount(v);
+            if (f.min > 0 && charLen > 0 && charLen < f.min) {
                 return Lang.T(f.label) + "至少 " + Convert.ToString(f.min) + " 位";
             }
-            if (f.max > 0 && v.Length > f.max) {
+            if (f.max > 0 && charLen > f.max) {
                 return Lang.T(f.label) + "不能超过 " + Convert.ToString(f.max) + " 个字符";
             }
             if (f.pattern.Length > 0 && v.Length > 0 && !Regex.Matched(v, f.pattern)) {
@@ -260,6 +261,18 @@ public class FormPage {
             }
         }
         return "";
+    }
+
+    /* 零分配统计 UTF-8 字符（Unicode 码点）数量：跳过 10xxxxxx 续字节。 */
+    public static int Utf8CharCount(string s) {
+        if (s == null || s.Length == 0) { return 0; }
+        int count = 0;
+        for (int i = 0; i < s.Length; i = i + 1) {
+            if (((int)s[i] & 0xC0) != 0x80) {
+                count = count + 1;
+            }
+        }
+        return count;
     }
 
     public static bool OptAllowed(string options, string value) {
