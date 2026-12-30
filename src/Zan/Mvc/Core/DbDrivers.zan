@@ -15,6 +15,9 @@ public class DbDrivers {
 
     private static DbPool CreatePostgresPool(string sqlitePath, string host, int port,
             string name, string user, string password, string dsn, bool tls, int size) {
+        if (dsn != null && dsn.Trim().Length > 0) {
+            return PgConnector.Pool(dsn.Trim(), size);
+        }
         return PgConnector.Pool(host, port > 0 ? port : 5432, name, user, password, size);
     }
 
