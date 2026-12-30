@@ -1,12 +1,77 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Zan.Data;
 using Zan.Data.Orm;
 using Zan.Data.Sqlite;
-using Zan.Mvc.Dao.Crm;
-using Zan.Mvc.Dao.Oa;
-using Zan.Mvc.Model.Crm;
-using Zan.Mvc.Model.Oa;
+
+[Table("crm_customer")]
+class CrmCustomer {
+    [PrimaryKey, AutoIncrement]
+    public int id;
+    public int tenantId;
+    public string name = "";
+    public int level;
+}
+
+class CrmCustomerDao {
+    private IDbConnection db;
+    private IZanSql orm;
+
+    public CrmCustomerDao(IDbConnection db) {
+        this.db = db;
+        this.orm = ZanSql.FromConnection(db);
+    }
+
+    public SelectQuery<CrmCustomer> ListForTenant(int tenantId, string kw) {
+        SelectQuery<CrmCustomer> q = this.orm.Select<CrmCustomer>()
+            .WhereEq("tenantId", tenantId)
+            .OrderBySafeDesc("id");
+        if (kw != null && kw.Length > 0) {
+            q.WhereContainsOrdinal("name", kw);
+        }
+        return q;
+    }
+}
+
+[Table("oa_attach_usage")]
+class OaAttachUsage {
+    [PrimaryKey]
+    public int tenantId;
+    public long usedBytes;
+    public long updatedAt;
+}
+
+class OaAttachUsageDao {
+    private IDbConnection db;
+
+    public OaAttachUsageDao(IDbConnection db) {
+        this.db = db;
+    }
+
+    public async int TryAcquireQuota(int tenantId, long delta, long limit, long nowTs) {
+        if (delta < 0L || limit < 0L || delta > limit) { return 0; }
+        DbParams p = new DbParams();
+        p.Add(delta);
+        p.Add(nowTs);
+        p.Add(tenantId);
+        p.Add(limit - delta);
+        return await this.db.ExecuteAsync(
+            "UPDATE oa_attach_usage SET usedBytes = usedBytes + ?, updatedAt = ? "
+            + "WHERE tenantId = ? AND usedBytes <= ?", p);
+    }
+
+    public async int ReleaseQuota(int tenantId, long delta) {
+        if (delta < 0L) { return 0; }
+        DbParams p = new DbParams();
+        p.Add(delta);
+        p.Add(delta);
+        p.Add(tenantId);
+        return await this.db.ExecuteAsync(
+            "UPDATE oa_attach_usage SET usedBytes = CASE WHEN usedBytes > ? THEN usedBytes - ? ELSE 0 END "
+            + "WHERE tenantId = ?", p);
+    }
+}
 
 class Program {
     static void Check(bool ok, string label) {

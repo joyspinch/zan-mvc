@@ -1,13 +1,16 @@
 using System;
+using System.IO;
 using Zan.Data;
 using Zan.Data.Sqlite;
-using System.IO;
+using Zan.Json;
 using Zan.Web;
 using Zan.Mvc;
 using Zan.Mvc.Core;
+using Zan.Mvc.Services;
+using Zan.Mvc.Theme;
 
 /* Web MVC 压测基线的服务端：走真实框架路径——属性路由 → 编译器合成派发 →
- * AppController（请求租约）→ 视图 + 布局渲染。两个场景：
+ * AppController（请求租约）→ 主题模板渲染。两个场景：
  *   GET /bench/plain  纯模板页：布局 + 约 20 个变量 + 12 项菜单，不碰库。
  *   GET /bench/list   后台列表页：COUNT + 分页查询 20 行（1000 行表）→ 渲染。
  * 单进程、单 WebApp（不开多 worker），量的是框架每请求开销。
@@ -17,40 +20,41 @@ using Zan.Mvc.Core;
 [Custom(Authorization = CustomAuthorization.None)]
 class BenchController : AppController {
 
-    static ViewData Shell(string heading) {
-        ViewData d = new ViewData();
+    static ThemeData Shell(string heading) {
+        ThemeData d = new ThemeData();
         d.Set("title", heading + " · Bench");
         d.Set("brand", "Zan Bench");
         d.Set("heading", heading);
         d.Set("account", "bench");
         d.Set("accountName", "Bench User");
         d.Set("accountMail", "bench@example.test");
-        List<StrMap> menu = d.AddList("menu");
+        JsonValue menu = JsonValue.NewArray();
         for (int i = 0; i < 12; i = i + 1) {
-            StrMap m = new StrMap();
+            JsonValue m = JsonValue.NewObject();
             m.Set("title", "菜单项 " + Convert.ToString(i));
             m.Set("path", "/bench/item/" + Convert.ToString(i));
             m.Set("icon", "mdi:table");
             if (i == 3) { m.Set("active", "1"); }
             menu.Add(m);
         }
+        d.Set("menu", menu);
         return d;
     }
 
     [HttpGet]
     public async void Plain() {
-        ViewData d = BenchController.Shell("纯模板页");
+        ThemeData d = BenchController.Shell("纯模板页");
         d.Set("intro", "这是一个不访问数据库的页面，用来度量路由、派发与模板渲染的固定开销。");
         for (int i = 0; i < 10; i = i + 1) {
             d.Set("k" + Convert.ToString(i), "value-" + Convert.ToString(i * 7));
         }
-        this.ViewOf("Bench.Plain", d);
+        await this.ThemePage("Bench.Plain", d);
     }
 
     [HttpGet]
     public async void List() {
         IDbConnection db = await this.Conn();
-        if (db == null) { this.Fail(503, "2001", "数据库不可用"); }
+        if (db == null) { this.Fail(503, "2001", "数据库不可用"); return; }
         int page = this.InInt("page", 1);
         if (page < 1) { page = 1; }
         DbResult total = await db.QueryAsync("SELECT COUNT(*) AS n FROM bench_item WHERE status = 1");
@@ -59,12 +63,12 @@ class BenchController : AppController {
         DbResult rows = await db.QueryAsync(
             "SELECT id, title, owner, amount, created_at FROM bench_item WHERE status = 1 "
             + "ORDER BY id DESC LIMIT 20 OFFSET ?", p);
-        ViewData d = BenchController.Shell("后台列表页");
+        ThemeData d = BenchController.Shell("后台列表页");
         d.Set("total", total.GetByName(0, "n"));
         d.Set("page", Convert.ToString(page));
-        List<StrMap> items = d.AddList("rows");
+        JsonValue items = JsonValue.NewArray();
         for (int r = 0; r < rows.RowCount(); r = r + 1) {
-            StrMap row = new StrMap();
+            JsonValue row = JsonValue.NewObject();
             row.Set("id", rows.GetByName(r, "id"));
             row.Set("title", rows.GetByName(r, "title"));
             row.Set("owner", rows.GetByName(r, "owner"));
@@ -72,7 +76,8 @@ class BenchController : AppController {
             row.Set("createdAt", rows.GetByName(r, "created_at"));
             items.Add(row);
         }
-        this.ViewOf("Bench.List", d);
+        d.Set("rows", items);
+        await this.ThemePage("Bench.List", d);
     }
 }
 
@@ -117,9 +122,9 @@ class Program {
         DbContext context = DbContext.Of(pool);
         int warm = await context.Warmup(poolSize);
         AppServices.Use(new AppServices(context, null));
+        Theme.Configure(viewDir, "default");
 
         WebApp app = new WebApp("127.0.0.1", port);
-        app.Views(viewDir);
         MvcRoutes.Register(app);
         Console.WriteLine("BENCH_READY port=" + Convert.ToString(port)
             + " pool=" + Convert.ToString(poolSize) + " warm=" + Convert.ToString(warm));
