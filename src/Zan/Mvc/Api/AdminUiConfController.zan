@@ -386,7 +386,7 @@ public class AdminUiConfController : AdminController {
                     lastDash = false;
                 } else {
                     if (segStart >= 0) {
-                        sb.Append(path.Substring(segStart, i - segStart));
+                        sb.Append(new StringView((nint)path + (nint)segStart, i - segStart));
                         segStart = -1;
                     }
                     if (sb.Length > 0 && !lastDash) {
@@ -396,7 +396,7 @@ public class AdminUiConfController : AdminController {
                 }
             }
             if (segStart >= 0) {
-                sb.Append(path.Substring(segStart, path.Length - segStart));
+                sb.Append(new StringView((nint)path + (nint)segStart, path.Length - segStart));
             }
         }
         string clean = sb.ToString();

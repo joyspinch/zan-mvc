@@ -172,7 +172,7 @@ public class ColumnDraft {
             int c = snake[i] & 255;
             if (c == 95) {
                 if (segStart >= 0) {
-                    sb.Append(snake.Substring(segStart, i - segStart));
+                    sb.Append(new StringView((nint)snake + (nint)segStart, i - segStart));
                     segStart = -1;
                 }
                 up = true;
@@ -180,7 +180,7 @@ public class ColumnDraft {
             }
             if (up) {
                 if (segStart >= 0) {
-                    sb.Append(snake.Substring(segStart, i - segStart));
+                    sb.Append(new StringView((nint)snake + (nint)segStart, i - segStart));
                     segStart = -1;
                 }
                 int cb = snake[i] & 255;
@@ -192,7 +192,7 @@ public class ColumnDraft {
             }
         }
         if (segStart >= 0) {
-            sb.Append(snake.Substring(segStart, snake.Length - segStart));
+            sb.Append(new StringView((nint)snake + (nint)segStart, snake.Length - segStart));
         }
         return sb.ToString();
     }

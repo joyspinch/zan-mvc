@@ -515,13 +515,13 @@ public partial class MonitorController : AdminController {
             else if (c == 10) { rep = "\\n"; }
             else if (c == 13) { rep = " "; }
             if (rep.Length > 0) {
-                if (i > chunkStart) { sb.Append(src.Substring(chunkStart, i - chunkStart)); }
+                if (i > chunkStart) { sb.Append(new StringView((nint)src + (nint)chunkStart, i - chunkStart)); }
                 sb.Append(rep);
                 chunkStart = i + 1;
             }
         }
         if (chunkStart == 0) { return src; }
-        if (chunkStart < src.Length) { sb.Append(src.Substring(chunkStart, src.Length - chunkStart)); }
+        if (chunkStart < src.Length) { sb.Append(new StringView((nint)src + (nint)chunkStart, src.Length - chunkStart)); }
         return sb.ToString();
     }
 }
