@@ -1,0 +1,24 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class CoderTableRow {
+    public int id = 0;
+    public string tableName = "";
+    public string entityName = "";
+    public string title = "";
+    public string section = "";
+    public int pageSize = 20;
+    public string orderColumn = "id";
+    public int orderDesc = 1;
+    public string labelColumn = "";
+    public string menuIcon = "";
+    public string tabColumn = "";
+    public int exportEnabled = 0;
+    public int apiEnabled = 0;
+    public int hasCreate = 0;
+    public int hasEdit = 0;
+    public int hasDelete = 0;
+    public int menuEnabled = 0;
+    public int migrated = 0;
+    public int generatedAt = 0;
+    public int columns = 0;
+}

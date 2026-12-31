@@ -1,0 +1,20 @@
+using System.Collections.Generic;
+
+namespace Zan.Mvc.Admin.Dto;
+
+public class WikiDocDetailDto {
+    public int id = 0;
+    public int spaceId = 0;
+    public string spaceName = "";
+    public string title = "";
+    public string body = "";
+    public string bodyHtml = "";
+    public string tags = "";
+    public List<string> tagList = new List<string>();
+    public int rev = 0;
+    public int views = 0;
+    public int status = 0;
+    public int minutes = 0;
+    public string updatedBy = "";
+    public string updatedAt = "";
+}

@@ -1,0 +1,11 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class UserEditDto {
+    public int id = 0;
+    public string username = "";
+    public string nickname = "";
+    public string email = "";
+    public string mobile = "";
+    public string departmentId = "";
+    public string status = "";
+}

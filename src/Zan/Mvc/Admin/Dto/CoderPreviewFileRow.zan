@@ -1,0 +1,6 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class CoderPreviewFileRow {
+    public string name = "";
+    public string content = "";
+}

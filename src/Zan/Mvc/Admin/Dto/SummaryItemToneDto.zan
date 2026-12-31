@@ -1,0 +1,7 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class SummaryItemToneDto {
+    public string label = "";
+    public string value = "";
+    public string tone = "";
+}

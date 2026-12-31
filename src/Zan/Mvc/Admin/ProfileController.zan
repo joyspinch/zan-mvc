@@ -7,6 +7,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Core;
 using Zan.Mvc.Dao;
@@ -264,18 +265,13 @@ public class ProfileController : AdminController {
         await this.UpdateMfaAsync(me.id, 1, SettingsCrypto.Encrypt(secret), AuthUser.HashRecoveryCodesCsv(recCodes), now);
         await this.Note("开启MFA", me.username, true, "");
         StringBuilder recText = new StringBuilder();
-        JsonWriter rw = new JsonWriter();
-        rw.WriteStartObject();
-        rw.WriteProperty("mfaEnabled", true);
-        rw.WritePropertyName("recoveryCodes");
-        rw.WriteStartArray();
         for (int ri = 0; ri < recCodes.Count; ri = ri + 1) {
             if (ri > 0) { recText.Append(", "); }
             recText.Append(recCodes[ri]);
-            rw.WriteString(recCodes[ri]);
         }
-        rw.WriteEndArray();
-        rw.WriteEndObject();
-        this.Ctx().Api("0000", "双因素认证 (MFA) 已成功启用，请妥善保存应急恢复码：" + recText.ToString(), rw.ToString());
+        MfaEnabledDto dto = new MfaEnabledDto();
+        dto.mfaEnabled = true;
+        dto.recoveryCodes = recCodes;
+        this.Ctx().Api("0000", "双因素认证 (MFA) 已成功启用，请妥善保存应急恢复码：" + recText.ToString(), Json.Serialize<MfaEnabledDto>(dto));
     }
 }

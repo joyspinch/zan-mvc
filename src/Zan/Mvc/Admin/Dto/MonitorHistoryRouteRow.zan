@@ -1,0 +1,17 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class MonitorHistoryRouteRow {
+    public string method = "";
+    public string path = "";
+    public string route = "";
+    public long calls = 0;
+    public string share = "";
+    public long errors = 0;
+    public string errRate = "";
+    public string avg = "";
+    public string p95 = "";
+    public string max = "";
+    public string total = "";
+    public long frames = 0;
+    public string bytes = "";
+}

@@ -1,0 +1,9 @@
+using System.Collections.Generic;
+
+namespace Zan.Mvc.Admin.Dto;
+
+public class DeptRolesEditDto {
+    public int id = 0;
+    public string inheritChildren = "1";
+    public List<string> roleIds = new List<string>();
+}

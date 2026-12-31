@@ -9,6 +9,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Ai;
 using Zan.Mvc.Dao;
@@ -97,37 +98,35 @@ public class CoderController : AdminController {
                 }
             }
         }
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        List<CoderTableRow> outRows = new List<CoderTableRow>();
         for (int i = 0; i < rows.Count; i = i + 1) {
             SysGenTable t = rows[i];
             int cols = 0;
             colCounts.TryGetValue(t.id, out cols);
-            w.WriteStartObject();
-            w.WriteProperty("id", t.id);
-            w.WriteProperty("tableName", t.tableName);
-            w.WriteProperty("entityName", t.entityName);
-            w.WriteProperty("title", t.title);
-            w.WriteProperty("section", t.section);
-            w.WriteProperty("pageSize", t.pageSize > 0 ? t.pageSize : 20);
-            w.WriteProperty("orderColumn", t.orderColumn != null && t.orderColumn.Length > 0 ? t.orderColumn : "id");
-            w.WriteProperty("orderDesc", t.orderDesc);
-            w.WriteProperty("labelColumn", t.labelColumn == null ? "" : t.labelColumn);
-            w.WriteProperty("menuIcon", t.menuIcon == null ? "" : t.menuIcon);
-            w.WriteProperty("tabColumn", t.tabColumn == null ? "" : t.tabColumn);
-            w.WriteProperty("exportEnabled", t.exportEnabled);
-            w.WriteProperty("apiEnabled", t.apiEnabled);
-            w.WriteProperty("hasCreate", t.hasCreate);
-            w.WriteProperty("hasEdit", t.hasEdit);
-            w.WriteProperty("hasDelete", t.hasDelete);
-            w.WriteProperty("menuEnabled", t.menuEnabled);
-            w.WriteProperty("migrated", t.migrated);
-            w.WriteProperty("generatedAt", t.generatedAt);
-            w.WriteProperty("columns", cols);
-            w.WriteEndObject();
+            CoderTableRow dto = new CoderTableRow();
+            dto.id = t.id;
+            dto.tableName = t.tableName;
+            dto.entityName = t.entityName;
+            dto.title = t.title;
+            dto.section = t.section;
+            dto.pageSize = t.pageSize > 0 ? t.pageSize : 20;
+            dto.orderColumn = t.orderColumn != null && t.orderColumn.Length > 0 ? t.orderColumn : "id";
+            dto.orderDesc = t.orderDesc;
+            dto.labelColumn = t.labelColumn == null ? "" : t.labelColumn;
+            dto.menuIcon = t.menuIcon == null ? "" : t.menuIcon;
+            dto.tabColumn = t.tabColumn == null ? "" : t.tabColumn;
+            dto.exportEnabled = t.exportEnabled;
+            dto.apiEnabled = t.apiEnabled;
+            dto.hasCreate = t.hasCreate;
+            dto.hasEdit = t.hasEdit;
+            dto.hasDelete = t.hasDelete;
+            dto.menuEnabled = t.menuEnabled;
+            dto.migrated = t.migrated;
+            dto.generatedAt = t.generatedAt;
+            dto.columns = cols;
+            outRows.Add(dto);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkList<CoderTableRow>(this, outRows);
     }
 
     [HttpPost]
@@ -139,38 +138,36 @@ public class CoderController : AdminController {
         if (t == null) { this.Fail(404, "0404", "设计不存在"); return; }
         List<SysGenColumn> cols = await this.SysGenColumn
             .Where(a => a.tableId == tableId).OrderBy(a => a.sortOrder).ToListAsync();
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        List<CoderColumnRow> outRows = new List<CoderColumnRow>();
         for (int i = 0; i < cols.Count; i = i + 1) {
             SysGenColumn c = cols[i];
-            w.WriteStartObject();
-            w.WriteProperty("id", c.id);
-            w.WriteProperty("tableId", c.tableId);
-            w.WriteProperty("name", c.name);
-            w.WriteProperty("label", c.label);
-            w.WriteProperty("kind", c.kind);
-            w.WriteProperty("size", c.size);
-            w.WriteProperty("widget", c.widget);
-            w.WriteProperty("defValue", c.defValue);
-            w.WriteProperty("dictType", c.dictType);
-            w.WriteProperty("relTable", c.relTable);
-            w.WriteProperty("relValue", c.relValue);
-            w.WriteProperty("relLabel", c.relLabel);
-            w.WriteProperty("filterOp", c.filterOp.Length > 0 ? c.filterOp : "auto");
-            w.WriteProperty("listWidth", c.listWidth == null ? "" : c.listWidth);
-            w.WriteProperty("tabGroup", c.tabGroup == null ? "" : c.tabGroup);
-            w.WriteProperty("sortOrder", c.sortOrder);
-            w.WriteProperty("nullable", c.nullable);
-            w.WriteProperty("inList", c.inList);
-            w.WriteProperty("inFilter", c.inFilter);
-            w.WriteProperty("inCreate", c.inCreate);
-            w.WriteProperty("inEdit", c.inEdit);
-            w.WriteProperty("inQuick", c.inQuick);
-            w.WriteProperty("required", c.required);
-            w.WriteEndObject();
+            CoderColumnRow dto = new CoderColumnRow();
+            dto.id = c.id;
+            dto.tableId = c.tableId;
+            dto.name = c.name;
+            dto.label = c.label;
+            dto.kind = c.kind;
+            dto.size = c.size;
+            dto.widget = c.widget;
+            dto.defValue = c.defValue;
+            dto.dictType = c.dictType;
+            dto.relTable = c.relTable;
+            dto.relValue = c.relValue;
+            dto.relLabel = c.relLabel;
+            dto.filterOp = c.filterOp.Length > 0 ? c.filterOp : "auto";
+            dto.listWidth = c.listWidth == null ? "" : c.listWidth;
+            dto.tabGroup = c.tabGroup == null ? "" : c.tabGroup;
+            dto.sortOrder = c.sortOrder;
+            dto.nullable = c.nullable;
+            dto.inList = c.inList;
+            dto.inFilter = c.inFilter;
+            dto.inCreate = c.inCreate;
+            dto.inEdit = c.inEdit;
+            dto.inQuick = c.inQuick;
+            dto.required = c.required;
+            outRows.Add(dto);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkList<CoderColumnRow>(this, outRows);
     }
 
     [HttpPost]
@@ -823,28 +820,23 @@ public class CoderController : AdminController {
             }
         }
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("tableName", t.tableName);
-        w.WriteProperty("existsNote", existsNote);
-        w.WritePropertyName("files");
-        w.WriteStartArray();
-        WritePreviewFile(w, "Model (" + t.entityName + ".zan)", sources[0]);
-        WritePreviewFile(w, "Controller (" + t.entityName + "Controller.zan)", sources[1]);
-        WritePreviewFile(w, "Dao (" + t.entityName + "Dao.zan)", sources[2]);
+        CoderPreviewDto dto = new CoderPreviewDto();
+        dto.tableName = t.tableName;
+        dto.existsNote = existsNote;
+        AddPreviewFile(dto.files, "Model (" + t.entityName + ".zan)", sources[0]);
+        AddPreviewFile(dto.files, "Controller (" + t.entityName + "Controller.zan)", sources[1]);
+        AddPreviewFile(dto.files, "Dao (" + t.entityName + "Dao.zan)", sources[2]);
         if (t.apiEnabled == 1 && sources.Count > 3) {
-            WritePreviewFile(w, "Api (" + t.entityName + "ApiController.zan)", sources[3]);
+            AddPreviewFile(dto.files, "Api (" + t.entityName + "ApiController.zan)", sources[3]);
         }
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkData<CoderPreviewDto>(this, dto);
     }
 
-    private static void WritePreviewFile(JsonWriter w, string name, string content) {
-        w.WriteStartObject();
-        w.WriteProperty("name", name);
-        w.WriteProperty("content", content);
-        w.WriteEndObject();
+    private static void AddPreviewFile(List<CoderPreviewFileRow> files, string name, string content) {
+        CoderPreviewFileRow row = new CoderPreviewFileRow();
+        row.name = name;
+        row.content = content;
+        files.Add(row);
     }
 
     /* 人工确认生成模块已编译部署后置位 generatedAt：通用数据入口随 IsMenu 隐藏；再点一次恢复。 */

@@ -1,0 +1,27 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class CoderColumnRow {
+    public int id = 0;
+    public int tableId = 0;
+    public string name = "";
+    public string label = "";
+    public string kind = "";
+    public int size = 0;
+    public string widget = "";
+    public string defValue = "";
+    public string dictType = "";
+    public string relTable = "";
+    public string relValue = "";
+    public string relLabel = "";
+    public string filterOp = "";
+    public string listWidth = "";
+    public string tabGroup = "";
+    public int sortOrder = 0;
+    public int nullable = 0;
+    public int inList = 0;
+    public int inFilter = 0;
+    public int inCreate = 0;
+    public int inEdit = 0;
+    public int inQuick = 0;
+    public int required = 0;
+}

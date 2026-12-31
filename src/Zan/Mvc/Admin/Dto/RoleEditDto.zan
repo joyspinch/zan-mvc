@@ -1,0 +1,14 @@
+using System.Collections.Generic;
+
+namespace Zan.Mvc.Admin.Dto;
+
+public class RoleEditDto {
+    public int id = 0;
+    public string name = "";
+    public string code = "";
+    public int rank = 0;
+    public string status = "";
+    public string dataScope = "";
+    public string description = "";
+    public List<string> scopeDepts = new List<string>();
+}

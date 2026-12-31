@@ -8,6 +8,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Dao;
 using Zan.Mvc.Model;
@@ -192,52 +193,41 @@ public class DashboardController : AdminController {
                 .OrderByDescending(a => a.id).Take(8).ToListAsync();
         }
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("showGlobalMetrics", showGlobal);
-        w.WriteProperty("showUsersCard", showUsersCard);
-        w.WriteProperty("scopeMode", scopeMode);
-        w.WriteProperty("scopeLabel", scopeLabel);
-        w.WriteProperty("requests", totalReq);
-        w.WriteProperty("errors", totalErr);
-        w.WriteProperty("errorRate", rate);
-        w.WriteProperty("avg", showGlobal ? Fmt.Dur(avgUs) : "—");
-        w.WriteProperty("avgUs", avgUs);
-        w.WriteProperty("uptime", showGlobal ? Fmt.Uptime(uptimeMs) : "—");
-        w.WriteProperty("uptimeMs", uptimeMs);
-        w.WriteProperty("users", usersText);
-        w.WriteProperty("dbDown", dbDown);
-
-        w.WritePropertyName("stats");
-        w.WriteStartArray();
+        DashboardSummaryDto dto = new DashboardSummaryDto();
+        dto.showGlobalMetrics = showGlobal;
+        dto.showUsersCard = showUsersCard;
+        dto.scopeMode = scopeMode;
+        dto.scopeLabel = scopeLabel;
+        dto.requests = totalReq;
+        dto.errors = totalErr;
+        dto.errorRate = rate;
+        dto.avg = showGlobal ? Fmt.Dur(avgUs) : "—";
+        dto.avgUs = avgUs;
+        dto.uptime = showGlobal ? Fmt.Uptime(uptimeMs) : "—";
+        dto.uptimeMs = uptimeMs;
+        dto.users = usersText;
+        dto.dbDown = dbDown;
         for (int i = 0; i < extraKeys.Count; i = i + 1) {
             string k = extraKeys[i];
             if (k == null || k.Length == 0) { continue; }
             string v = "";
             extra.TryGetValue(k, out v);
-            w.WriteStartObject();
-            w.WriteProperty("label", k);
-            w.WriteProperty("value", v == null ? "" : v);
-            w.WriteEndObject();
+            DashboardStatRow stat = new DashboardStatRow();
+            stat.label = k;
+            stat.value = v == null ? "" : v;
+            dto.stats.Add(stat);
         }
-        w.WriteEndArray();
-
-        w.WritePropertyName("logins");
-        w.WriteStartArray();
         for (int i = 0; i < logins.Count; i = i + 1) {
             Zan.Mvc.Model.SysLoginLog r = logins[i];
-            w.WriteStartObject();
-            w.WriteProperty("id", r.id);
-            w.WriteProperty("username", r.username);
-            w.WriteProperty("ip", r.ip);
-            w.WriteProperty("ok", r.ok);
-            w.WriteProperty("reason", r.message == null ? "" : r.message);
-            w.WriteProperty("createdAt", Fmt.Stamp(r.createdAt));
-            w.WriteEndObject();
+            DashboardLoginRow lr = new DashboardLoginRow();
+            lr.id = r.id;
+            lr.username = r.username;
+            lr.ip = r.ip;
+            lr.ok = r.ok;
+            lr.reason = r.message == null ? "" : r.message;
+            lr.createdAt = Fmt.Stamp(r.createdAt);
+            dto.logins.Add(lr);
         }
-        w.WriteEndArray();
-
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkData<DashboardSummaryDto>(this, dto);
     }
 }

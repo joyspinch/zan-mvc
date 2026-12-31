@@ -1,0 +1,15 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class SharedTableRow {
+    public int id = 0;
+    public string name = "";
+    public long used = 0;
+    public long capacity = 0;
+    public string fill = "";
+    public long stride = 0;
+    public long keySize = 0;
+    public long columns = 0;
+    public string reserved = "";
+    public string resident = "";
+    public string state = "";
+}

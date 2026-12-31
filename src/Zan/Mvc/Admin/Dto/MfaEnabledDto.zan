@@ -1,0 +1,8 @@
+using System.Collections.Generic;
+
+namespace Zan.Mvc.Admin.Dto;
+
+public class MfaEnabledDto {
+    public bool mfaEnabled = true;
+    public List<string> recoveryCodes = new List<string>();
+}

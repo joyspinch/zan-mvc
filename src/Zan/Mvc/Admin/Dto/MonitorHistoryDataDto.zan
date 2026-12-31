@@ -1,0 +1,25 @@
+using System.Collections.Generic;
+
+namespace Zan.Mvc.Admin.Dto;
+
+public class MonitorHistoryDataDto {
+    public string window = "";
+    public int hours = 0;
+    public string gran = "";
+    public string by = "";
+    public string day = "";
+    public string day2 = "";
+    public string from = "";
+    public string to = "";
+    public bool dated = false;
+    public bool badDate = false;
+    public long calls = 0;
+    public long errors = 0;
+    public string errRate = "";
+    public string avgQps = "";
+    public string peakQps = "";
+    public int shown = 0;
+    public bool capped = false;
+    public List<MonitorHistoryBucketRow> rows = new List<MonitorHistoryBucketRow>();
+    public List<MonitorHistoryRouteRow> routes = new List<MonitorHistoryRouteRow>();
+}

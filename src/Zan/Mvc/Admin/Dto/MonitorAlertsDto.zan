@@ -1,0 +1,8 @@
+using System.Collections.Generic;
+
+namespace Zan.Mvc.Admin.Dto;
+
+public class MonitorAlertsDto {
+    public List<MonitorAlertItem> alerts = new List<MonitorAlertItem>();
+    public long ts = 0;
+}

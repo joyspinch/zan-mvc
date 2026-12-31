@@ -1,0 +1,11 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class MonitorDayTopRow {
+    public string req = "";
+    public long calls = 0;
+    public long errors = 0;
+    public long avg_us = 0;
+    public long p95_us = 0;
+    public long max_us = 0;
+    public long total_us = 0;
+}

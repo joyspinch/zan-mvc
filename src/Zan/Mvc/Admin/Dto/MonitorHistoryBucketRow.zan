@@ -1,0 +1,18 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class MonitorHistoryBucketRow {
+    public string bucket = "";
+    public long t = 0;
+    public long calls = 0;
+    public string qps = "";
+    public long errors = 0;
+    public string errRate = "";
+    public long avgUs = 0;
+    public string avg = "";
+    public long p95Us = 0;
+    public string p95 = "";
+    public long maxUs = 0;
+    public string max = "";
+    public long frames = 0;
+    public string bytes = "";
+}

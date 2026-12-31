@@ -86,13 +86,7 @@ public class LoginController : AdminController {
 
         string redirect = OemBrand.WithCompanyQuery(
             Boot.SpaUrl(), OemBrand.LoopbackCompany(ts, this.In("company")));
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("token", token);
-        w.WriteProperty("redirect", redirect);
-        w.WriteProperty("tenantId", tenantId);
-        w.WriteEndObject();
-        this.Ctx().Api(Codes.Ok, "ok", w.ToString());
+        this.Ctx().Api(Codes.Ok, "ok", Json.Obj("token", token, "redirect", redirect, "tenantId", tenantId));
     }
 
     private async Task RecordLogin(int tenantId, string user, int userId, bool ok, string message) {

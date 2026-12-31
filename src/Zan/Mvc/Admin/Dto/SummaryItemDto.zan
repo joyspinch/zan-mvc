@@ -1,0 +1,6 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class SummaryItemDto {
+    public string label = "";
+    public string value = "";
+}

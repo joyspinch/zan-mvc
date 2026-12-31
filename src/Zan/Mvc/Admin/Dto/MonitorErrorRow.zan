@@ -1,0 +1,8 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class MonitorErrorRow {
+    public long id = 0;
+    public string ts = "";
+    public string origin = "";
+    public string detail = "";
+}

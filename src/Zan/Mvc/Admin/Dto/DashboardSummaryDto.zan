@@ -1,0 +1,21 @@
+using System.Collections.Generic;
+
+namespace Zan.Mvc.Admin.Dto;
+
+public class DashboardSummaryDto {
+    public bool showGlobalMetrics = false;
+    public bool showUsersCard = false;
+    public string scopeMode = "";
+    public string scopeLabel = "";
+    public long requests = 0;
+    public long errors = 0;
+    public string errorRate = "";
+    public string avg = "";
+    public long avgUs = 0;
+    public string uptime = "";
+    public long uptimeMs = 0;
+    public string users = "";
+    public bool dbDown = false;
+    public List<DashboardStatRow> stats = new List<DashboardStatRow>();
+    public List<DashboardLoginRow> logins = new List<DashboardLoginRow>();
+}

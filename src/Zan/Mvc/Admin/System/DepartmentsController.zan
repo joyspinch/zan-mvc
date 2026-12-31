@@ -205,36 +205,37 @@ public class DepartmentsController : AdminController {
         }
         Dictionary<int, string> memberRoles = SysUserRoleDao.BuildRoleTextMap(held, roleNames, "—");
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("Count", staff.Count);
-        w.WriteProperty("count", staff.Count);
-        w.WriteProperty("total", staff.Count);
-        w.WritePropertyName("Summary");
-        w.WriteStartArray();
-        AdminUiProtocol.WriteSummaryItem(w, "当前部门", picked.name, "info");
-        AdminUiProtocol.WriteSummaryItem(w, "部门编码", Fmt.Dash(picked.code), "default");
-        AdminUiProtocol.WriteSummaryItem(w, "继承角色", deptRoleText.Length > 0 ? deptRoleText.ToString() : "无", "warning");
-        AdminUiProtocol.WriteSummaryItem(w, "成员数", Convert.ToString(staff.Count), "success");
-        w.WriteEndArray();
-        List<DeptMemberRow> outStaff = new List<DeptMemberRow>();
+        DeptMemberListDto dto = new DeptMemberListDto();
+        dto.Count = staff.Count;
+        dto.count = staff.Count;
+        dto.total = staff.Count;
+        AddDeptSummary(dto.Summary, "当前部门", picked.name, "info");
+        AddDeptSummary(dto.Summary, "部门编码", Fmt.Dash(picked.code), "default");
+        AddDeptSummary(dto.Summary, "继承角色", deptRoleText.Length > 0 ? deptRoleText.ToString() : "无", "warning");
+        AddDeptSummary(dto.Summary, "成员数", Convert.ToString(staff.Count), "success");
         for (int i = 0; i < staff.Count; i = i + 1) {
             SysUser u = staff[i];
             string names = "";
             memberRoles.TryGetValue(u.id, out names);
-            DeptMemberRow dto = new DeptMemberRow();
-            dto.id = u.id;
-            dto.username = u.username;
-            dto.nickname = u.nickname;
-            dto.email = u.email;
-            dto.mobile = u.mobile;
-            dto.roles = names.Length > 0 ? names : "—";
-            dto.status = Convert.ToString(u.status);
-            outStaff.Add(dto);
+            DeptMemberRow row = new DeptMemberRow();
+            row.id = u.id;
+            row.username = u.username;
+            row.nickname = u.nickname;
+            row.email = u.email;
+            row.mobile = u.mobile;
+            row.roles = names.Length > 0 ? names : "—";
+            row.status = Convert.ToString(u.status);
+            dto.data.Add(row);
         }
-        AdminUiProtocol.WriteEntityArray<DeptMemberRow>(w, "data", outStaff);
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkData<DeptMemberListDto>(this, dto);
+    }
+
+    private static void AddDeptSummary(List<SummaryItemToneDto> items, string label, string value, string tone) {
+        SummaryItemToneDto s = new SummaryItemToneDto();
+        s.label = label;
+        s.value = value;
+        s.tone = tone;
+        items.Add(s);
     }
 
     [HttpPost]
@@ -306,18 +307,13 @@ public class DepartmentsController : AdminController {
             }
             inheritVal = anyInherit ? "1" : "0";
         }
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("id", dept.id);
-        w.WriteProperty("inheritChildren", inheritVal);
-        w.WritePropertyName("roleIds");
-        w.WriteStartArray();
+        DeptRolesEditDto dto = new DeptRolesEditDto();
+        dto.id = dept.id;
+        dto.inheritChildren = inheritVal;
         for (int i = 0; i < mine.Count; i = i + 1) {
-            w.WriteString(Convert.ToString(mine[i].roleId));
+            dto.roleIds.Add(Convert.ToString(mine[i].roleId));
         }
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkData<DeptRolesEditDto>(this, dto);
     }
 
     [HttpPost]

@@ -1,0 +1,12 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class WikiRevisionDetailDto {
+    public int id = 0;
+    public string title = "";
+    public int rev = 0;
+    public string editor = "";
+    public string createdAt = "";
+    public string note = "";
+    public string body = "";
+    public string bodyHtml = "";
+}

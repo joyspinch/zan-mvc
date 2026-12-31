@@ -6,6 +6,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Core;
 using Zan.Mvc.Services;
@@ -97,23 +98,21 @@ public partial class MonitorController : AdminController {
         int end = start + q.Limit();
         if (end > total) { end = total; }
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        List<MonitorSqlRow> outRows = new List<MonitorSqlRow>();
         for (int i = start; i < end; i = i + 1) {
             MetricSql e = matched[i];
-            w.WriteStartObject();
-            w.WriteProperty("id", i + 1);
-            w.WriteProperty("sql", e.sql);
-            w.WriteProperty("calls", e.calls);
-            w.WriteProperty("slow", e.slow);
-            w.WriteProperty("slowRate", Rate(e.slow, e.calls));
-            w.WriteProperty("avg", Fmt.Dur(Avg(e.totalUs, e.calls)));
-            w.WriteProperty("max", Fmt.Dur(e.maxUs));
-            w.WriteProperty("total", Fmt.Dur(e.totalUs));
-            w.WriteEndObject();
+            MonitorSqlRow dto = new MonitorSqlRow();
+            dto.id = i + 1;
+            dto.sql = e.sql;
+            dto.calls = e.calls;
+            dto.slow = e.slow;
+            dto.slowRate = Rate(e.slow, e.calls);
+            dto.avg = Fmt.Dur(Avg(e.totalUs, e.calls));
+            dto.max = Fmt.Dur(e.maxUs);
+            dto.total = Fmt.Dur(e.totalUs);
+            outRows.Add(dto);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.WriteListData(this, total, w.ToString());
+        AdminUiProtocol.WriteListData<MonitorSqlRow>(this, total, outRows);
     }
 
     /* SQL 详情 JSON：从当前窗口查找已保存模板，不回显任意输入。 */
@@ -209,19 +208,14 @@ public partial class MonitorController : AdminController {
                 }
             }
         }
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WritePropertyName("alerts");
-        w.WriteStartArray();
+        MonitorAlertsDto dto = new MonitorAlertsDto();
         for (int i = 0; i < alerts.Count; i = i + 1) {
-            w.WriteStartObject();
-            w.WriteProperty("msg", alerts[i]);
-            w.WriteEndObject();
+            MonitorAlertItem item = new MonitorAlertItem();
+            item.msg = alerts[i];
+            dto.alerts.Add(item);
         }
-        w.WriteEndArray();
-        w.WriteProperty("ts", (long)WebApp.NowSeconds());
-        w.WriteEndObject();
-        this.Json(w.ToString());
+        dto.ts = (long)WebApp.NowSeconds();
+        this.Json(Json.Serialize<MonitorAlertsDto>(dto));
     }
 
     /* 本进程映射的共享内存（纯 JSON 表格协议） */
@@ -259,10 +253,7 @@ public partial class MonitorController : AdminController {
         w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
         w.EndArr();
-        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
-
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndTableConf(this, w);
     }
 
     [HttpPost]
@@ -277,8 +268,8 @@ public partial class MonitorController : AdminController {
         int pressure = 0;
         int n = SharedTable.OpenCount();
 
-        JsonWriter rows = new JsonWriter();
-        rows.WriteStartArray();
+        SharedTableListDto dto = new SharedTableListDto();
+        dto.total = n;
         for (int i = 0; i < n; i = i + 1) {
             long res = SharedTable.OpenStat(i, SharedTable.STAT_RESERVED);
             long live = SharedTable.OpenStat(i, SharedTable.STAT_RESIDENT);
@@ -292,31 +283,32 @@ public partial class MonitorController : AdminController {
             reserved = reserved + res;
             if (live >= 0) { resident = resident + live; }
 
-            rows.WriteStartObject();
-            rows.WriteProperty("id", i + 1);
-            rows.WriteProperty("name", SharedTable.OpenLabel(i));
-            rows.WriteProperty("used", used);
-            rows.WriteProperty("capacity", cap);
-            rows.WriteProperty("fill", Rate(used, cap));
-            rows.WriteProperty("stride", SharedTable.OpenStat(i, SharedTable.STAT_ROW_STRIDE));
-            rows.WriteProperty("keySize", SharedTable.OpenStat(i, SharedTable.STAT_KEY_SIZE));
-            rows.WriteProperty("columns", SharedTable.OpenStat(i, SharedTable.STAT_COLUMNS));
-            rows.WriteProperty("reserved", Fmt.Bytes(res));
-            rows.WriteProperty("resident", Fmt.Bytes(live));
-            rows.WriteProperty("state", state);
-            rows.WriteEndObject();
+            SharedTableRow row = new SharedTableRow();
+            row.id = i + 1;
+            row.name = SharedTable.OpenLabel(i);
+            row.used = used;
+            row.capacity = cap;
+            row.fill = Rate(used, cap);
+            row.stride = SharedTable.OpenStat(i, SharedTable.STAT_ROW_STRIDE);
+            row.keySize = SharedTable.OpenStat(i, SharedTable.STAT_KEY_SIZE);
+            row.columns = SharedTable.OpenStat(i, SharedTable.STAT_COLUMNS);
+            row.reserved = Fmt.Bytes(res);
+            row.resident = Fmt.Bytes(live);
+            row.state = state;
+            dto.data.Add(row);
         }
-        rows.WriteEndArray();
+        AddSummaryItem(dto.Summary, "映射表数", Convert.ToString(n));
+        AddSummaryItem(dto.Summary, "总填充率", Rate(usedTotal, capacityTotal));
+        AddSummaryItem(dto.Summary, "预留空间", Fmt.Bytes(reserved));
+        AddSummaryItem(dto.Summary, "实际驻留", Fmt.Bytes(resident));
+        AddSummaryItem(dto.Summary, "高压表", Convert.ToString(pressure));
+        AdminUiProtocol.OkData<SharedTableListDto>(this, dto);
+    }
 
-        JsonWriter sum = new JsonWriter();
-        sum.WriteStartArray();
-        AdminUiProtocol.WriteSummaryItem(sum, "映射表数", Convert.ToString(n));
-        AdminUiProtocol.WriteSummaryItem(sum, "总填充率", Rate(usedTotal, capacityTotal));
-        AdminUiProtocol.WriteSummaryItem(sum, "预留空间", Fmt.Bytes(reserved));
-        AdminUiProtocol.WriteSummaryItem(sum, "实际驻留", Fmt.Bytes(resident));
-        AdminUiProtocol.WriteSummaryItem(sum, "高压表", Convert.ToString(pressure));
-        sum.WriteEndArray();
-
-        AdminUiProtocol.Ok(this, "total", n, "data", Json.Raw(rows.ToString()), "Summary", Json.Raw(sum.ToString()));
+    private static void AddSummaryItem(List<SummaryItemDto> items, string label, string value) {
+        SummaryItemDto s = new SummaryItemDto();
+        s.label = label;
+        s.value = value;
+        items.Add(s);
     }
 }

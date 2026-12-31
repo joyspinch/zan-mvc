@@ -5,6 +5,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Services;
 using Zan.Mvc.View;
@@ -79,74 +80,63 @@ public partial class MonitorController : AdminController {
 
         string label = WindowLabel(win);
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("window", label);
-        w.WriteProperty("hours", win.hours);
-        w.WriteProperty("gran", gran);
-        w.WriteProperty("by", by);
-        w.WriteProperty("day", win.day);
-        w.WriteProperty("day2", win.day2);
-        w.WriteProperty("from", Fmt.Stamp(from));
-        w.WriteProperty("to", Fmt.Stamp(to));
-        w.WriteProperty("dated", win.dated);
-        w.WriteProperty("badDate", win.invalid);
-        w.WriteProperty("calls", calls);
-        w.WriteProperty("errors", errors);
-        w.WriteProperty("errRate", Rate(errors, calls));
-        w.WriteProperty("avgQps", Tenths(windowQps10));
-        w.WriteProperty("peakQps", Tenths(peakQps10));
-        w.WriteProperty("shown", rows.Count);
-        w.WriteProperty("capped", rows.Count >= MaxRows);
-
-        w.WritePropertyName("rows");
-        w.WriteStartArray();
+        MonitorHistoryDataDto dto = new MonitorHistoryDataDto();
+        dto.window = label;
+        dto.hours = win.hours;
+        dto.gran = gran;
+        dto.by = by;
+        dto.day = win.day;
+        dto.day2 = win.day2;
+        dto.from = Fmt.Stamp(from);
+        dto.to = Fmt.Stamp(to);
+        dto.dated = win.dated;
+        dto.badDate = win.invalid;
+        dto.calls = calls;
+        dto.errors = errors;
+        dto.errRate = Rate(errors, calls);
+        dto.avgQps = Tenths(windowQps10);
+        dto.peakQps = Tenths(peakQps10);
+        dto.shown = rows.Count;
+        dto.capped = rows.Count >= MaxRows;
         for (int i = 0; i < rows.Count; i = i + 1) {
             MetricMinute b = rows[i];
             long qps10 = b.calls * 10 / step;
-            w.WriteStartObject();
-            w.WriteProperty("bucket", BucketLabel(b.minute, gran));
-            w.WriteProperty("t", b.minute);
-            w.WriteProperty("calls", b.calls);
-            w.WriteProperty("qps", Tenths(qps10));
-            w.WriteProperty("errors", b.errors);
-            w.WriteProperty("errRate", Rate(b.errors, b.calls));
-            w.WriteProperty("avgUs", Avg(b.totalUs, b.calls));
-            w.WriteProperty("avg", Fmt.Dur(Avg(b.totalUs, b.calls)));
-            w.WriteProperty("p95Us", b.p95Us);
-            w.WriteProperty("p95", Fmt.Dur(b.p95Us));
-            w.WriteProperty("maxUs", b.maxUs);
-            w.WriteProperty("max", Fmt.Dur(b.maxUs));
-            w.WriteProperty("frames", b.frames);
-            w.WriteProperty("bytes", Fmt.Bytes(b.bytes));
-            w.WriteEndObject();
+            MonitorHistoryBucketRow br = new MonitorHistoryBucketRow();
+            br.bucket = BucketLabel(b.minute, gran);
+            br.t = b.minute;
+            br.calls = b.calls;
+            br.qps = Tenths(qps10);
+            br.errors = b.errors;
+            br.errRate = Rate(b.errors, b.calls);
+            br.avgUs = Avg(b.totalUs, b.calls);
+            br.avg = Fmt.Dur(br.avgUs);
+            br.p95Us = b.p95Us;
+            br.p95 = Fmt.Dur(b.p95Us);
+            br.maxUs = b.maxUs;
+            br.max = Fmt.Dur(b.maxUs);
+            br.frames = b.frames;
+            br.bytes = Fmt.Bytes(b.bytes);
+            dto.rows.Add(br);
         }
-        w.WriteEndArray();
-
-        w.WritePropertyName("routes");
-        w.WriteStartArray();
         for (int i = 0; i < tops.Count; i = i + 1) {
             MetricMinute b = tops[i];
-            w.WriteStartObject();
-            w.WriteProperty("method", b.method);
-            w.WriteProperty("path", b.path);
-            w.WriteProperty("route", b.method + " " + b.path);
-            w.WriteProperty("calls", b.calls);
-            w.WriteProperty("share", Rate(b.calls, calls));
-            w.WriteProperty("errors", b.errors);
-            w.WriteProperty("errRate", Rate(b.errors, b.calls));
-            w.WriteProperty("avg", Fmt.Dur(Avg(b.totalUs, b.calls)));
-            w.WriteProperty("p95", Fmt.Dur(b.p95Us));
-            w.WriteProperty("max", Fmt.Dur(b.maxUs));
-            w.WriteProperty("total", Fmt.Dur(b.totalUs));
-            w.WriteProperty("frames", b.frames);
-            w.WriteProperty("bytes", Fmt.Bytes(b.bytes));
-            w.WriteEndObject();
+            MonitorHistoryRouteRow rr = new MonitorHistoryRouteRow();
+            rr.method = b.method;
+            rr.path = b.path;
+            rr.route = b.method + " " + b.path;
+            rr.calls = b.calls;
+            rr.share = Rate(b.calls, calls);
+            rr.errors = b.errors;
+            rr.errRate = Rate(b.errors, b.calls);
+            rr.avg = Fmt.Dur(Avg(b.totalUs, b.calls));
+            rr.p95 = Fmt.Dur(b.p95Us);
+            rr.max = Fmt.Dur(b.maxUs);
+            rr.total = Fmt.Dur(b.totalUs);
+            rr.frames = b.frames;
+            rr.bytes = Fmt.Bytes(b.bytes);
+            dto.routes.Add(rr);
         }
-        w.WriteEndArray();
-
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkData<MonitorHistoryDataDto>(this, dto);
     }
 
     /* 与屏同窗的文件导出；受同条行数上限约束，一次请求无法拉出整库。 */
@@ -290,18 +280,16 @@ public partial class MonitorController : AdminController {
         int end = start + q.Limit();
         if (end > total) { end = total; }
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        List<MonitorErrorRow> outRows = new List<MonitorErrorRow>();
         for (int i = start; i < end; i = i + 1) {
             MetricError e = matched[i];
-            w.WriteStartObject();
-            w.WriteProperty("id", e.id);
-            w.WriteProperty("ts", Fmt.Stamp(e.ts));
-            w.WriteProperty("origin", e.origin);
-            w.WriteProperty("detail", e.detail);
-            w.WriteEndObject();
+            MonitorErrorRow dto = new MonitorErrorRow();
+            dto.id = e.id;
+            dto.ts = Fmt.Stamp(e.ts);
+            dto.origin = e.origin;
+            dto.detail = e.detail;
+            outRows.Add(dto);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.WriteListData(this, total, w.ToString());
+        AdminUiProtocol.WriteListData<MonitorErrorRow>(this, total, outRows);
     }
 }

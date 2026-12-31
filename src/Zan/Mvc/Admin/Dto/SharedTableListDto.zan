@@ -1,0 +1,9 @@
+using System.Collections.Generic;
+
+namespace Zan.Mvc.Admin.Dto;
+
+public class SharedTableListDto {
+    public int total = 0;
+    public List<SharedTableRow> data = new List<SharedTableRow>();
+    public List<SummaryItemDto> Summary = new List<SummaryItemDto>();
+}

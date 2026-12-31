@@ -10,6 +10,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Core;
 using Zan.Mvc.Model;
@@ -237,49 +238,40 @@ public partial class MonitorController : AdminController {
             "", "", DayStep, MaxRows);
         rows = FillGaps(rows, from, to, DayStep);
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("day", Fmt.Day(from));
-        w.WriteProperty("from", from);
-        w.WriteProperty("as_of", to);
-        w.WriteProperty("step", DayStep);
-        w.WriteProperty("calls", tot.calls);
-        w.WriteProperty("errors", tot.errors);
-        w.WriteProperty("avg_us", Avg(tot.totalUs, tot.calls));
-        w.WriteProperty("max_us", tot.maxUs);
-        w.WriteProperty("total_us", tot.totalUs);
-        w.WriteProperty("frames", tot.frames);
-        w.WriteProperty("bytes", tot.bytes);
+        MonitorDayDto dto = new MonitorDayDto();
+        dto.day = Fmt.Day(from);
+        dto.from = from;
+        dto.as_of = to;
+        dto.step = DayStep;
+        dto.calls = tot.calls;
+        dto.errors = tot.errors;
+        dto.avg_us = Avg(tot.totalUs, tot.calls);
+        dto.max_us = tot.maxUs;
+        dto.total_us = tot.totalUs;
+        dto.frames = tot.frames;
+        dto.bytes = tot.bytes;
 
         /* 最旧在前：图表 x 轴正向。 */
-        w.WritePropertyName("points");
-        w.WriteStartArray();
         for (int i = rows.Count - 1; i >= 0; i = i - 1) {
             MetricMinute b = rows[i];
-            w.WriteStartObject();
-            w.WriteProperty("t", b.minute);
-            w.WriteProperty("calls", b.calls);
-            w.WriteProperty("errors", b.errors);
-            w.WriteProperty("avg_us", Avg(b.totalUs, b.calls));
-            w.WriteProperty("p95_us", b.p95Us);
-            w.WriteProperty("max_us", b.maxUs);
-            w.WriteEndObject();
+            MonitorDayPointRow pt = new MonitorDayPointRow();
+            pt.t = b.minute;
+            pt.calls = b.calls;
+            pt.errors = b.errors;
+            pt.avg_us = Avg(b.totalUs, b.calls);
+            pt.p95_us = b.p95Us;
+            pt.max_us = b.maxUs;
+            dto.points.Add(pt);
         }
-        w.WriteEndArray();
 
-        w.WritePropertyName("top");
-        w.WriteStartArray();
         Dictionary<string,int> seen = new Dictionary<string,int>();
-        await AppendDayTop(w, seen, from, to, "calls");
-        await AppendDayTop(w, seen, from, to, "time");
-        w.WriteEndArray();
-
-        w.WriteEndObject();
-        return w.ToString();
+        await AppendDayTop(dto.top, seen, from, to, "calls");
+        await AppendDayTop(dto.top, seen, from, to, "time");
+        return Json.Serialize<MonitorDayDto>(dto);
     }
 
     /* 当日各接口一行，供操作员按所问列排序；按调用量与耗时两套排序合并取 top——吞吐最多者常非耗时最多者，单排序会隐藏另一端的领先者。 */
-    static async void AppendDayTop(JsonWriter w, Dictionary<string,int> seen,
+    static async void AppendDayTop(List<MonitorDayTopRow> outTop, Dictionary<string,int> seen,
             long from, long to, string rank) {
         List<MetricMinute> tops = await MetricsStore.RouteTotalsBy(from, to,
             "", "", DayRoutes, rank);
@@ -288,15 +280,15 @@ public partial class MonitorController : AdminController {
             string req = b.method + " " + b.path;
             if (seen.ContainsKey(req)) { continue; }
             seen[req] = 1;
-            w.WriteStartObject();
-            w.WriteProperty("req", req);
-            w.WriteProperty("calls", b.calls);
-            w.WriteProperty("errors", b.errors);
-            w.WriteProperty("avg_us", Avg(b.totalUs, b.calls));
-            w.WriteProperty("p95_us", b.p95Us);
-            w.WriteProperty("max_us", b.maxUs);
-            w.WriteProperty("total_us", b.totalUs);
-            w.WriteEndObject();
+            MonitorDayTopRow row = new MonitorDayTopRow();
+            row.req = req;
+            row.calls = b.calls;
+            row.errors = b.errors;
+            row.avg_us = Avg(b.totalUs, b.calls);
+            row.p95_us = b.p95Us;
+            row.max_us = b.maxUs;
+            row.total_us = b.totalUs;
+            outTop.Add(row);
         }
     }
 

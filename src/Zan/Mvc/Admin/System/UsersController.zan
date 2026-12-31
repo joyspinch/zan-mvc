@@ -182,6 +182,18 @@ public class UsersController : AdminController {
         int id = this.InInt("id", 0);
         SysUser u = await this.Reach(id);
         await this.EnsureManageableUser(u);
+        if (!CrudExtensions.Has("sys_user")) {
+            UserEditDto dto = new UserEditDto();
+            dto.id = u.id;
+            dto.username = u.username;
+            dto.nickname = u.nickname;
+            dto.email = u.email;
+            dto.mobile = u.mobile;
+            dto.departmentId = Convert.ToString(u.departmentId);
+            dto.status = Convert.ToString(u.status);
+            AdminUiProtocol.OkData<UserEditDto>(this, dto);
+            return;
+        }
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
         w.WriteProperty("id", u.id);
@@ -261,16 +273,12 @@ public class UsersController : AdminController {
         SysUser u = await this.Reach(id);
         await this.EnsureManageableUser(u);
         List<SysUserRole> mine = await new SysUserRoleDao(this.Held()).Where(a => a.userId == u.id).ToListAsync();
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("id", u.id);
-        w.Arr("roleIds");
+        UserRolesEditDto dto = new UserRolesEditDto();
+        dto.id = u.id;
         for (int i = 0; i < mine.Count; i = i + 1) {
-            w.WriteString(Convert.ToString(mine[i].roleId));
+            dto.roleIds.Add(Convert.ToString(mine[i].roleId));
         }
-        w.EndArr();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkData<UserRolesEditDto>(this, dto);
     }
 
     [HttpPut]

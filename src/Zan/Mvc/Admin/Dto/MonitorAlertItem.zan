@@ -1,0 +1,5 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class MonitorAlertItem {
+    public string msg = "";
+}

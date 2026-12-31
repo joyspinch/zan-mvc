@@ -1,0 +1,12 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class MonitorSqlRow {
+    public int id = 0;
+    public string sql = "";
+    public long calls = 0;
+    public long slow = 0;
+    public string slowRate = "";
+    public string avg = "";
+    public string max = "";
+    public string total = "";
+}

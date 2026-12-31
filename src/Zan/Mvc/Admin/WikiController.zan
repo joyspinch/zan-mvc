@@ -188,29 +188,22 @@ public class WikiController : AdminController {
         }
         List<string> labels = Prose.Tags(g.tags);
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("id", g.id);
-        w.WriteProperty("spaceId", g.spaceId);
-        w.WriteProperty("spaceName", s != null ? s.name : "");
-        w.WriteProperty("title", g.title);
-        w.WriteProperty("body", g.body);
-        w.WriteProperty("bodyHtml", MarkdownLite.Html(g.body));
-        w.WriteProperty("tags", g.tags);
-        w.WritePropertyName("tagList");
-        w.WriteStartArray();
-        for (int i = 0; i < labels.Count; i = i + 1) {
-            w.WriteString(labels[i]);
-        }
-        w.WriteEndArray();
-        w.WriteProperty("rev", g.rev);
-        w.WriteProperty("views", views);
-        w.WriteProperty("status", g.status);
-        w.WriteProperty("minutes", Prose.Minutes(g.body));
-        w.WriteProperty("updatedBy", g.updatedBy);
-        w.WriteProperty("updatedAt", Fmt.Stamp(g.updatedAt));
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        WikiDocDetailDto dto = new WikiDocDetailDto();
+        dto.id = g.id;
+        dto.spaceId = g.spaceId;
+        dto.spaceName = s != null ? s.name : "";
+        dto.title = g.title;
+        dto.body = g.body;
+        dto.bodyHtml = MarkdownLite.Html(g.body);
+        dto.tags = g.tags;
+        dto.tagList = labels;
+        dto.rev = g.rev;
+        dto.views = views;
+        dto.status = g.status;
+        dto.minutes = Prose.Minutes(g.body);
+        dto.updatedBy = g.updatedBy;
+        dto.updatedAt = Fmt.Stamp(g.updatedAt);
+        AdminUiProtocol.OkData<WikiDocDetailDto>(this, dto);
     }
 
     [HttpPost]
@@ -381,27 +374,23 @@ public class WikiController : AdminController {
             .Where(a => a.tenantId == tid && a.docId == id)
             .OrderByDescending(a => a.rev).ToListAsync();
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("id", g.id);
-        w.WriteProperty("title", g.title);
-        w.WriteProperty("rev", g.rev);
-        w.WriteProperty("canRollback", canUp);
-        List<WikiRevisionRow> outRevs = new List<WikiRevisionRow>();
+        WikiHistoryDto dto = new WikiHistoryDto();
+        dto.id = g.id;
+        dto.title = g.title;
+        dto.rev = g.rev;
+        dto.canRollback = canUp;
         for (int i = 0; i < rows.Count; i = i + 1) {
             SysWikiRevision r = rows[i];
-            WikiRevisionRow dto = new WikiRevisionRow();
-            dto.rev = r.rev;
-            dto.title = r.title;
-            dto.note = r.note;
-            dto.editor = r.editor;
-            dto.createdAt = Fmt.Stamp(r.createdAt);
-            dto.current = r.rev == g.rev;
-            outRevs.Add(dto);
+            WikiRevisionRow row = new WikiRevisionRow();
+            row.rev = r.rev;
+            row.title = r.title;
+            row.note = r.note;
+            row.editor = r.editor;
+            row.createdAt = Fmt.Stamp(r.createdAt);
+            row.current = r.rev == g.rev;
+            dto.revisions.Add(row);
         }
-        AdminUiProtocol.WriteEntityArray<WikiRevisionRow>(w, "revisions", outRevs);
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkData<WikiHistoryDto>(this, dto);
     }
 
     [HttpPost]
@@ -418,18 +407,16 @@ public class WikiController : AdminController {
         SysWikiRevision r = await this.LoadRevisionAsync(tid, id, rev);
         if (r == null) { return; }
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("id", id);
-        w.WriteProperty("title", r.title);
-        w.WriteProperty("rev", rev);
-        w.WriteProperty("editor", r.editor);
-        w.WriteProperty("createdAt", Fmt.Stamp(r.createdAt));
-        w.WriteProperty("note", r.note);
-        w.WriteProperty("body", r.body);
-        w.WriteProperty("bodyHtml", MarkdownLite.Html(r.body));
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        WikiRevisionDetailDto dto = new WikiRevisionDetailDto();
+        dto.id = id;
+        dto.title = r.title;
+        dto.rev = rev;
+        dto.editor = r.editor;
+        dto.createdAt = Fmt.Stamp(r.createdAt);
+        dto.note = r.note;
+        dto.body = r.body;
+        dto.bodyHtml = MarkdownLite.Html(r.body);
+        AdminUiProtocol.OkData<WikiRevisionDetailDto>(this, dto);
     }
 
     /* 回滚 = 以历史版本内容新建一个版本，历史不被改写。 */

@@ -1,0 +1,11 @@
+using System.Collections.Generic;
+
+namespace Zan.Mvc.Admin.Dto;
+
+public class DeptMemberListDto {
+    public int Count = 0;
+    public int count = 0;
+    public int total = 0;
+    public List<SummaryItemToneDto> Summary = new List<SummaryItemToneDto>();
+    public List<DeptMemberRow> data = new List<DeptMemberRow>();
+}

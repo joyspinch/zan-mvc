@@ -1,0 +1,9 @@
+using System.Collections.Generic;
+
+namespace Zan.Mvc.Admin.Dto;
+
+public class CoderPreviewDto {
+    public string tableName = "";
+    public string existsNote = "";
+    public List<CoderPreviewFileRow> files = new List<CoderPreviewFileRow>();
+}

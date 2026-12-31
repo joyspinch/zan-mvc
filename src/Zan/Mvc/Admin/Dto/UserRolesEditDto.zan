@@ -1,0 +1,8 @@
+using System.Collections.Generic;
+
+namespace Zan.Mvc.Admin.Dto;
+
+public class UserRolesEditDto {
+    public int id = 0;
+    public List<string> roleIds = new List<string>();
+}

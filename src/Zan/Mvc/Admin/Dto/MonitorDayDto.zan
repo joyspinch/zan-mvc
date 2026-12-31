@@ -1,0 +1,19 @@
+using System.Collections.Generic;
+
+namespace Zan.Mvc.Admin.Dto;
+
+public class MonitorDayDto {
+    public string day = "";
+    public long from = 0;
+    public long as_of = 0;
+    public long step = 0;
+    public long calls = 0;
+    public long errors = 0;
+    public long avg_us = 0;
+    public long max_us = 0;
+    public long total_us = 0;
+    public long frames = 0;
+    public long bytes = 0;
+    public List<MonitorDayPointRow> points = new List<MonitorDayPointRow>();
+    public List<MonitorDayTopRow> top = new List<MonitorDayTopRow>();
+}

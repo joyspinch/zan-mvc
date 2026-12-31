@@ -127,24 +127,19 @@ public class RolesController : AdminController {
         string picked = Fmt.Text(r.scopeDepts, "");
         List<SysDepartment> depts = await new SysDepartmentDao(this.Held()).AllInTenant(this.TenantId());
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("id", r.id);
-        w.WriteProperty("name", r.name);
-        w.WriteProperty("code", r.code);
-        w.WriteProperty("rank", r.rank);
-        w.WriteProperty("status", Convert.ToString(r.status));
-        w.WriteProperty("dataScope", Convert.ToString(scope));
-        w.WriteProperty("description", r.description);
-        w.WritePropertyName("scopeDepts");
-        w.WriteStartArray();
+        RoleEditDto dto = new RoleEditDto();
+        dto.id = r.id;
+        dto.name = r.name;
+        dto.code = r.code;
+        dto.rank = r.rank;
+        dto.status = Convert.ToString(r.status);
+        dto.dataScope = Convert.ToString(scope);
+        dto.description = r.description;
         for (int i = 0; i < depts.Count; i = i + 1) {
             string did = Convert.ToString(depts[i].id);
-            if (AuthUser.Holds(picked, did)) { w.WriteString(did); }
+            if (AuthUser.Holds(picked, did)) { dto.scopeDepts.Add(did); }
         }
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkData<RoleEditDto>(this, dto);
     }
 
     [HttpPut]
@@ -245,12 +240,7 @@ public class RolesController : AdminController {
                 picked.Append(screen + ":" + Convert.ToString(bit));
             }
         }
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("id", r.id);
-        w.WriteProperty("permIds", picked.ToString());
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.Ok(this, "id", r.id, "permIds", picked.ToString());
     }
 
 

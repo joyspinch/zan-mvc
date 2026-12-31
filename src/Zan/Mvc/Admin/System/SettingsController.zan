@@ -545,15 +545,12 @@ public class SettingsController : AdminController {
             ? ("自检通过：" + storageSummary + " | " + extraSummary)
             : ("自检通过：" + storageSummary);
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("driver", drv);
-        w.WriteProperty("storage", storageSummary);
-        if (extraSummary.Length > 0) { w.WriteProperty("payment", extraSummary); }
-        w.WriteProperty("message", msg);
-        w.WriteEndObject();
         await this.Note("存储与系统配置自检", drv, true, extraSummary.Length > 0 ? (storageSummary + " | " + extraSummary) : storageSummary);
-        AdminUiProtocol.Ok(this, w.ToString());
+        if (extraSummary.Length > 0) {
+            AdminUiProtocol.Ok(this, "driver", drv, "storage", storageSummary, "payment", extraSummary, "message", msg);
+        } else {
+            AdminUiProtocol.Ok(this, "driver", drv, "storage", storageSummary, "message", msg);
+        }
     }
 
     private static bool IsSettingUnchanged(string kind, string existingRaw, string nextPlain, bool allowEmptyPassword) {

@@ -1,0 +1,10 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class DashboardLoginRow {
+    public int id = 0;
+    public string username = "";
+    public string ip = "";
+    public int ok = 0;
+    public string reason = "";
+    public string createdAt = "";
+}
