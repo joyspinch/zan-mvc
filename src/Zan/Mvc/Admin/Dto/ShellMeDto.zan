@@ -1,0 +1,15 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class ShellMeDto {
+    public int UserID = 0;
+    public int RoleID = 0;
+    public string NickName = "";
+    public string UserName = "";
+    public int TenantId = 0;
+    public string CompanyCode = "";
+    public string CompanyName = "";
+    public int UserTenantId = 0;
+    public bool IsImpersonating = false;
+    public bool MfaEnabled = false;
+    public string CreateAt = "";
+}

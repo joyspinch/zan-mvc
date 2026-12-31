@@ -9,6 +9,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Core;
 using Zan.Mvc.Dao;
@@ -89,14 +90,18 @@ public class AdminUiAuthController : AdminController {
         int roleId = await FirstRoleId(userId);
         long expires = WebApp.NowSeconds() + (long)Cfg.Auth.ttlSeconds;
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        WriteUserBaseProps(w, userId, roleId, nick, uname, tenantId, ts);
-        w.WriteProperty("CreateAt", createdAt > 0 ? Convert.ToString(createdAt) : "");
-        w.WriteProperty("AccessToken", token);
-        w.WriteProperty("Expires", Convert.ToString(expires));
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        ShellLoginDto dto = new ShellLoginDto();
+        dto.UserID = userId;
+        dto.RoleID = roleId;
+        dto.NickName = nick;
+        dto.UserName = uname;
+        dto.TenantId = tenantId;
+        dto.CompanyCode = ts.companyCode != null ? ts.companyCode : "";
+        dto.CompanyName = ts.companyName != null ? ts.companyName : "";
+        dto.CreateAt = createdAt > 0 ? Convert.ToString(createdAt) : "";
+        dto.AccessToken = token;
+        dto.Expires = Convert.ToString(expires);
+        AdminUiProtocol.OkData<ShellLoginDto>(this, dto);
     }
 
     [HttpPost]
@@ -160,15 +165,19 @@ public class AdminUiAuthController : AdminController {
         long createdAt = me != null ? me.createdAt : 0L;
         int roleId = await FirstRoleId(userId);
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        WriteUserBaseProps(w, userId, roleId, nick, uname, ts.activeTenantId, ts);
-        w.WriteProperty("UserTenantId", ts.userTenantId);
-        w.WriteProperty("IsImpersonating", ts.isImpersonating);
-        w.WriteProperty("MfaEnabled", me != null && me.mfaEnabled == 1);
-        w.WriteProperty("CreateAt", createdAt > 0 ? Convert.ToString(createdAt) : "");
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        ShellMeDto dto = new ShellMeDto();
+        dto.UserID = userId;
+        dto.RoleID = roleId;
+        dto.NickName = nick;
+        dto.UserName = uname;
+        dto.TenantId = ts.activeTenantId;
+        dto.CompanyCode = ts.companyCode != null ? ts.companyCode : "";
+        dto.CompanyName = ts.companyName != null ? ts.companyName : "";
+        dto.UserTenantId = ts.userTenantId;
+        dto.IsImpersonating = ts.isImpersonating;
+        dto.MfaEnabled = me != null && me.mfaEnabled == 1;
+        dto.CreateAt = createdAt > 0 ? Convert.ToString(createdAt) : "";
+        AdminUiProtocol.OkData<ShellMeDto>(this, dto);
     }
 
     [HttpGet]
@@ -270,17 +279,10 @@ public class AdminUiAuthController : AdminController {
         }
         List<string> recCodes = AuthUser.GenerateRecoveryCodes(8);
         await this.SetMfaStateAsync(me.id, 1, SettingsCrypto.Encrypt(secret), AuthUser.HashRecoveryCodesCsv(recCodes));
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("mfaEnabled", true);
-        w.WritePropertyName("recoveryCodes");
-        w.WriteStartArray();
-        for (int i = 0; i < recCodes.Count; i = i + 1) {
-            w.WriteString(recCodes[i]);
-        }
-        w.WriteEndArray();
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        MfaEnabledDto dto = new MfaEnabledDto();
+        dto.mfaEnabled = true;
+        dto.recoveryCodes = recCodes;
+        AdminUiProtocol.OkData<MfaEnabledDto>(this, dto);
     }
 
     [HttpPost]
@@ -302,16 +304,6 @@ public class AdminUiAuthController : AdminController {
         AdminUiProtocol.Ok(this, "mfaEnabled", false);
     }
 
-    private static void WriteUserBaseProps(JsonWriter w, int userId, int roleId,
-                                           string nick, string uname, int tenantId, TenantScope ts) {
-        w.WriteProperty("UserID", userId);
-        w.WriteProperty("RoleID", roleId);
-        w.WriteProperty("NickName", nick);
-        w.WriteProperty("UserName", uname);
-        w.WriteProperty("TenantId", tenantId);
-        w.WriteProperty("CompanyCode", ts.companyCode != null ? ts.companyCode : "");
-        w.WriteProperty("CompanyName", ts.companyName != null ? ts.companyName : "");
-    }
 
     private async SysUser? RequireAuthedMfaUserAsync() {
         SysUser? me = await this.Admin();

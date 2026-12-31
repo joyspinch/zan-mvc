@@ -1,0 +1,14 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class ShellLoginDto {
+    public int UserID = 0;
+    public int RoleID = 0;
+    public string NickName = "";
+    public string UserName = "";
+    public int TenantId = 0;
+    public string CompanyCode = "";
+    public string CompanyName = "";
+    public string CreateAt = "";
+    public string AccessToken = "";
+    public string Expires = "";
+}

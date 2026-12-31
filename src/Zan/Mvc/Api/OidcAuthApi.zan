@@ -7,6 +7,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.Core;
 using Zan.Mvc.Dao;
 using Zan.Mvc.Model;
@@ -40,14 +41,7 @@ public class OidcAuthApi : ApiController {
         IDbConnection? db = await this.Conn();
         int tenantId = this.Tenant().hostTenantId;
         OidcConfig cfg = db != null ? await OidcService.LoadConfigAsync(db, tenantId) : new OidcConfig();
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("enabled", cfg.IsConfigured());
-        w.WriteProperty("name", cfg.name);
-        w.WriteProperty("startUrl", "/api/auth/oidc/start");
-        w.WriteProperty("autoCreate", cfg.autoCreate);
-        w.WriteEndObject();
-        this.Ok(w.ToString());
+        this.Ok(Json.Obj("enabled", cfg.IsConfigured(), "name", cfg.name, "startUrl", "/api/auth/oidc/start", "autoCreate", cfg.autoCreate));
     }
 
     [HttpGet]
@@ -89,13 +83,7 @@ public class OidcAuthApi : ApiController {
         string authorizeUrl = OidcService.BuildAuthorizeUrl(cfg, callbackUrl, state, nonce);
 
         if (this.In("format") == "json" || this.WantsJson()) {
-            JsonWriter w = new JsonWriter();
-            w.WriteStartObject();
-            w.WriteProperty("authorizeUrl", authorizeUrl);
-            w.WriteProperty("redirectUri", callbackUrl);
-            w.WriteProperty("name", cfg.name);
-            w.WriteEndObject();
-            this.Ok(w.ToString());
+            this.Ok(Json.Obj("authorizeUrl", authorizeUrl, "redirectUri", callbackUrl, "name", cfg.name));
             return;
         }
         this.Ctx().Redirect(authorizeUrl);
@@ -235,17 +223,15 @@ public class OidcAuthApi : ApiController {
         }
 
         if (jsonMode) {
-            JsonWriter lw = new JsonWriter();
-            lw.WriteStartObject();
-            lw.WriteProperty("mode", "login");
-            lw.WriteProperty("redirect", safeNext);
-            lw.WriteProperty("token", sessionToken);
-            lw.WriteProperty("username", user.username);
-            lw.WriteProperty("userId", user.id);
-            lw.WriteProperty("tenantId", user.tenantId);
-            lw.WriteProperty("sub", ident.sub);
-            lw.WriteEndObject();
-            this.Ok(lw.ToString());
+            OidcLoginDto dto = new OidcLoginDto();
+            dto.mode = "login";
+            dto.redirect = safeNext;
+            dto.token = sessionToken;
+            dto.username = user.username;
+            dto.userId = user.id;
+            dto.tenantId = user.tenantId;
+            dto.sub = ident.sub;
+            this.Ok(Json.Serialize<OidcLoginDto>(dto));
             return;
         }
         this.Ctx().Redirect(safeNext);

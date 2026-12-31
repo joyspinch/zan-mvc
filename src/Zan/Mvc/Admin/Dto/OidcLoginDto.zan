@@ -1,0 +1,11 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class OidcLoginDto {
+    public string mode = "login";
+    public string redirect = "";
+    public string token = "";
+    public string username = "";
+    public int userId = 0;
+    public int tenantId = 0;
+    public string sub = "";
+}

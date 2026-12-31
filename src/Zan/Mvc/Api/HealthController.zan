@@ -91,13 +91,7 @@ public class HealthController : AppController {
     [Route("/healthz/live")]
     [Description("K8s存活探针")]
     public void Live() {
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("status", "ok");
-        w.WriteProperty("pid", ProcessHost.Pid());
-        w.WriteProperty("worker", ProcessHost.WorkerId());
-        w.WriteEndObject();
-        this.Json(w.ToString());
+        this.Json(Json.Obj("status", "ok", "pid", ProcessHost.Pid(), "worker", ProcessHost.WorkerId()));
     }
 
     /* K8s 就绪探针：检查核心依赖（数据库、Schema 迁移）是否就绪，不可达或迁移失败时返回 503 让 Ingress/LB 摘除流量。 */
@@ -127,25 +121,14 @@ public class HealthController : AppController {
         bool schemaReady = Schema.IsReady();
         if (!dbUp || !schemaReady) {
             this.Ctx().Status(503, "Service Unavailable");
-            JsonWriter w = new JsonWriter();
-            w.WriteStartObject();
-            w.WriteProperty("status", "down");
-            w.WriteProperty("db", dbStatus);
-            w.WriteProperty("schema", schemaReady ? "ready" : "not_ready");
             if (!schemaReady && Schema.LastError().Length > 0) {
-                w.WriteProperty("schemaError", Schema.LastError());
+                this.Json(Json.Obj("status", "down", "db", dbStatus, "schema", "not_ready", "schemaError", Schema.LastError()));
+            } else {
+                this.Json(Json.Obj("status", "down", "db", dbStatus, "schema", schemaReady ? "ready" : "not_ready"));
             }
-            w.WriteEndObject();
-            this.Json(w.ToString());
             return;
         }
 
-        JsonWriter w2 = new JsonWriter();
-        w2.WriteStartObject();
-        w2.WriteProperty("status", "ready");
-        w2.WriteProperty("db", "up");
-        w2.WriteProperty("schema", "ready");
-        w2.WriteEndObject();
-        this.Json(w2.ToString());
+        this.Json(Json.Obj("status", "ready", "db", "up", "schema", "ready"));
     }
 }

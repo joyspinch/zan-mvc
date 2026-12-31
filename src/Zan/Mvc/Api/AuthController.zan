@@ -146,12 +146,7 @@ public class AuthController : ApiController {
             this.Fail(404, "1006", "entitlement public key not configured");
             return;
         }
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("alg", "RS256");
-        w.WriteProperty("publicKeyPem", pem);
-        w.WriteEndObject();
-        this.Ok(w.ToString());
+        this.Ok(Json.Obj("alg", "RS256", "publicKeyPem", pem));
     }
 
     [HttpPost]
