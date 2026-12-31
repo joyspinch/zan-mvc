@@ -48,12 +48,11 @@ def mvc_sources():
 
 
 def compile_all(zanc, outdir, mvc_tool=None):
-    mvc_tool = mvc_tool or os.path.join(os.path.dirname(zanc), "zan-mvc" + EXE)
     os.makedirs(outdir, exist_ok=True)
     server = os.path.join(outdir, "bench_web_mvc_server" + EXE)
     load = os.path.join(outdir, "bench_web_mvc_load" + EXE)
     jobs = [
-        ([mvc_tool, zanc, "app", os.path.join(HERE, "server.zan")] + mvc_sources()
+        ([zanc, os.path.join(HERE, "server.zan")] + mvc_sources()
          + ["--auto-stdlib", "-o", server], "server"),
         ([zanc, os.path.join(HERE, "load.zan"), "--auto-stdlib", "-o", load], "load"),
     ]

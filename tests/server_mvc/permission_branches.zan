@@ -8,6 +8,7 @@ using Zan.Mvc.Admin.Monitor;
 using Zan.Mvc.Model;
 using Zan.Mvc.Security;
 using Zan.Mvc;
+using Zan.Crud;
 
 [Route("/permission-branch/[action]")]
 [Custom(Authorization = CustomAuthorization.Grant)]

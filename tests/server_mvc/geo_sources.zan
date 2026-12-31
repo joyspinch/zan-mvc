@@ -38,10 +38,10 @@ class Program {
     }
     static async string Fetch(WebApp app, string target) {
         HttpContext ctx = Program.Ctx(target, "");
-        Route hit = app.Router().Match(ctx);
+        Route? hit = app.Router().Match(ctx);
         if (hit != null) {
-            HttpHandler handler = hit.Handler();
-            await handler(ctx);
+            HttpHandler? handler = hit.Handler();
+            await handler!(ctx);
         }
         return ctx.BuildResponse(false);
     }
@@ -170,6 +170,6 @@ class Program {
             "canonical and llms-txt links are emitted once per response");
 
         Console.WriteLine("failures=" + Convert.ToString(Program.failures));
-        if (Program.failures != 0) { throw new Exception("GEO content source regression"); }
+        if (Program.failures != 0) { { Console.WriteLine("GEO content source regression"); Environment.Exit(1); } }
     }
 }

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using Zan.Data;
 using Zan.Json;
 using Zan.Web;
+using Zan.Mvc.View;
 
 namespace Zan.Mvc.AdminUi;
 
@@ -206,18 +208,30 @@ public class AdminUiProtocol {
         c.Json(w.ToString());
     }
 
+    public static void WriteEntityArray<T>(JsonWriter w, string prop, List<T> items) {
+        w.Arr(prop);
+        if (items != null) {
+            for (int i = 0; i < items.Count; i = i + 1) {
+                w.WriteEntity<T>(items[i]);
+            }
+        }
+        w.EndArr();
+    }
+
+    public static void OkList<T>(Controller c, List<T> items) {
+        JsonWriter w = new JsonWriter();
+        StartEnvelope(w, OkCode, 200, "ok");
+        WriteEntityArray<T>(w, "data", items);
+        w.WriteEndObject();
+        c.Json(w.ToString());
+    }
+
     public static void WriteListData<T>(Controller c, int total, List<T> rows) {
         JsonWriter w = new JsonWriter();
         StartEnvelope(w, OkCode, 200, "ok");
         w.Obj("data");
         w.WriteProperty("total", total);
-        w.Arr("data");
-        if (rows != null) {
-            for (int i = 0; i < rows.Count; i = i + 1) {
-                w.WriteEntity<T>(rows[i]);
-            }
-        }
-        w.EndArr();
+        WriteEntityArray<T>(w, "data", rows);
         w.EndObj();
         w.WriteEndObject();
         c.Json(w.ToString());
@@ -720,5 +734,72 @@ public class AdminUiProtocol {
     public static void EndOptionsField(JsonWriter w) {
         w.EndArr();
         w.WriteEndObject();
+    }
+
+    public static void EndTableConf(Controller c, JsonWriter w) {
+        WriteEmptyArray(w, "Tabs");
+        w.WriteEndObject();
+        Ok(c, w.ToString());
+    }
+
+    public static void WriteStringArray(JsonWriter w, string prop, List<string> values) {
+        w.Arr(prop);
+        if (values != null) {
+            for (int i = 0; i < values.Count; i = i + 1) {
+                w.WriteString(values[i]);
+            }
+        }
+        w.EndArr();
+    }
+
+    private static bool CsvContains(string csv, string item) {
+        if (csv == null || csv.Length == 0 || item == null || item.Length == 0) { return false; }
+        string hay = "," + csv + ",";
+        return hay.Contains("," + item + ",");
+    }
+
+    /* 将 DbResult 的单行字段直接写入当前 JSON 对象，对 tsColsCsv 中列名的 Unix 秒时间戳自动格式化。 */
+    public static void WriteDbResultRowFields(JsonWriter w, DbResult r, int rowIndex, string tsColsCsv = "") {
+        for (int j = 0; j < r.columnNames.Count; j = j + 1) {
+            string col = r.columnNames[j];
+            string v = r.IsNull(rowIndex, j) ? "" : r.GetString(rowIndex, j);
+            if (CsvContains(tsColsCsv, col)) {
+                long ts = Filter.ToLong(v, 0);
+                v = ts > 0 ? Fmt.Stamp(ts) : "";
+            }
+            w.WriteProperty(col, v);
+        }
+    }
+
+    /* 单行 DbResult 单遍零中间串直出编辑回显信封。 */
+    public static void WriteDbResultRow(Controller c, DbResult? r, string tsColsCsv = "") {
+        if (r == null || r.RowCount() == 0) { Ok(c, "{}"); return; }
+        JsonWriter w = new JsonWriter();
+        StartEnvelope(w, OkCode, 200, "ok");
+        w.Obj("data");
+        WriteDbResultRowFields(w, r, 0, tsColsCsv);
+        w.EndObj();
+        w.WriteEndObject();
+        c.Json(w.ToString());
+    }
+
+    /* 多行 DbResult 单遍零中间串直出分页列表信封，消除双层 JsonWriter 拷贝。 */
+    public static void WriteDbResultList(Controller c, int total, DbResult? r, string tsColsCsv = "") {
+        JsonWriter w = new JsonWriter();
+        StartEnvelope(w, OkCode, 200, "ok");
+        w.Obj("data");
+        w.WriteProperty("total", total);
+        w.Arr("data");
+        if (r != null) {
+            for (int i = 0; i < r.RowCount(); i = i + 1) {
+                w.WriteStartObject();
+                WriteDbResultRowFields(w, r, i, tsColsCsv);
+                w.WriteEndObject();
+            }
+        }
+        w.EndArr();
+        w.EndObj();
+        w.WriteEndObject();
+        c.Json(w.ToString());
     }
 }

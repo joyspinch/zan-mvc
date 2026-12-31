@@ -8,8 +8,8 @@ using Zan.Data.Sqlite;
 namespace Zan.Mvc.Core;
 
 /* 数据库/Redis 启动引导，由 config/app.json 的 [database] 和 [cache] 段驱动。
-   核心默认仅静态链接 SQLite；MySQL/PostgreSQL/SQLServer/Redis 经 Boot.UseAdmin()
-   或 Boot.UseMySql()/UsePostgres()/UseSqlServer()/UseRedis() 按需注册，确保纯 SQLite API
+   核心默认仅静态链接 SQLite；MySQL/PostgreSQL/SQLServer/Redis 经 DbDrivers.UseAllDrivers()
+   按需注册，确保纯 SQLite API
    在编译期零冗余驱动代码。 */
 public partial class Db {
     private static DbPool DummyDriver(string sqlitePath, string host, int port,
@@ -55,11 +55,6 @@ public partial class Db {
         if (drv == "sqlserver" || drv == "mssql") {
             throw DbException.Of("SQL Server 驱动 '" + drv
                 + "' 为按需可选模块；请在启动入口调用 DbDrivers.UseSqlServer() 或 DbDrivers.UseAllDrivers()");
-        }
-        if (drv == "odbc" || drv == "oracle" || drv == "dm") {
-            throw DbException.Of("ODBC 驱动 '" + drv
-                + "' 为按需可选模块，默认不链接系统 libodbc/unixODBC；"
-                + "请在启动入口调用 Zan.Mvc.Odbc.OdbcDbDriver.Register() 并确保本机已安装 unixODBC / odbc32");
         }
         EnsureFileDir(sqlitePath);
         return SqliteConnector.Pool(sqlitePath, size);

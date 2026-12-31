@@ -37,6 +37,6 @@ class Program {
             "referrer policy preserves form origin with csp on");
 
         Console.WriteLine("failures=" + Convert.ToString(Program.failures));
-        if (Program.failures != 0) { throw new Exception("CSP header regression"); }
+        if (Program.failures != 0) { { Console.WriteLine("CSP header regression"); Environment.Exit(1); } }
     }
 }

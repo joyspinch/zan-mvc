@@ -106,8 +106,8 @@ class Program {
         Program.Check(StaticFiles.ContentType("config.TOML") == "application/toml; charset=utf-8", "StaticFiles.RegisterMime");
         Program.Check(StaticFiles.ContentType("site.css") == "text/css; charset=utf-8", "StaticFiles default css");
 
-        __AttrRoutes.StripNamespace("demo");
-        __AttrRoutes.StripNamespace("web");
+        Routes.StripNamespace("demo");
+        Routes.StripNamespace("web");
         MvcRoutes.Register(app);
 
         List<Route> all = app.Router().All();
@@ -123,10 +123,10 @@ class Program {
         Program.Check(ordersRoute != null, "ordersRoute registered");
         Program.Check(helperRoute == null, "NonAction suppresses route generation");
         Program.Check(ignoredCtrlRoute == null, "NonController suppresses controller discovery");
-        Program.Check(__AttrRoutes.PathOf(app, typeof(OrdersController), "Index", "") == "/v2/orders", "AttrRoutes.PathOf resolves canonical Index route");
-        Program.Check(__AttrRoutes.PathOf(app, typeof(OrdersController), "Events", "") == "/v2/orders/events", "AttrRoutes.PathOf resolves action route");
-        Program.Check(__AttrRoutes.PathOf(app, typeof(OrdersController), "Missing", "/fallback") == "/fallback", "AttrRoutes.PathOf uses fallback for missing action");
-        Program.Check(__AttrRoutes.ActionKey(typeof(OrdersController), "Events") == typeof(OrdersController).FullName + ".Events", "AttrRoutes.ActionKey resolves full action key");
+        Program.Check(Routes.PathOf(app, typeof(OrdersController), "Index", "") == "/v2/orders", "AttrRoutes.PathOf resolves canonical Index route");
+        Program.Check(Routes.PathOf(app, typeof(OrdersController), "Events", "") == "/v2/orders/events", "AttrRoutes.PathOf resolves action route");
+        Program.Check(Routes.PathOf(app, typeof(OrdersController), "Missing", "/fallback") == "/fallback", "AttrRoutes.PathOf uses fallback for missing action");
+        Program.Check(Routes.ActionKey(typeof(OrdersController), "Events") == typeof(OrdersController).FullName + ".Events", "AttrRoutes.ActionKey resolves full action key");
         if (ordersRoute != null) {
             Program.Check(ordersRoute.MetaGet("Badge") == "NEW", "Custom attr passthrough Badge");
             Program.Check(ordersRoute.MetaGet("Rank") == "5", "Custom attr passthrough Rank");

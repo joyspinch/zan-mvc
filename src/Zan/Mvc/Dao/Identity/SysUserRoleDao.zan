@@ -39,4 +39,33 @@ public class SysUserRoleDao : BaseRepository<SysUserRole> {
             .Where(a => roleIds.Contains(a.roleId))
             .ToListAsync();
     }
+
+    public async List<SysUserRole> ByUserIds(List<int> userIds) {
+        List<SysUserRole> held = new List<SysUserRole>();
+        if (userIds == null || userIds.Count == 0) { return held; }
+        for (int start = 0; start < userIds.Count; start = start + 900) {
+            List<int> batch = new List<int>();
+            for (int i = start; i < userIds.Count && batch.Count < 900; i = i + 1) { batch.Add(userIds[i]); }
+            SelectQuery<SysUserRole> query = this.GetExecutor().Select<SysUserRole>();
+            query.inner.WhereIn("userId", batch);
+            query.inner.OrderBySafe("id");
+            held.AddRange(await query.ToListAsync());
+        }
+        return held;
+    }
+
+    public static Dictionary<int, string> BuildRoleTextMap(List<SysUserRole> links, Dictionary<int, string> roleNames, string fallback = "") {
+        Dictionary<int, string> map = new Dictionary<int, string>();
+        for (int i = 0; i < links.Count; i = i + 1) {
+            string rname = "";
+            if (!roleNames.TryGetValue(links[i].roleId, out rname) || rname.Length == 0) {
+                if (fallback.Length == 0) { continue; }
+                rname = fallback;
+            }
+            string prev = "";
+            map.TryGetValue(links[i].userId, out prev);
+            map[links[i].userId] = prev.Length > 0 ? (prev + "、" + rname) : rname;
+        }
+        return map;
+    }
 }

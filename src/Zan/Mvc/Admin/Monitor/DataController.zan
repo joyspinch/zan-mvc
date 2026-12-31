@@ -84,9 +84,7 @@ public class DataController : AdminController {
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
         w.EndArr();
 
-        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndTableConf(this, w);
     }
 
     [HttpPost]

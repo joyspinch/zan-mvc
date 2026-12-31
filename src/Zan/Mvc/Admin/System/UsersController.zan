@@ -8,6 +8,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Core;
 using Zan.Mvc.Dao;
@@ -21,16 +22,12 @@ namespace Zan.Mvc.Admin.System;
 [Custom(Authorization = CustomAuthorization.Grant, Group = "系统管理", GroupOrder = 90)]
 [Description("账号管理")]
 public class UsersController : AdminController {
-    /* 本屏唯一声明：列、筛选、工具栏、行内操作、通用写动作白名单同源。
-       Index 渲染、CrudOps.Field/Batch/Delete 的白名单与 conf 端点的表格
-       配置都从这里派生——加一列或开放一个可编辑字段，只改这里。 */
-    private static ListPage ScreenDef() {
-        return ListPage.Of()
-            .Text("账号 / 姓名 / 邮箱", "kw", "t.username|t.nickname|t.email", "搜索账号 / 姓名 / 邮箱")
-            .Select("状态", "status", "t.status", "1=启用,0=禁用")
-            .Time("创建日期", "createdAt", "t.createdAt")
-            .Table("sys_user")
-            .EditFields("nickname:text,email:text,mobile:text,departmentId:int,status:int");
+    private List<OrmCond> UserFilterConds() {
+        List<OrmCond> conds = new List<OrmCond>();
+        this.AddLikeCond(conds, "kw", "t.username|t.nickname|t.email");
+        this.AddEqCond(conds, "status", "t.status", "-1");
+        this.AddDayRangeConds(conds, "createdAt", "t.createdAt");
+        return conds;
     }
 
     [HttpGet]
@@ -77,9 +74,7 @@ public class UsersController : AdminController {
         WriteRowFormActions(w);
         WriteKickDeleteActions(w);
         w.EndArr();
-        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndTableConf(this, w);
     }
 
     private static void WriteRowFormActions(JsonWriter w) {
@@ -99,8 +94,7 @@ public class UsersController : AdminController {
     [Description("账号列表数据")]
     public async void List() {
         if (!this.DataReady()) { return; }
-        ListPage lp = ScreenDef();
-        List<OrmCond> conds = lp.Collect(this);
+        List<OrmCond> conds = this.UserFilterConds();
         CrudExtensions.ApplyFilters("sys_user", this.Ctx(), conds);
         ListQuery q = this.PagedAny("id", 20);
         DataScope sc = await this.Scope();
@@ -120,27 +114,40 @@ public class UsersController : AdminController {
         if (rows.Count > 0) {
             List<int> rowIds = new List<int>();
             for (int i = 0; i < rows.Count; i = i + 1) { rowIds.Add(rows[i].id); }
-            List<SysDepartment> depts = await new SysDepartmentDao(db).AllInTenant(tenantId);
-            for (int i = 0; i < depts.Count; i = i + 1) { deptNames[depts[i].id] = depts[i].name; }
-            List<SysRole> roles = await new SysRoleDao(db).AllInTenant(tenantId);
-            Dictionary<int, string> roleNames = new Dictionary<int, string>();
-            for (int i = 0; i < roles.Count; i = i + 1) { roleNames[roles[i].id] = roles[i].name; }
-            SelectQuery<SysUserRole> linkQ = db.Select<SysUserRole>();
-            linkQ.inner.WhereIn("userId", rowIds);
-            linkQ.inner.OrderBySafe("id");
-            List<SysUserRole> links = await linkQ.ToListAsync();
-            for (int i = 0; i < links.Count; i = i + 1) {
-                string rname = "";
-                if (!roleNames.TryGetValue(links[i].roleId, out rname) || rname.Length == 0) { continue; }
-                string prev = "";
-                userRoleText.TryGetValue(links[i].userId, out prev);
-                userRoleText[links[i].userId] = prev.Length > 0 ? (prev + "、" + rname) : rname;
-            }
+            deptNames = await new SysDepartmentDao(db).NameMapInTenant(tenantId);
+            Dictionary<int, string> roleNames = await new SysRoleDao(db).NameMapInTenant(tenantId);
+            List<SysUserRole> links = await new SysUserRoleDao(db).ByUserIds(rowIds);
+            userRoleText = SysUserRoleDao.BuildRoleTextMap(links, roleNames);
             if (CrudExtensions.Has("sys_user")) {
                 extras = await CrudExtensions.EnrichListAsync("sys_user", db, rowIds);
             }
         }
 
+        if (extras == null) {
+            List<UserRow> outRows = new List<UserRow>();
+            for (int i = 0; i < rows.Count; i = i + 1) {
+                SysUser u = rows[i];
+                string dept = "";
+                if (!deptNames.TryGetValue(u.departmentId, out dept) || dept.Length == 0) { dept = "—"; }
+                string rtext = "";
+                if (!userRoleText.TryGetValue(u.id, out rtext) || rtext.Length == 0) { rtext = "—"; }
+                UserRow dto = new UserRow();
+                dto.id = u.id;
+                dto.username = u.username;
+                dto.nickname = u.nickname;
+                dto.email = u.email;
+                dto.mobile = u.mobile;
+                dto.departmentId = u.departmentId;
+                dto.dept = dept;
+                dto.roles = rtext;
+                dto.status = Convert.ToString(u.status);
+                dto.isSuper = u.isSuper;
+                dto.createdAt = Fmt.Stamp(u.createdAt);
+                outRows.Add(dto);
+            }
+            AdminUiProtocol.WriteListData<UserRow>(this, total, outRows);
+            return;
+        }
         JsonWriter w = new JsonWriter();
         w.WriteStartArray();
         for (int i = 0; i < rows.Count; i = i + 1) {
@@ -321,17 +328,7 @@ public class UsersController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("编辑账号字段")]
     public async void Field() {
-        int id = this.InInt("id", 0);
-        if (id <= 0) {
-            JsonDoc? doc = this.Ctx().JsonDoc();
-            if (doc != null) {
-                int dataSlot = doc.Get(doc.root, "data");
-                if (dataSlot >= 0) {
-                    int idSlot = doc.Get(dataSlot, "id");
-                    if (idSlot >= 0) { id = doc.IntAt(idSlot, 0); }
-                }
-            }
-        }
+        int id = this.RowId();
         SysUser u = await this.Reach(id);
         await this.EnsureManageableUser(u);
         string field = this.In("field").Trim();
@@ -348,28 +345,21 @@ public class UsersController : AdminController {
         if (field == "status" && Filter.ToInt(val, 1) == 1 && u.status != 1) {
             if (!await this.CheckQuotaAsync(this.TenantId(), "users")) { return; }
         }
-        List<int> allowed = new List<int>();
-        allowed.Add(u.id);
-        await CrudOps.Field(this, ScreenDef(), "账号", field, val, allowed);
+        bool isInt = field == "departmentId" || field == "status";
+        if (!isInt && field != "nickname" && field != "email" && field != "mobile") {
+            this.Fail(400, "0004", "该字段不可编辑"); return;
+        }
+        DbValues row = new DbValues();
+        if (isInt) { row.Set(field, Filter.ToLong(val, 0)); }
+        else { row.Set(field, val); }
+        int n = await DbTable.Of(this.Held(), "sys_user").UpdateAsync(row, "id", u.id);
+        await this.Note("账号·编辑字段", "#" + Convert.ToString(u.id) + " " + field, n > 0, val);
+        this.Saved("已保存");
         if (field == "status" && Filter.ToInt(val, 1) != 1) {
             await this.Revoke(id);
         } else if (field == "departmentId" || field == "status") {
             AuthUser.Forget(Convert.ToString(id));
         }
-    }
-
-    /* 一份声明：Form 渲染与 Save 校验同源（新增/编辑屏 = 声明 + 两动作）。
-       部门选项由调用方按当前租户查询传入，确保 Save 校验允许该租户下的有效部门。 */
-    private static FormPage UserForm(List<StrMap> deptRows) {
-        return FormPage.Of()
-            .Text("账号", "username").Req().Max(32).Ph("登录名")
-            .Text("姓名", "nickname").Max(32)
-            .Text("邮箱", "email").Max(64)
-            .Text("手机", "mobile").Max(20)
-            .SelectList("部门", "departmentId", deptRows).Blank("未分配")
-            .Select("状态", "status", "1=启用,0=禁用").Val("1")
-            .Pass("初始密码", "password").Min(8).Req().Ph("至少 8 位").OnlyNew()
-            .Hint("修改密码请在列表中使用「重置密码」。").OnlyEdit();
     }
 
     [HttpPost]
@@ -380,20 +370,10 @@ public class UsersController : AdminController {
         if (!await this.Can(id > 0 ? (int)PermBit.Update : (int)PermBit.Create)) {
             this.Fail(403, "0403", "无操作权限"); return;
         }
-        /* 声明即校验：与 Form 渲染同一份约束（required/min/max），
-           初始密码规则（新增才必填、至少 8 位）也出自声明。 */
-        List<SysDepartment> depts = await new SysDepartmentDao(this.Held()).AllInTenant(this.TenantId());
-        List<StrMap> deptRows = new List<StrMap>();
-        for (int i = 0; i < depts.Count; i = i + 1) {
-            StrMap row = new StrMap();
-            row.Set("id", Convert.ToString(depts[i].id));
-            row.Set("name", depts[i].name);
-            deptRows.Add(row);
-        }
-        FormPage fp = UserForm(deptRows);
-        fp.Id(Convert.ToString(id));
-        string invalid = fp.Validate(this);
-        if (invalid.Length > 0) { this.Fail(400, "0004", invalid); return; }
+        if (this.In("username").Length > 32) { this.Fail(400, "0004", "账号不能超过 32 个字符"); return; }
+        if (this.In("nickname").Length > 32) { this.Fail(400, "0004", "姓名不能超过 32 个字符"); return; }
+        if (this.In("email").Length > 64) { this.Fail(400, "0004", "邮箱不能超过 64 个字符"); return; }
+        if (this.In("mobile").Length > 20) { this.Fail(400, "0004", "手机不能超过 20 个字符"); return; }
         string extInvalid = await CrudExtensions.ValidateSaveAsync("sys_user", this.Ctx(), this.Held(), id);
         if (extInvalid.Length > 0) { this.Fail(400, "0004", extInvalid); return; }
         string username = this.Need("username", "账号");
@@ -546,9 +526,12 @@ public class UsersController : AdminController {
             if (!await this.Can(PermBit.Delete)) { this.Fail(403, "0403", "无删除权限"); return; }
             if (!await this.EnsureBatchTargetsAllowed(rows, me, true,
                 "所选账号包含超级管理员，不能批量删除", "所选账号包含当前登录账号，不能批量删除")) { return; }
-            await CrudOps.Delete(this, ScreenDef(), ids, "批量删除账号");
+            int delN = await new SysUserDao(this.Held()).DeleteByIds(ids);
+            await this.Note("批量删除账号", Convert.ToString(ids.Count) + " 条", delN > 0, "");
+            this.Saved("已删除 " + Convert.ToString(delN) + " 条记录");
+            SysUserRoleDao urDao = new SysUserRoleDao(this.Held());
             for (int i = 0; i < rows.Count; i = i + 1) {
-                int _r = await new SysUserRoleDao(this.Held()).Delete().Where(a => a.userId == rows[i].id).ExecuteAffrowsAsync();
+                int _r = await urDao.DeleteByUserId(rows[i].id);
                 AuthUser.Forget(Convert.ToString(rows[i].id));
             }
             await CrudExtensions.AfterDeleteAsync("sys_user", this.Held(), ids);
@@ -557,10 +540,9 @@ public class UsersController : AdminController {
         if (!await this.Can(PermBit.Update)) { this.Fail(403, "0403", "无编辑权限"); return; }
         if (!await this.EnsureBatchTargetsAllowed(rows, me, status == 0,
             "所选账号包含超级管理员，不能批量操作", "所选账号包含当前登录账号，不能批量禁用")) { return; }
-        /* 通用批量写动作：白名单（sys_user.status:int）与参数化 SQL 由
-           声明供给；禁用会话失效与缓存失效是业务语义，留在屏内。 */
-        await CrudOps.Batch(this, ScreenDef(), "status",
-            status == 1 ? "1" : "0", ids, "批量启禁账号");
+        int updN = await new SysUserDao(this.Held()).SetStatusByIds(ids, status);
+        await this.Note("批量启禁账号", Convert.ToString(ids.Count) + " 条", updN > 0, "status=" + Convert.ToString(status));
+        this.Saved("已更新 " + Convert.ToString(updN) + " 条记录");
         if (status == 0) {
             for (int i = 0; i < rows.Count; i = i + 1) {
                 await this.Revoke(rows[i].id);

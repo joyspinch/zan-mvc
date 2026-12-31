@@ -9,6 +9,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Ai;
 using Zan.Mvc.Dao;
@@ -88,41 +89,26 @@ public class WikiController : AdminController {
         SysUser me = await this.Admin();
         int tid = this.TenantId();
         List<SysWikiSpace> spaces = await this.LoadAccessibleSpacesAsync(tid, me);
-        Dictionary<int, int> counts = new Dictionary<int, int>();
-        if (spaces.Count > 0) {
-            List<string> onlySpaceId = new List<string>();
-            onlySpaceId.Add("spaceId");
-            DbResult dr = await DbTable.Of(this.Held(), "sys_wiki_doc").Query()
-                .WhereEq("tenantId", (long)tid).ToResultAsync(onlySpaceId);
-            if (dr != null) {
-                for (int i = 0; i < dr.RowCount(); i = i + 1) {
-                    if (dr.IsNull(i, 0)) { continue; }
-                    int sid = dr.GetInt(i, 0);
-                    int cur = 0;
-                    counts.TryGetValue(sid, out cur);
-                    counts[sid] = cur + 1;
-                }
-            }
-        }
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        Dictionary<int, int> counts = spaces.Count > 0
+            ? await new SysWikiDocDao(this.Held()).CountBySpaceInTenant(tid)
+            : new Dictionary<int, int>();
+        List<WikiSpaceRow> outRows = new List<WikiSpaceRow>();
         for (int i = 0; i < spaces.Count; i = i + 1) {
             SysWikiSpace s = spaces[i];
             int count = 0;
             counts.TryGetValue(s.id, out count);
-            w.WriteStartObject();
-            w.WriteProperty("id", s.id);
-            w.WriteProperty("name", s.name);
-            w.WriteProperty("description", s.description);
-            w.WriteProperty("icon", s.icon);
-            w.WriteProperty("departmentId", s.departmentId);
-            w.WriteProperty("sortOrder", s.sortOrder);
-            w.WriteProperty("status", s.status);
-            w.WriteProperty("count", count);
-            w.WriteEndObject();
+            WikiSpaceRow dto = new WikiSpaceRow();
+            dto.id = s.id;
+            dto.name = s.name;
+            dto.description = s.description;
+            dto.icon = s.icon;
+            dto.departmentId = s.departmentId;
+            dto.sortOrder = s.sortOrder;
+            dto.status = s.status;
+            dto.count = count;
+            outRows.Add(dto);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkList<WikiSpaceRow>(this, outRows);
     }
 
     [HttpPost]
@@ -162,26 +148,24 @@ public class WikiController : AdminController {
             }
         }
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        List<WikiDocRow> outRows = new List<WikiDocRow>();
         for (int i = 0; i < docs.Count; i = i + 1) {
             SysWikiDoc g = docs[i];
             if (kw.Length > 0 && !g.title.Contains(kw) && !g.tags.Contains(kw) && !g.summary.Contains(kw)) { continue; }
-            w.WriteStartObject();
-            w.WriteProperty("id", g.id);
-            w.WriteProperty("spaceId", g.spaceId);
-            w.WriteProperty("title", g.title);
-            w.WriteProperty("summary", g.summary);
-            w.WriteProperty("tags", g.tags);
-            w.WriteProperty("rev", g.rev);
-            w.WriteProperty("views", g.views);
-            w.WriteProperty("status", g.status);
-            w.WriteProperty("updatedBy", g.updatedBy);
-            w.WriteProperty("updatedAt", Fmt.Stamp(g.updatedAt));
-            w.WriteEndObject();
+            WikiDocRow dto = new WikiDocRow();
+            dto.id = g.id;
+            dto.spaceId = g.spaceId;
+            dto.title = g.title;
+            dto.summary = g.summary;
+            dto.tags = g.tags;
+            dto.rev = g.rev;
+            dto.views = g.views;
+            dto.status = g.status;
+            dto.updatedBy = g.updatedBy;
+            dto.updatedAt = Fmt.Stamp(g.updatedAt);
+            outRows.Add(dto);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkList<WikiDocRow>(this, outRows);
     }
 
     [HttpPost]
@@ -403,20 +387,19 @@ public class WikiController : AdminController {
         w.WriteProperty("title", g.title);
         w.WriteProperty("rev", g.rev);
         w.WriteProperty("canRollback", canUp);
-        w.WritePropertyName("revisions");
-        w.WriteStartArray();
+        List<WikiRevisionRow> outRevs = new List<WikiRevisionRow>();
         for (int i = 0; i < rows.Count; i = i + 1) {
             SysWikiRevision r = rows[i];
-            w.WriteStartObject();
-            w.WriteProperty("rev", r.rev);
-            w.WriteProperty("title", r.title);
-            w.WriteProperty("note", r.note);
-            w.WriteProperty("editor", r.editor);
-            w.WriteProperty("createdAt", Fmt.Stamp(r.createdAt));
-            w.WriteProperty("current", r.rev == g.rev);
-            w.WriteEndObject();
+            WikiRevisionRow dto = new WikiRevisionRow();
+            dto.rev = r.rev;
+            dto.title = r.title;
+            dto.note = r.note;
+            dto.editor = r.editor;
+            dto.createdAt = Fmt.Stamp(r.createdAt);
+            dto.current = r.rev == g.rev;
+            outRevs.Add(dto);
         }
-        w.WriteEndArray();
+        AdminUiProtocol.WriteEntityArray<WikiRevisionRow>(w, "revisions", outRevs);
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
     }

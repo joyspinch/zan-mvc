@@ -1,4 +1,0 @@
-namespace Zan.Mvc.Core;
-
-/* Boot 流式推送指标记录委托（用于编译期裁剪解耦）。 */
-public delegate void BootPushMetricsFn(string method, string pattern, long frames, long bytes);

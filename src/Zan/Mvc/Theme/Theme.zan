@@ -5,7 +5,7 @@ using Zan.Web;
 namespace Zan.Mvc.Theme;
 
 // 进程级主题引擎门面（与 AppServices / Geo / WebHost 风格一致）：
-// 应用组合根 main.zan 中调用 Boot.UseThemes("themes", "default") 一次装配，
+// 应用组合根 main.zan 中调用 Theme.Configure("themes", "default") 一次装配，
 // 业务控制器直接调用 this.ThemePage(...) / this.ThemeHierarchy(...)，
 // 管理后台一键调用 Theme.Switch("corp-dark") 完成零重启热换肤。
 public class Theme {

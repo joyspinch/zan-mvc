@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Zan.Data;
 using Zan.Data.Orm;
 
@@ -81,4 +82,31 @@ public class SysDepartmentDao : BaseRepository<SysDepartment> {
         return await this.UpdateBasic(dept.id, dept.name, dept.code, dept.parentId, dept.sortOrder, dept.status);
     }
 
+    public async Dictionary<int, string> NameMapInTenant(int tenantId) {
+        List<SysDepartment> depts = await this.AllInTenant(tenantId);
+        Dictionary<int, string> names = new Dictionary<int, string>();
+        for (int i = 0; i < depts.Count; i = i + 1) { names[depts[i].id] = depts[i].name; }
+        return names;
+    }
+
+    public async Dictionary<int, int> MemberCountsInTenant(int tenantId, List<int> deptIds, bool selfOnly, int mineUserId) {
+        Dictionary<int, int> counts = new Dictionary<int, int>();
+        if (deptIds == null || deptIds.Count == 0) { return counts; }
+        for (int start = 0; start < deptIds.Count; start = start + 900) {
+            List<int> batch = new List<int>();
+            for (int i = start; i < deptIds.Count && batch.Count < 900; i = i + 1) { batch.Add(deptIds[i]); }
+            Select query = this.GetExecutor().Select<SysUser>().inner;
+            query.WhereEq("tenantId", tenantId);
+            query.WhereIn("departmentId", batch);
+            if (selfOnly) { query.WhereEq("id", mineUserId); }
+            string key = query.RequireCol("departmentId");
+            query.GroupBy("departmentId");
+            DbResult groups = await query.AggRAsync(key + ", COUNT(" + key + ")");
+            if (groups == null) { continue; }
+            for (int i = 0; i < groups.RowCount(); i = i + 1) {
+                counts[groups.GetInt(i, 0)] = groups.GetInt(i, 1);
+            }
+        }
+        return counts;
+    }
 }

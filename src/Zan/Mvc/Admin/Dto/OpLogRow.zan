@@ -1,0 +1,16 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class OpLogRow {
+    public int id;
+    public string username = "";
+    public string origin = "";
+    public string title = "";
+    public string action = "";
+    public string target = "";
+    public string method = "";
+    public string path = "";
+    public string ip = "";
+    public string ok = "";
+    public string message = "";
+    public string createdAt = "";
+}

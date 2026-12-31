@@ -18,11 +18,11 @@ class Program {
     static bool CopiedPolicy(ExternalCallPolicy source, bool api, bool other) {
         using (HttpClient client = HttpClient.CreateHttps("api.example.com", 443)) {
             client.SetCallPolicy(SdkHttpPolicy.CloneWithTimeout(source, 3500));
-            ExternalCallPolicy copy = client.CallPolicy();
-            return copy.TotalTimeoutMs() == 3500
-                && copy.AllowsFakeIp("api.example.com", 443, true) == api
-                && copy.AllowsFakeIp("other.example.com", 443, true) == other
-                && !copy.AllowsFakeIp("api.example.com", 443, false);
+            ExternalCallPolicy? copy = client.CallPolicy();
+            return copy!.TotalTimeoutMs() == 3500
+                && copy!.AllowsFakeIp("api.example.com", 443, true) == api
+                && copy!.AllowsFakeIp("other.example.com", 443, true) == other
+                && !copy!.AllowsFakeIp("api.example.com", 443, false);
         }
     }
 

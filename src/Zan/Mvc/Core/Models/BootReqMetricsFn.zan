@@ -1,4 +1,0 @@
-namespace Zan.Mvc.Core;
-
-/* Boot 请求指标记录委托（用于编译期裁剪解耦）。 */
-public delegate void BootReqMetricsFn(string method, string pattern, int status, long elapsedUs);

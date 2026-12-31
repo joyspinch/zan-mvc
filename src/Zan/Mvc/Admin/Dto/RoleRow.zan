@@ -1,0 +1,13 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class RoleRow {
+    public int id;
+    public string name = "";
+    public string code = "";
+    public int rank;
+    public string dataScope = "";
+    public int perms;
+    public int users;
+    public string status = "";
+    public string description = "";
+}

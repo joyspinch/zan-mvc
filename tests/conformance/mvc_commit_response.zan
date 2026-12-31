@@ -122,16 +122,16 @@ class Program {
     }
     static async string Request(WebApp app, TcpListener listener, string kind) {
         Task serving = Task.Run(Serve(app, listener));
-        TcpClient client = await TcpClient.ConnectAsync("127.0.0.1", Program.Port, 3000);
-        int sent = await client.SendAsync("GET /api/commit/save?kind=" + kind
+        TcpClient? client = await TcpClient.ConnectAsync("127.0.0.1", Program.Port, 3000);
+        int sent = await client!.SendAsync("GET /api/commit/save?kind=" + kind
             + " HTTP/1.1\r\nHost: local.test\r\nConnection: close\r\n\r\n");
         string response = "";
         for (int i = 0; i < 32; i = i + 1) {
-            string chunk = await client.RecvAsync(8192, 3000);
+            string chunk = await client!.RecvAsync(8192, 3000);
             if (chunk.Length == 0) { break; }
             response = response + chunk;
         }
-        client.Close();
+        client!.Close();
         await serving;
         return response;
     }
@@ -182,7 +182,7 @@ class Program {
     }
 
     static async void DispatchSave(HttpContext ctx) {
-        await __AttrRoutes.RunAction(new CommitController(), ctx, "CommitController.Save", false, true, RunSave);
+        await ActionInvoker.RunAction(new CommitController(), ctx, "CommitController.Save", false, true, RunSave);
     }
 
     static async int Main() {

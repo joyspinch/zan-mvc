@@ -6,6 +6,7 @@ using Zan.Data.Sqlite;
 using System.IO;
 using Zan.Web;
 using Zan.Mvc;
+using Zan.Crud;
 using Zan.Mvc.Core;
 using Zan.Mvc.Model;
 using Zan.Mvc.Security;
@@ -113,7 +114,7 @@ class Program {
     }
 
     static async void CheckRouteAndMenuOverride(WebApp app, IZanSql orm) {
-        __AttrRoutes.ApplyAutoRoutes(app);
+        Routes.ApplyAutoRoutes(app);
         HttpRequest req = HttpRequest.Parse("GET /admin/dashboard HTTP/1.1\r\nHost: test\r\n\r\n");
         HttpContext ctx = new HttpContext(req, "127.0.0.1");
         try {

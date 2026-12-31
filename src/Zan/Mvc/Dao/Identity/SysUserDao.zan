@@ -284,4 +284,19 @@ public class SysUserDao : BaseRepository<SysUser> {
             .Skip(skip).Take(limit)
             .ToListAsync();
     }
+
+    public async List<SysUser> ByIdsInTenant(int tenantId, List<int> ids, int filterDeptId = 0) {
+        List<SysUser> users = new List<SysUser>();
+        if (ids == null || ids.Count == 0) { return users; }
+        for (int start = 0; start < ids.Count; start = start + 900) {
+            List<int> batch = new List<int>();
+            for (int i = start; i < ids.Count && batch.Count < 900; i = i + 1) { batch.Add(ids[i]); }
+            SelectQuery<SysUser> q = this.GetExecutor().Select<SysUser>();
+            q.inner.WhereEq("tenantId", tenantId);
+            if (filterDeptId > 0) { q.inner.WhereEq("departmentId", filterDeptId); }
+            q.inner.WhereIn("id", batch);
+            users.AddRange(await q.ToListAsync());
+        }
+        return users;
+    }
 }

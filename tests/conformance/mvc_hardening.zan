@@ -55,7 +55,7 @@ class MvcHardeningTest {
         AppServices s = new AppServices(null, cache);
         AppServices.Use(s);
         if (AppServices.Current() != s) { return 25; }
-        if (AppServices.Current().Cache() != cache) { return 26; }
+        if (AppServices.Current()!.Cache() != cache) { return 26; }
 
         // 9. Verify Cache facade
         Cache.LocalSet("foo", "bar");

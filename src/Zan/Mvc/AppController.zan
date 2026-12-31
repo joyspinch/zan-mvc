@@ -722,7 +722,7 @@ public abstract class AppController : Controller {
         return tok;
     }
 
-    /* ---- 可换肤主题渲染（直接复用 Boot.UseThemes 注册的进程级主题引擎） ---- */
+    /* ---- 可换肤主题渲染（直接复用 Theme.Configure 注册的进程级主题引擎） ---- */
     private ThemeEngine RequireThemeEngine() {
         ThemeEngine? eng = Theme.Current();
         if (eng == null) {

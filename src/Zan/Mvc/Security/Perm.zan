@@ -15,7 +15,7 @@ public class Perm {
 
     public static const int Full = 31;
 
-    /* 从注册路由构建索引，main 中 __AttrRoutes.Register 之后、首个请求之前调用。*/
+    /* 从注册路由构建索引，main 中 MvcRoutes.Register 之后、首个请求之前调用。*/
     public static void Index(WebApp app) {
         bits = new Dict<string, int>();
         masks = new Dict<string, int>();

@@ -7,6 +7,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Dao;
 using Zan.Mvc.Model;
@@ -58,16 +59,14 @@ public class LogsController : AdminController {
         w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
         w.EndArr();
-        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndTableConf(this, w);
     }
 
     private List<OrmCond> OpFilterConds() {
-        return ListPage.Of()
-            .Text("操作人 / 标题", "kw", "t.username|t.title", "搜索操作人 / 标题")
-            .Time("时间", "createdAt", "t.createdAt")
-            .Collect(this);
+        List<OrmCond> conds = new List<OrmCond>();
+        this.AddLikeCond(conds, "kw", "t.username|t.title");
+        this.AddDayRangeConds(conds, "createdAt", "t.createdAt");
+        return conds;
     }
 
     [HttpPost]
@@ -84,31 +83,27 @@ public class LogsController : AdminController {
         int tenantId = this.TenantId();
         int total = await new SysOperationLogDao(this.Held()).CountByInTenant(tenantId, conds, byActor, actors);
         List<SysOperationLog> rows = await new SysOperationLogDao(this.Held()).PagedListByInTenant(tenantId, conds, byActor, actors, q.Skip(), q.Limit());
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        List<OpLogRow> outRows = new List<OpLogRow>();
         for (int i = 0; i < rows.Count; i = i + 1) {
             SysOperationLog row = rows[i];
-            string origin = "";
+            OpLogRow dto = new OpLogRow();
+            dto.id = row.id;
+            dto.username = Fmt.Dash(row.username);
             if (row.actorTenantId != row.tenantId) {
-                origin = row.actorTenantId == 0 ? "平台#0" : ("租户#" + Convert.ToString(row.actorTenantId));
+                dto.origin = row.actorTenantId == 0 ? "平台#0" : ("租户#" + Convert.ToString(row.actorTenantId));
             }
-            w.WriteStartObject();
-            w.WriteProperty("id", row.id);
-            w.WriteProperty("username", Fmt.Dash(row.username));
-            w.WriteProperty("origin", origin);
-            w.WriteProperty("title", row.title);
-            w.WriteProperty("action", Fmt.Dash(row.action));
-            w.WriteProperty("target", Fmt.Dash(row.target));
-            w.WriteProperty("method", row.method);
-            w.WriteProperty("path", row.path);
-            w.WriteProperty("ip", Fmt.Dash(row.ip));
-            w.WriteProperty("ok", Convert.ToString(row.ok));
-            w.WriteProperty("message", Fmt.Dash(row.message));
-            w.WriteProperty("createdAt", Fmt.Stamp(row.createdAt));
-            w.WriteEndObject();
+            dto.title = row.title;
+            dto.action = Fmt.Dash(row.action);
+            dto.target = Fmt.Dash(row.target);
+            dto.method = row.method;
+            dto.path = row.path;
+            dto.ip = Fmt.Dash(row.ip);
+            dto.ok = Convert.ToString(row.ok);
+            dto.message = Fmt.Dash(row.message);
+            dto.createdAt = Fmt.Stamp(row.createdAt);
+            outRows.Add(dto);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.WriteListData(this, total, w.ToString());
+        AdminUiProtocol.WriteListData<OpLogRow>(this, total, outRows);
     }
 
     [HttpPut]
@@ -139,9 +134,7 @@ public class LogsController : AdminController {
         w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
         w.EndArr();
-        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndTableConf(this, w);
     }
 
     [HttpPost]
@@ -161,22 +154,20 @@ public class LogsController : AdminController {
         int tenantId = this.TenantId();
         int total = await new SysLoginLogDao(this.Held()).CountScopedInTenant(tenantId, kw, byActor, actors, nothing);
         List<SysLoginLog> rows = await new SysLoginLogDao(this.Held()).PagedScopedInTenant(tenantId, kw, byActor, actors, nothing, q.Skip(), q.Limit());
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        List<LoginLogRow> outRows = new List<LoginLogRow>();
         for (int i = 0; i < rows.Count; i = i + 1) {
             SysLoginLog row = rows[i];
-            w.WriteStartObject();
-            w.WriteProperty("id", row.id);
-            w.WriteProperty("username", Fmt.Dash(row.username));
-            w.WriteProperty("ip", Fmt.Dash(row.ip));
-            w.WriteProperty("agent", Fmt.Dash(row.agent));
-            w.WriteProperty("ok", Convert.ToString(row.ok));
-            w.WriteProperty("message", Fmt.Dash(row.message));
-            w.WriteProperty("createdAt", Fmt.Stamp(row.createdAt));
-            w.WriteEndObject();
+            LoginLogRow dto = new LoginLogRow();
+            dto.id = row.id;
+            dto.username = Fmt.Dash(row.username);
+            dto.ip = Fmt.Dash(row.ip);
+            dto.agent = Fmt.Dash(row.agent);
+            dto.ok = Convert.ToString(row.ok);
+            dto.message = Fmt.Dash(row.message);
+            dto.createdAt = Fmt.Stamp(row.createdAt);
+            outRows.Add(dto);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.WriteListData(this, total, w.ToString());
+        AdminUiProtocol.WriteListData<LoginLogRow>(this, total, outRows);
     }
 
     [HttpGet]

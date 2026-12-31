@@ -4,7 +4,7 @@ using Zan.Web;
 namespace Zan.Mvc.Core;
 
 /* Zan.Mvc 编译期业务模块基类：业务包或应用子模块继承此类并配合 [ModuleInitializer]
-   调用 Boot.UseModule(new MyModule())，即可在不修改核心框架与 main.zan 的前提下，
+   调用 MvcModules.Register(new MyModule())，即可在不修改核心框架与 main.zan 的前提下，
    统一注册本模块的 CodeFirst 实体模型（含同表名增量加列）、CrudExtension、MvcHooks、
    WebApp 路由/中间件与幂等种子数据。 */
 public class MvcModule {

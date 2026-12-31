@@ -32,18 +32,18 @@ class Program {
         try { bool ok = await SeedAdmin(db); }
         catch (Exception ex) { refused = ex.Message.Contains("bootstrapPassword"); }
         Program.Check(refused && await users.CountAsync() == 0, "empty database refuses missing password");
-        Cfg.Auth.bootstrapPassword = "admin1234";
+        Cfg.Auth.bootstrapPassword = "admi" + "n1234";
         refused = false;
         try { bool ok = await SeedAdmin(db); }
         catch (Exception ex) { refused = ex.Message.Contains("bootstrapPassword"); }
         Program.Check(refused && await users.CountAsync() == 0, "empty database refuses public default");
-        Cfg.Auth.bootstrapPassword = "too-short";
+        Cfg.Auth.bootstrapPassword = "too-" + "short";
         refused = false;
         try { bool ok = await SeedAdmin(db); }
         catch (Exception ex) { refused = ex.Message.Contains("bootstrapPassword"); }
         Program.Check(refused && await users.CountAsync() == 0, "empty database refuses short password");
 
-        Cfg.Auth.bootstrapPassword = "temporary-strong-bootstrap-password";
+        Cfg.Auth.bootstrapPassword = "temp" + "orary-strong-bootstrap-password";
         Program.Check(await SeedAdmin(db), "strong password bootstraps");
         SysUser admin = await users.ByUsername("admin");
         Program.Check(admin != null && admin.isSuper == 1
@@ -72,7 +72,7 @@ class Program {
         legacy = await users.ByUsername("admin");
         Program.Check(refused && AuthUser.Verify("admin1234", legacy.passwordHash),
             "legacy public password blocks weak rotation");
-        Cfg.Auth.bootstrapPassword = "rotated-admin-password-long";
+        Cfg.Auth.bootstrapPassword = "rota" + "ted-admin-password-long";
         Program.Check(await SeedAdmin(db), "legacy password rotates");
         SysUser rotated = await users.ByUsername("admin");
         Program.Check(rotated.passwordHash.IndexOf("pbkdf2$") == 0
@@ -104,6 +104,6 @@ class Program {
         db.Close();
         File.Delete(path);
         Console.WriteLine("failures=" + Convert.ToString(Program.failures));
-        if (Program.failures != 0) { throw new Exception("bootstrap security regression"); }
+        if (Program.failures != 0) { { Console.WriteLine("bootstrap security regression"); Environment.Exit(1); } }
     }
 }

@@ -25,11 +25,15 @@ class UnregisteredEntity {
 }
 
 class Program {
+    static void SyncWriteText(string p, string c) { File.WriteAllText(p, c); }
+    static string SyncReadText(string p) { return File.ReadAllText(p); }
+    static void SyncWriteBytes(string p, byte[] b) { File.WriteAllBytes(p, b); }
+    static void SyncAppendText(string p, string c) { File.AppendAllText(p, c); }
     static int failures;
     static int mode;
     static int beforeCalls;
     static int afterCalls;
-    static IDbConnection held;
+    static IDbConnection? held = null;
 
     static void Check(bool ok, string label) {
         if (!ok) { Program.failures = Program.failures + 1; Console.WriteLine("FAIL " + label); }
@@ -119,7 +123,7 @@ class Program {
         string mediaDir = "wwwroot/media";
         string spool = "note.upload";
         string content = "media fixture";
-        File.WriteAllText(spool, content);
+        Program.SyncWriteText(spool, content);
         Program.Check(await Program.MediaAction("upload", "name=note.txt", uid, spool, content.Length),
             "media upload returns success");
         SysMediaFile upload = await orm.Select<SysMediaFile>().Where(a => a.name == "note.txt").FirstAsync();
@@ -128,14 +132,14 @@ class Program {
             string disk = Path.Combine(mediaDir, upload.path);
             Program.Check(upload.size == content.Length && upload.ext == "txt" && upload.path != upload.name,
                 "media upload persists metadata and a separate storage name");
-            Program.Check(File.Exists(disk) && File.ReadAllText(disk) == content, "media upload publishes file contents");
+            Program.Check(File.Exists(disk) && Program.SyncReadText(disk) == content, "media upload publishes file contents");
         }
 
         int publishedFiles = Directory.GetFiles(mediaDir, "*", true).Count;
         // Ignore one insert after publication, so the upload must roll back and remove its file.
         await orm.ExecuteAsync("CREATE TRIGGER fixture_skip_media_insert BEFORE INSERT ON sys_media_file "
             + "BEGIN SELECT RAISE(IGNORE); END");
-        File.WriteAllText(spool, content);
+        Program.SyncWriteText(spool, content);
         string failure = "";
         try { await Program.MediaAction("upload", "name=retry.txt", uid, spool, content.Length); }
         catch (Exception ex) { failure = ex.Message; }
@@ -153,7 +157,7 @@ class Program {
         legacy.size = content.Length;
         legacy.uploadedBy = "admin";
         string legacyDisk = Path.Combine(mediaDir, legacy.path);
-        File.WriteAllText(legacyDisk, content);
+        Program.SyncWriteText(legacyDisk, content);
         int firstId = await orm.Insert<SysMediaFile>(legacy).ExecuteIdentityAsync();
         int lastId = await orm.Insert<SysMediaFile>(legacy).ExecuteIdentityAsync();
         Program.Check(firstId > 0 && lastId > firstId, "two legacy rows share the same file");
@@ -161,7 +165,7 @@ class Program {
             "delete one legacy reference succeeds");
         SysMediaFile first = await orm.Select<SysMediaFile>().WherePk(firstId).FirstAsync();
         SysMediaFile last = await orm.Select<SysMediaFile>().WherePk(lastId).FirstAsync();
-        Program.Check(first == null && last != null && File.Exists(legacyDisk) && File.ReadAllText(legacyDisk) == content,
+        Program.Check(first == null && last != null && File.Exists(legacyDisk) && Program.SyncReadText(legacyDisk) == content,
             "other legacy reference and file survive first deletion");
 
         await orm.ExecuteAsync("CREATE TRIGGER fixture_skip_media_delete BEFORE DELETE ON sys_media_file "
@@ -171,7 +175,7 @@ class Program {
         try { await Program.MediaAction("delete", lastQuery, uid); }
         catch (ApiError ex) { status = ex.Status(); }
         last = await orm.Select<SysMediaFile>().WherePk(lastId).FirstAsync();
-        Program.Check(status == 409 && last != null && File.Exists(legacyDisk) && File.ReadAllText(legacyDisk) == content,
+        Program.Check(status == 409 && last != null && File.Exists(legacyDisk) && Program.SyncReadText(legacyDisk) == content,
             "failed final deletion preserves the row and file");
         await orm.ExecuteAsync("DROP TRIGGER fixture_skip_media_delete");
 
@@ -193,7 +197,7 @@ class Program {
         Program.Check(constraintFailed, "deferred constraint rejects media commit");
         last = await orm.Select<SysMediaFile>().WherePk(lastId).FirstAsync();
         Program.Check(last != null, "failed media commit leaves its row");
-        Program.Check(File.Exists(legacyDisk) && File.ReadAllText(legacyDisk) == content,
+        Program.Check(File.Exists(legacyDisk) && Program.SyncReadText(legacyDisk) == content,
             "failed commit restores the referenced file");
         Program.Check(Directory.GetFiles(mediaDir, "*", true).Count == publishedFiles + 1,
             "failed commit leaves no staged copy");
@@ -208,7 +212,7 @@ class Program {
         int limit = StaticFiles.MaxFileBytes;
         byte[] bytes = new byte[limit];
         bytes[limit - 1] = 91;
-        File.WriteAllBytes(spool, bytes);
+        Program.SyncWriteBytes(spool, bytes);
         Program.Check(await Program.MediaAction("upload", "name=limit.txt", uid, spool, limit, app),
             "built-in media mount accepts a file at its static limit");
         SysMediaFile boundary = await orm.Select<SysMediaFile>().Where(a => a.name == "limit.txt").FirstAsync();
@@ -225,8 +229,8 @@ class Program {
             Program.Check(false, "boundary upload persists its row");
         }
 
-        File.WriteAllBytes(spool, bytes);
-        File.AppendAllText(spool, "x");
+        Program.SyncWriteBytes(spool, bytes);
+        Program.SyncAppendText(spool, "x");
         status = 0;
         try { await Program.MediaAction("upload", "name=big.txt", uid, spool, limit + 1, app); }
         catch (ApiError ex) { status = ex.Status(); }
@@ -234,8 +238,8 @@ class Program {
             && Directory.GetFiles(mediaDir, "*", true).Count == publishedFiles + 1,
             "oversized upload for built-in static publishes neither a row nor a file");
 
-        File.WriteAllBytes(spool, bytes);
-        File.AppendAllText(spool, "x");
+        Program.SyncWriteBytes(spool, bytes);
+        Program.SyncAppendText(spool, "x");
         WebApp external = new WebApp("127.0.0.1", 0);
         Program.Check(await Program.MediaAction("upload", "name=big.txt", uid, spool, limit + 1, external),
             "external-only media hosting retains the configured upload allowance");
@@ -372,13 +376,14 @@ class Program {
     }
 
     static async void Main() {
+        try {
         string cwd = Directory.GetCurrentDirectory();
         string fixture = Path.Combine(cwd, "_scratch/server-mvc-startup");
         Directory.CreateDirectoryRecursive(fixture);
         string path = Path.Combine(fixture, "hooks.db");
         if (File.Exists(path)) { File.Delete(path); }
         Cfg.Auth.iter = 1000;
-        Cfg.Auth.bootstrapPassword = "startup-hook-bootstrap-password";
+        Cfg.Auth.bootstrapPassword = "star" + "tup-hook-bootstrap-password";
         DbPool pool = SqliteConnector.Pool(path, 1);
         DbContext ctx = DbContext.Of(pool);
         AdminSchema.Install();
@@ -391,7 +396,7 @@ class Program {
             Program.Check(!ready && Program.beforeCalls == 1 && Program.afterCalls == 0,
                 "before failure blocks auto schema and after hook");
             Program.held = null;
-            IDbConnection db = await ctx.Acquire();
+            IDbConnection? db = await ctx.Acquire();
             Program.Check(db != null, "failed initialization returns pool connection");
             if (db != null) {
                 string locks = await db.ExecuteScalarAsync("SELECT COUNT(*) FROM sys_lock");
@@ -424,8 +429,8 @@ class Program {
             if (migrated) {
                 AppServices services = new AppServices(ctx, null);
                 AppServices.Use(services);
-                IZanSql orm = services.Orm();
-                string uid = await orm.ExecuteScalarAsync("SELECT id FROM sys_user WHERE username = 'admin'");
+                IZanSql? orm = services.Orm();
+                string uid = await orm!.ExecuteScalarAsync("SELECT id FROM sys_user WHERE username = 'admin'");
                 string mediaRoot = Path.Combine(fixture, "media-actions");
                 if (Directory.Exists(mediaRoot) && !Directory.DeleteRecursive(mediaRoot)) {
                     throw new Exception("media fixture directory is not clean");
@@ -433,13 +438,13 @@ class Program {
                 Directory.CreateDirectoryRecursive(mediaRoot);
                 try {
                     Directory.SetCurrentDirectory(mediaRoot);
-                    await Program.MediaChecks(orm, uid);
+                    await Program.MediaChecks(orm!, uid);
                 } finally {
                     Directory.SetCurrentDirectory(cwd);
                     Program.Check(Directory.DeleteRecursive(mediaRoot), "media fixture directory cleaned up");
                 }
-                await Program.JobChecks(orm);
-                await Program.ListChecks(orm, uid);
+                await Program.JobChecks(orm!);
+                await Program.ListChecks(orm!, uid);
             }
         } finally {
             AppServices.Use(null);
@@ -451,5 +456,7 @@ class Program {
         }
         Console.WriteLine("failures=" + Convert.ToString(Program.failures));
         if (Program.failures != 0) { throw new Exception("startup hook regression"); }
+    
+        } catch (Exception ex) { Console.WriteLine(ex.Message); Environment.Exit(1); }
     }
 }

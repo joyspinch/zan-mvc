@@ -110,7 +110,7 @@ class Program {
             "{% extends \"layouts/base.html\" %}"
             + "{% block content %}<section class=\"product-hero\">PRODUCT:{{ post.title | upper }}</section>{% endblock %}");
 
-        Boot.UseThemes(root, "default")
+        Theme.Configure(root, "default")
             .HotReload(true)
             .RegisterQuery("cms.posts", Program.QueryPosts)
             .RegisterGlobal("site", Program.LoadSiteGlobal)

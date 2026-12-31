@@ -4,11 +4,11 @@ using Zan.Mvc.Core;
 
 class Program {
     static void CheckEndpoint(string url, string host, int port, string path, bool tls) {
-        AiEndpoint endpoint = AiEndpoint.Parse(url);
+        AiEndpoint? endpoint = AiEndpoint.Parse(url);
         if (endpoint == null || endpoint.Host() != host || endpoint.Port() != port
         || endpoint.Path() != path || endpoint.Tls() != tls || endpoint.Canonical() != url
         || endpoint.Local() != !tls) {
-            throw new Exception("Unexpected AI endpoint: " + url);
+            { Console.WriteLine("Unexpected AI endpoint: " + url); Environment.Exit(1); }
         }
     }
 
@@ -22,7 +22,7 @@ class Program {
         || AiEndpoint.Parse("https://api.openai.com:443/v1") != null
         || AiEndpoint.Parse("https://api.openai.com/v1/") != null
         || AiEndpoint.Parse(null) != null) {
-            throw new Exception("Unexpected AI endpoint spelling accepted");
+            { Console.WriteLine("Unexpected AI endpoint spelling accepted"); Environment.Exit(1); }
         }
 
         Console.WriteLine(AiEndpointPolicy.IsAllowed(

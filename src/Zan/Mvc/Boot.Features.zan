@@ -12,77 +12,8 @@ using Zan.Mvc.Theme;
 
 namespace Zan.Mvc;
 
-/* Boot 可选能力装配层（Admin 完整预设、认证/RBAC、静态资产/SPA/主题、指标历史、
-   定时任务、GEO、API 文档与扩展钩子）。采用分部类静态方法，只有被应用显式调用的
-   Use*() 方法才进入编译期可达调用图，未调用的子系统在 -Oz 下完整裁剪。 */
+/* Boot 内部装配辅助（认证/RBAC、静态资产/SPA/主题、指标历史、API 文档）与扩展钩子快捷入口。 */
 public partial class Boot {
-    /* 启用完整管理后台预设：装配 26 张后台系统表、RBAC/认证、静态/SPA/主题、
-       指标历史、定时任务、GEO、API 文档与设计表菜单。 */
-    public static MvcPreset UseAdmin() {
-        preset = MvcPreset.Admin();
-        UseAdminSchema();
-        CrudMenu.Install();
-        UseAuth();
-        UseStatic();
-        UseMetrics();
-        UseJobs();
-        UseGeo();
-        UseApiDocs();
-        return preset;
-    }
-
-    public static MvcPreset UseAdminSchema() {
-        AdminSchema.Install();
-        adminSchemaHookInstalled = true;
-        preset.includeAdminSchema = true;
-        Schema.SetIncludeAdminSchema(true);
-        return preset;
-    }
-
-    public static MvcPreset UseAuth() {
-        authWireHook = WireAuth;
-        initPermissionsHook = InitPermissions;
-        return preset;
-    }
-
-    public static MvcPreset UseStatic() {
-        assetsWireHook = WireAssets;
-        preset.enableViewsAndStatic = true;
-        return preset;
-    }
-
-    public static MvcPreset UseMetrics() {
-        metricsStartHook = StartMetricsHistory;
-        sqlMetricsHook = MetricsStore.RecordSql;
-        reqMetricsHook = MetricsStore.Record;
-        pushMetricsHook = MetricsStore.Pushed;
-        preset.enableMetricsHistory = true;
-        return preset;
-    }
-
-    public static MvcPreset UseJobs() {
-        jobsArmHook = JobHost.Arm;
-        preset.enableJobs = true;
-        return preset;
-    }
-
-    public static MvcPreset UseGeo() {
-        geoWireHook = Geo.Register;
-        preset.enableGeo = true;
-        return preset;
-    }
-
-    public static MvcPreset UseApiDocs() {
-        apiDocsWireHook = WireApiDocs;
-        return preset;
-    }
-
-    /* 启用可换肤 CMS/Blog 主题引擎（Boot.Run 自动按环境开关热重载并挂载 /themes/<id>/assets）。 */
-    public static ThemeEngine UseThemes(string themesDir = "themes", string defaultTheme = "default",
-                                        string assetsPrefix = "/themes") {
-        assetsWireHook = WireAssets;
-        return Theme.Configure(themesDir, defaultTheme, assetsPrefix);
-    }
 
     private static void WireAuth(WebApp app) {
         app.AuthResolver(AuthToken.Resolve);
@@ -122,11 +53,11 @@ public partial class Boot {
         /* 权限索引和共享表必须在 master/worker 各自装配，句柄由 Worker 负责继承。 */
         Perm.Index(app);
         if (ready) {
-            if (preset.includeAdminSchema && !ProcessHost.IsWorker() && !await Schema.SyncRoleGrants(app)) {
+            if (Schema.IncludeAdminSchema() && !ProcessHost.IsWorker() && !await Schema.SyncRoleGrants(app)) {
                 Console.WriteLine("[rbac] role grants not synchronized"
                     + " -- check database connectivity and schema");
             }
-            if (preset.enableMenuSync && !ProcessHost.IsWorker()) {
+            if (Schema.IncludeAdminSchema() && !ProcessHost.IsWorker()) {
                 bool _menuSynced = await MenuService.SyncRoutes(app);
             }
             if (!ProcessHost.IsWorker() && MvcHooks.HasPermissionsReadyHooks()) {

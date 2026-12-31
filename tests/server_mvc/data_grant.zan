@@ -69,6 +69,6 @@ class Program {
             "options for unknown domain is empty");
 
         Console.WriteLine("failures=" + Convert.ToString(Program.failures));
-        if (Program.failures != 0) { throw new Exception("data grant contract regression"); }
+        if (Program.failures != 0) { { Console.WriteLine("data grant contract regression"); Environment.Exit(1); } }
     }
 }

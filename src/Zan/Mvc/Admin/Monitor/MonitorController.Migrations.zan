@@ -5,6 +5,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Core;
 using Zan.Mvc.Model;
@@ -27,14 +28,23 @@ public partial class MonitorController : AdminController {
         }
         List<SysSchemaMigration> rows = await SchemaMigrationRunner.ListAppliedAsync(
             this.HeldOrm());
+        List<MigrationItemRow> items = new List<MigrationItemRow>();
+        for (int i = 0; i < rows.Count; i = i + 1) {
+            SysSchemaMigration r = rows[i];
+            MigrationItemRow dto = new MigrationItemRow();
+            dto.id = r.id;
+            dto.version = r.version != null ? r.version : "";
+            dto.name = r.name != null ? r.name : "";
+            dto.checksum = r.checksum != null ? r.checksum : "";
+            dto.status = r.status != null ? r.status : "";
+            dto.durationMs = r.durationMs;
+            dto.appliedAt = r.appliedAt;
+            items.Add(dto);
+        }
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
-        w.WriteProperty("total", rows.Count);
-        w.Arr("items");
-        for (int i = 0; i < rows.Count; i = i + 1) {
-            WriteMigrationRow(w, rows[i], false);
-        }
-        w.EndArr();
+        w.WriteProperty("total", items.Count);
+        AdminUiProtocol.WriteEntityArray<MigrationItemRow>(w, "items", items);
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
     }
@@ -92,22 +102,7 @@ public partial class MonitorController : AdminController {
         w.Arr("MenuItems");
         AdminUiProtocol.WriteDetailAction(w, "查看详情", "");
         w.EndArr();
-        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
-    }
-
-    private static void WriteMigrationRow(JsonWriter w, SysSchemaMigration r, bool withText) {
-        w.WriteStartObject();
-        w.WriteProperty("id", r.id);
-        w.WriteProperty("version", r.version != null ? r.version : "");
-        w.WriteProperty("name", r.name != null ? r.name : "");
-        w.WriteProperty("checksum", r.checksum != null ? r.checksum : "");
-        w.WriteProperty("status", r.status != null ? r.status : "");
-        w.WriteProperty("durationMs", r.durationMs);
-        w.WriteProperty("appliedAt", r.appliedAt);
-        if (withText) { w.WriteProperty("appliedAtText", r.appliedAt > 0L ? Fmt.Stamp(r.appliedAt) : "—"); }
-        w.WriteEndObject();
+        AdminUiProtocol.EndTableConf(this, w);
     }
 
     [HttpPost]
@@ -137,13 +132,21 @@ public partial class MonitorController : AdminController {
         int end = start + q.Limit();
         if (end > total) { end = total; }
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        List<MigrationRow> outRows = new List<MigrationRow>();
         for (int i = start; i < end; i = i + 1) {
-            WriteMigrationRow(w, matched[i], true);
+            SysSchemaMigration r = matched[i];
+            MigrationRow dto = new MigrationRow();
+            dto.id = r.id;
+            dto.version = r.version != null ? r.version : "";
+            dto.name = r.name != null ? r.name : "";
+            dto.checksum = r.checksum != null ? r.checksum : "";
+            dto.status = r.status != null ? r.status : "";
+            dto.durationMs = r.durationMs;
+            dto.appliedAt = r.appliedAt;
+            dto.appliedAtText = r.appliedAt > 0L ? Fmt.Stamp(r.appliedAt) : "—";
+            outRows.Add(dto);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.WriteListData(this, total, w.ToString());
+        AdminUiProtocol.WriteListData<MigrationRow>(this, total, outRows);
     }
 
     [HttpPost]

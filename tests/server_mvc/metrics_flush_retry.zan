@@ -52,7 +52,7 @@ class FaultConnection : IDbConnection {
 
 class FaultConnector : IDbConnector {
     string path;
-    FaultConnection last;
+    FaultConnection? last;
     bool failCommit = true;
     bool failRollback = true;
     bool failClose = false;
@@ -60,16 +60,18 @@ class FaultConnector : IDbConnector {
     FaultConnector(string path) { this.path = path; }
     async IDbConnection ConnectAsync() {
         this.opened = this.opened + 1;
-        this.last = new FaultConnection(this.path);
-        this.last.failCommit = this.failCommit;
-        this.last.failRollback = this.failRollback;
-        this.last.failClose = this.failClose;
-        return this.last;
+        FaultConnection c = new FaultConnection(this.path);
+        c.failCommit = this.failCommit;
+        c.failRollback = this.failRollback;
+        c.failClose = this.failClose;
+        this.last = c;
+        return c;
     }
     int GetProvider() { return DbProvider.SQLite; }
 }
 
 class Program {
+    static long blockedTask = 0;
     static int bad = 0;
     static bool done = false;
     static int inFlight = 0;
@@ -168,7 +170,7 @@ class Program {
         Check(Program.Value(path, "SELECT COUNT(*) FROM metrics_error WHERE origin='backlog'") == 3,
             "backlog-errors-persisted-bounded");
         Check(await MetricsStore.Flush() == 0, "backlog-no-replay");
-        MetricsStore.Pool().Close();
+        MetricsStore.Pool()!.Close();
 
         for (int i = 0; i < 3; i = i + 1) {
             Program.BacklogBatch(i, minute + 60, day + 86400);
@@ -195,7 +197,7 @@ class Program {
             "merge-p95-persisted");
         Check(MetricsStore.RetryBucketCount() == 0 && MetricsStore.RetrySqlCount() == 0
             && MetricsStore.RetryErrorCount() == 0, "backlog-recovery-cleared");
-        MetricsStore.Pool().Close();
+        MetricsStore.Pool()!.Close();
 
         for (int i = 0; i < 20; i = i + 1) {
             MetricSql sql = new MetricSql();
@@ -211,7 +213,7 @@ class Program {
         MetricsStore.UsePool(SqliteConnector.Pool(path, 1));
         Check(await MetricsStore.Flush() == 3, "rollover-recovery");
         Check(await MetricsStore.Flush() == 0, "rollover-no-replay");
-        MetricsStore.Pool().Close();
+        MetricsStore.Pool()!.Close();
         MetricsStore.ResetCaps();
         Console.WriteLine("bounded retry regression complete");
     }
@@ -229,7 +231,7 @@ class Program {
         MetricsStore.RecordSql("SELECT lease", 40, true);
         long now = (long)Zan.Web.WebApp.NowSeconds();
         MetricsStore.Failed(now, "lease", "lost connection");
-        MetricsStore.Pool().Close();
+        MetricsStore.Pool()!.Close();
         Check(await MetricsStore.Flush() == 0, "lease-failure-result");
         Check(MetricsStore.RetryBucketCount() == 1
             && MetricsStore.RetrySqlCount() == 1
@@ -245,7 +247,7 @@ class Program {
             "lease-retry-sql");
         Check(Program.Value(path, "SELECT COUNT(*) FROM metrics_error") == 1,
             "lease-retry-error");
-        MetricSql found = await MetricsStore.SqlOne(now, now, "SELECT lease");
+        MetricSql? found = await MetricsStore.SqlOne(now, now, "SELECT lease");
         Check(found != null && found.sql == "SELECT lease" && found.calls == 1,
             "sql-detail-window-hit");
         Check(await MetricsStore.SqlOne(now, now, "<script>alert(1)</script>") == null,
@@ -270,9 +272,9 @@ class Program {
         control.Execute("DROP TRIGGER fail_sql");
         control.Close();
 
-        IDbConnection held = await MetricsStore.Pool().AcquireAsync();
+        IDbConnection? held = await MetricsStore.Pool()!.AcquireAsync();
         Program.done = false;
-        Task.Spawn(Program.BlockedFlush());
+        Program.blockedTask = Task.Spawn(Program.BlockedFlush());
         for (int i = 0; i < 100 && !MetricsStore.IsFlushActive(); i = i + 1) {
             await Task.Delay(1);
         }
@@ -281,7 +283,7 @@ class Program {
         MetricsStore.RecordSql("SELECT tx", 70, false);
         MetricsStore.Failed(now, "new", "while flushing");
         Check(await MetricsStore.Flush() == 0, "overlap-guard");
-        MetricsStore.Pool().Release(held);
+        MetricsStore.Pool()!.Release(held);
         for (int i = 0; i < 1000 && !Program.done; i = i + 1) {
             await Task.Delay(1);
         }
@@ -299,14 +301,14 @@ class Program {
         Check(Program.Value(path, "SELECT COUNT(*) FROM metrics_error") == 3,
             "no-lost-or-duplicate-error");
 
-        MetricsStore.Pool().Close();
+        MetricsStore.Pool()!.Close();
         FaultConnector fault = new FaultConnector(path);
         MetricsStore.UsePool(new DbPool(fault, 1));
         MetricsStore.Record("GET", "/commit", 500, 80);
         MetricsStore.RecordSql("SELECT commit", 20, true);
         MetricsStore.Failed(now, "commit", "rollback throws");
         Check(await MetricsStore.Flush() == 0, "commit-rollback-failure-result");
-        Check(fault.last != null && !fault.last.IsConnected(),
+        Check(fault.last != null && !fault.last!.IsConnected(),
             "broken-connection-closed");
         Check(MetricsStore.RetryBucketCount() == 1
             && MetricsStore.RetrySqlCount() == 1
@@ -315,7 +317,7 @@ class Program {
             "commit-rollback-no-partial-minute");
         Check(Program.Value(path, "SELECT COUNT(*) FROM metrics_error") == 3,
             "commit-rollback-no-partial-error");
-        MetricsStore.Pool().Close();
+        MetricsStore.Pool()!.Close();
         MetricsStore.UsePool(SqliteConnector.Pool(path, 1));
         Check(await MetricsStore.Flush() == 3, "commit-rollback-retry");
         Check(Program.Value(path, "SELECT SUM(calls) FROM metrics_minute") == 4,
@@ -324,7 +326,7 @@ class Program {
             "commit-rollback-sql-once");
         Check(Program.Value(path, "SELECT COUNT(*) FROM metrics_error") == 4,
             "commit-rollback-error-once");
-        MetricsStore.Pool().Close();
+        MetricsStore.Pool()!.Close();
 
         FaultConnector closeFault = new FaultConnector(path);
         closeFault.failClose = true;
@@ -334,11 +336,11 @@ class Program {
         MetricsStore.Failed(now, "close", "close throws before disconnect");
         Check(await MetricsStore.Flush() == 0, "close-failure-result");
         Check(!MetricsStore.IsFlushActive(), "close-failure-guard-reset");
-        FaultConnection dirty = closeFault.last;
-        Check(dirty.IsConnected() && dirty.closeCalls == 1,
+        FaultConnection? dirty = closeFault.last;
+        Check(dirty!.IsConnected() && dirty!.closeCalls == 1,
             "close-failure-left-connection-alive");
-        Check(MetricsStore.Pool().IdleCount() == 0
-            && MetricsStore.Pool().LiveCount() == 0,
+        Check(MetricsStore.Pool()!.IdleCount() == 0
+            && MetricsStore.Pool()!.LiveCount() == 0,
             "close-failure-discarded-and-slot-freed");
         Check(MetricsStore.RetryBucketCount() == 1
             && MetricsStore.RetrySqlCount() == 1
@@ -348,8 +350,8 @@ class Program {
         Check(Program.Value(path, "SELECT COUNT(*) FROM metrics_error") == 4,
             "close-failure-no-partial-error");
 
-        dirty.failClose = false;
-        dirty.Close();
+        dirty!.failClose = false;
+        dirty!.Close();
         closeFault.failCommit = false;
         closeFault.failRollback = false;
         closeFault.failClose = false;
@@ -366,7 +368,7 @@ class Program {
             "close-failure-sql-once");
         Check(Program.Value(path, "SELECT COUNT(*) FROM metrics_error") == 5,
             "close-failure-error-once");
-        MetricsStore.Pool().Close();
+        MetricsStore.Pool()!.Close();
         await Program.BoundedRetry(path, now);
         File.Delete(path);
         // Start() armed the background flush/publish loops; Reset retires them so the
@@ -377,6 +379,9 @@ class Program {
     }
 
     static void Main() {
+        try {
         int _result = await Program.Run();
+    
+        } catch (Exception ex) { Console.WriteLine(ex.Message); Environment.Exit(1); }
     }
 }

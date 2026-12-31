@@ -7,6 +7,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Dao;
 using Zan.Mvc.Model;
@@ -73,9 +74,7 @@ public class DepartmentsController : AdminController {
         AdminUiProtocol.WriteDetailAction(w, "查看成员详情", "");
         WriteRemoveMembersAction(w);
         w.EndArr();
-        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndTableConf(this, w);
     }
 
     private static void WriteRemoveMembersAction(JsonWriter w) {
@@ -137,26 +136,24 @@ public class DepartmentsController : AdminController {
         IDbConnection db = this.Held();
         List<int> deptIds = new List<int>();
         for (int i = 0; i < rows.Count; i = i + 1) { deptIds.Add(rows[i].id); }
-        Dictionary<int, int> counts = await MemberCounts(db, tenantId, deptIds, sc.Mine(), sc.UserId());
+        Dictionary<int, int> counts = await new SysDepartmentDao(db).MemberCountsInTenant(tenantId, deptIds, sc.Mine(), sc.UserId());
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        List<DeptTreeRow> outRows = new List<DeptTreeRow>();
         for (int i = 0; i < rows.Count; i = i + 1) {
             SysDepartment d = rows[i];
             int count = 0;
             counts.TryGetValue(d.id, out count);
-            w.WriteStartObject();
-            w.WriteProperty("id", d.id);
-            w.WriteProperty("parentId", d.parentId);
-            w.WriteProperty("name", d.name);
-            w.WriteProperty("code", d.code);
-            w.WriteProperty("sortOrder", d.sortOrder);
-            w.WriteProperty("status", Convert.ToString(d.status));
-            w.WriteProperty("members", count);
-            w.WriteEndObject();
+            DeptTreeRow dto = new DeptTreeRow();
+            dto.id = d.id;
+            dto.parentId = d.parentId;
+            dto.name = d.name;
+            dto.code = d.code;
+            dto.sortOrder = d.sortOrder;
+            dto.status = Convert.ToString(d.status);
+            dto.members = count;
+            outRows.Add(dto);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkList<DeptTreeRow>(this, outRows);
     }
 
     [HttpPost]
@@ -187,12 +184,17 @@ public class DepartmentsController : AdminController {
         if (sc.Mine()) { staffQuery.WhereEq("id", mine); }
         staffQuery.inner.OrderBySafe("id");
         List<SysUser> staff = await staffQuery.ToListAsync();
-        List<SysUserRole> held = await StaffRoles(db, staff);
+        List<int> staffIds = new List<int>();
+        for (int i = 0; i < staff.Count; i = i + 1) { staffIds.Add(staff[i].id); }
+        List<SysUserRole> held = await new SysUserRoleDao(db).ByUserIds(staffIds);
 
         SelectQuery<SysDepartmentRole> lentQuery = db.Select<SysDepartmentRole>().WhereEq("departmentId", pick);
         lentQuery.inner.OrderBySafe("id");
         List<SysDepartmentRole> lent = await lentQuery.ToListAsync();
-        Dictionary<int, string> roleNames = await RoleNames(db, lent, held);
+        List<int> roleIds = new List<int>();
+        for (int i = 0; i < lent.Count; i = i + 1) { roleIds.Add(lent[i].roleId); }
+        for (int i = 0; i < held.Count; i = i + 1) { roleIds.Add(held[i].roleId); }
+        Dictionary<int, string> roleNames = await new SysRoleDao(db).NameMapByIds(roleIds);
 
         StringBuilder deptRoleText = new StringBuilder();
         for (int i = 0; i < lent.Count; i = i + 1) {
@@ -201,17 +203,7 @@ public class DepartmentsController : AdminController {
             roleNames.TryGetValue(lent[i].roleId, out rn);
             deptRoleText.Append(rn);
         }
-
-        Dictionary<int, string> memberRoles = new Dictionary<int, string>();
-        for (int i = 0; i < held.Count; i = i + 1) {
-            SysUserRole link = held[i];
-            string names = "";
-            memberRoles.TryGetValue(link.userId, out names);
-            if (names.Length > 0) { names = names + "、"; }
-            string rn = "—";
-            roleNames.TryGetValue(link.roleId, out rn);
-            memberRoles[link.userId] = names + rn;
-        }
+        Dictionary<int, string> memberRoles = SysUserRoleDao.BuildRoleTextMap(held, roleNames, "—");
 
         JsonWriter w = new JsonWriter();
         w.WriteStartObject();
@@ -225,23 +217,22 @@ public class DepartmentsController : AdminController {
         AdminUiProtocol.WriteSummaryItem(w, "继承角色", deptRoleText.Length > 0 ? deptRoleText.ToString() : "无", "warning");
         AdminUiProtocol.WriteSummaryItem(w, "成员数", Convert.ToString(staff.Count), "success");
         w.WriteEndArray();
-        w.WritePropertyName("data");
-        w.WriteStartArray();
+        List<DeptMemberRow> outStaff = new List<DeptMemberRow>();
         for (int i = 0; i < staff.Count; i = i + 1) {
             SysUser u = staff[i];
             string names = "";
             memberRoles.TryGetValue(u.id, out names);
-            w.WriteStartObject();
-            w.WriteProperty("id", u.id);
-            w.WriteProperty("username", u.username);
-            w.WriteProperty("nickname", u.nickname);
-            w.WriteProperty("email", u.email);
-            w.WriteProperty("mobile", u.mobile);
-            w.WriteProperty("roles", names.Length > 0 ? names : "—");
-            w.WriteProperty("status", Convert.ToString(u.status));
-            w.WriteEndObject();
+            DeptMemberRow dto = new DeptMemberRow();
+            dto.id = u.id;
+            dto.username = u.username;
+            dto.nickname = u.nickname;
+            dto.email = u.email;
+            dto.mobile = u.mobile;
+            dto.roles = names.Length > 0 ? names : "—";
+            dto.status = Convert.ToString(u.status);
+            outStaff.Add(dto);
         }
-        w.WriteEndArray();
+        AdminUiProtocol.WriteEntityArray<DeptMemberRow>(w, "data", outStaff);
         w.WriteEndObject();
         AdminUiProtocol.Ok(this, w.ToString());
     }
@@ -252,16 +243,10 @@ public class DepartmentsController : AdminController {
     public async void Edit() {
         int id = this.InInt("id", 0);
         SysDepartment dept = await this.Reach(id);
-        JsonWriter w = new JsonWriter();
-        w.WriteStartObject();
-        w.WriteProperty("id", dept.id);
-        w.WriteProperty("name", dept.name);
-        w.WriteProperty("code", dept.code);
-        w.WriteProperty("parentId", Convert.ToString(dept.parentId));
-        w.WriteProperty("sortOrder", dept.sortOrder);
-        w.WriteProperty("status", Convert.ToString(dept.status));
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.Ok(this,
+            "id", dept.id, "name", dept.name, "code", dept.code,
+            "parentId", Convert.ToString(dept.parentId),
+            "sortOrder", dept.sortOrder, "status", Convert.ToString(dept.status));
     }
 
     [HttpPut]
@@ -498,13 +483,7 @@ public class DepartmentsController : AdminController {
         List<int> scoped = sc.Depts();
         int mine = sc.UserId();
 
-        List<SysDepartment> allDepts = await new SysDepartmentDao(this.Held())
-            .Where(a => a.tenantId == tenantId)
-            .OrderBy(a => a.sortOrder).ToListAsync();
-        Dictionary<int, string> deptNames = new Dictionary<int, string>();
-        for (int i = 0; i < allDepts.Count; i = i + 1) {
-            deptNames[allDepts[i].id] = allDepts[i].name;
-        }
+        Dictionary<int, string> deptNames = await new SysDepartmentDao(this.Held()).NameMapInTenant(tenantId);
 
         List<SysUser> users = await new SysUserDao(this.Held())
             .Where(a => a.tenantId == tenantId)
@@ -513,8 +492,7 @@ public class DepartmentsController : AdminController {
             .OrderBy(a => a.id)
             .ToListAsync();
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        List<DeptCandidateRow> outRows = new List<DeptCandidateRow>();
         for (int i = 0; i < users.Count; i = i + 1) {
             SysUser u = users[i];
             if (u.departmentId == dept.id) { continue; }
@@ -525,19 +503,18 @@ public class DepartmentsController : AdminController {
                     dn = found;
                 }
             }
-            w.WriteStartObject();
-            w.WriteProperty("id", u.id);
-            w.WriteProperty("username", u.username);
-            w.WriteProperty("nickname", Fmt.Dash(u.nickname));
-            w.WriteProperty("departmentId", u.departmentId);
-            w.WriteProperty("departmentName", dn);
-            w.WriteProperty("email", Fmt.Dash(u.email));
-            w.WriteProperty("mobile", Fmt.Dash(u.mobile));
-            w.WriteProperty("statusText", u.status == 1 ? "启用" : "禁用");
-            w.WriteEndObject();
+            DeptCandidateRow dto = new DeptCandidateRow();
+            dto.id = u.id;
+            dto.username = u.username;
+            dto.nickname = Fmt.Dash(u.nickname);
+            dto.departmentId = u.departmentId;
+            dto.departmentName = dn;
+            dto.email = Fmt.Dash(u.email);
+            dto.mobile = Fmt.Dash(u.mobile);
+            dto.statusText = u.status == 1 ? "启用" : "禁用";
+            outRows.Add(dto);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkList<DeptCandidateRow>(this, outRows);
     }
 
     /* 批量将选中账号加入当前部门（校验同租户后更新 departmentId 并清理对应账号授权缓存）。 */
@@ -556,7 +533,7 @@ public class DepartmentsController : AdminController {
         DataScope sc = await this.Scope();
         long now = WebApp.NowSeconds();
         int moved = 0;
-        List<SysUser> users = await this.LoadUsersByIdsAsync(tenantId, ids, 0);
+        List<SysUser> users = await new SysUserDao(this.Held()).ByIdsInTenant(tenantId, ids, 0);
         for (int i = 0; i < users.Count; i = i + 1) {
             SysUser u = users[i];
             if (!sc.Any() && u.departmentId > 0 && !sc.Covers(u.id, u.departmentId)) { continue; }
@@ -584,7 +561,7 @@ public class DepartmentsController : AdminController {
         DataScope sc = await this.Scope();
         long now = WebApp.NowSeconds();
         int removed = 0;
-        List<SysUser> users = await this.LoadUsersByIdsAsync(tenantId, ids, dept.id);
+        List<SysUser> users = await new SysUserDao(this.Held()).ByIdsInTenant(tenantId, ids, dept.id);
         for (int i = 0; i < users.Count; i = i + 1) {
             SysUser u = users[i];
             if (!sc.Any() && !sc.Covers(u.id, u.departmentId)) { continue; }
@@ -592,19 +569,6 @@ public class DepartmentsController : AdminController {
         }
         await this.Note("移出部门成员", dept.name, removed > 0, Convert.ToString(removed) + " 人");
         this.Saved("已将 " + Convert.ToString(removed) + " 名成员移出「" + dept.name + "」");
-    }
-
-    private async List<SysUser> LoadUsersByIdsAsync(int tenantId, List<int> ids, int filterDeptId) {
-        IDbConnection db = this.Held();
-        List<SysUser> users = new List<SysUser>();
-        for (int start = 0; start < ids.Count; start = start + ListBatchSize) {
-            SelectQuery<SysUser> q = db.Select<SysUser>();
-            q.inner.WhereEq("tenantId", tenantId);
-            if (filterDeptId > 0) { q.inner.WhereEq("departmentId", filterDeptId); }
-            q.inner.WhereIn("id", IdBatch(ids, start));
-            users.AddRange(await q.ToListAsync());
-        }
-        return users;
     }
 
     private async bool MoveMemberDeptAsync(SysUser u, int targetDeptId, long now) {
@@ -671,61 +635,5 @@ public class DepartmentsController : AdminController {
         SysDepartment _p = await this.Reach(parentId);
     }
 
-    /* 预留额外过滤参数，并兼容单条语句绑定值较少的驱动。 */
-    private static const int ListBatchSize = 900;
-
-    private static List<int> IdBatch(List<int> ids, int start) {
-        List<int> batch = new List<int>();
-        for (int i = start; i < ids.Count && batch.Count < ListBatchSize; i = i + 1) {
-            batch.Add(ids[i]);
-        }
-        return batch;
-    }
-
-    private static async Dictionary<int, int> MemberCounts(IDbConnection db, int tenantId, List<int> ids, bool self, int mine) {
-        Dictionary<int, int> counts = new Dictionary<int, int>();
-        for (int start = 0; start < ids.Count; start = start + ListBatchSize) {
-            Select query = db.Select<SysUser>().inner;
-            query.WhereEq("tenantId", tenantId);
-            query.WhereIn("departmentId", IdBatch(ids, start));
-            if (self) { query.WhereEq("id", mine); }
-            string key = query.RequireCol("departmentId");
-            query.GroupBy("departmentId");
-            DbResult groups = await query.AggRAsync(key + ", COUNT(" + key + ")");
-            if (groups == null) { continue; }
-            for (int i = 0; i < groups.RowCount(); i = i + 1) {
-                counts[groups.GetInt(i, 0)] = groups.GetInt(i, 1);
-            }
-        }
-        return counts;
-    }
-
-    private static async List<SysUserRole> StaffRoles(IDbConnection db, List<SysUser> staff) {
-        List<int> ids = new List<int>();
-        for (int i = 0; i < staff.Count; i = i + 1) { ids.Add(staff[i].id); }
-        List<SysUserRole> held = new List<SysUserRole>();
-        for (int start = 0; start < ids.Count; start = start + ListBatchSize) {
-            SelectQuery<SysUserRole> query = db.Select<SysUserRole>();
-            query.inner.WhereIn("userId", IdBatch(ids, start));
-            query.inner.OrderBySafe("id");
-            List<SysUserRole> batch = await query.ToListAsync();
-            held.AddRange(batch);
-        }
-        return held;
-    }
-
-    private static async Dictionary<int, string> RoleNames(IDbConnection db, List<SysDepartmentRole> lent, List<SysUserRole> held) {
-        Dictionary<int, string> names = new Dictionary<int, string>();
-        for (int i = 0; i < lent.Count; i = i + 1) { names[lent[i].roleId] = "—"; }
-        for (int i = 0; i < held.Count; i = i + 1) { names[held[i].roleId] = "—"; }
-        List<int> ids = names.Keys;
-        for (int start = 0; start < ids.Count; start = start + ListBatchSize) {
-            SelectQuery<SysRole> query = db.Select<SysRole>();
-            query.inner.WhereIn("id", IdBatch(ids, start));
-            List<SysRole> roles = await query.ToListAsync();
-            for (int i = 0; i < roles.Count; i = i + 1) { names[roles[i].id] = roles[i].name; }
-        }
-        return names;
-    }
 
 }

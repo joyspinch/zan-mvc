@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
+using Zan.Data;
+using Zan.Data.Orm;
 using Zan.Web;
-
-
-
+using Zan.Mvc.AdminUi;
 using Zan.Mvc.Model;
 using Zan.Mvc.Security;
+using Zan.Mvc.View;
 
 namespace Zan.Mvc;
 
@@ -135,5 +137,89 @@ public abstract class AdminController : AppController {
         if (this.DbReady()) { return true; }
         this.Fail(503, "2001", "数据库不可用");
         return false;
+    }
+
+    /* 读取单行操作目标 ID：兼容表单/查询 id 与 JSON 体 data.id。 */
+    protected int RowId() {
+        int id = this.InInt("id", 0);
+        if (id <= 0) { id = this.JsonInt("data.id", 0); }
+        return id;
+    }
+
+    /* 统一构造声明式筛选条件，消除控制器里手写 OrmCond 样板。 */
+    protected void AddLikeCond(List<OrmCond> conds, string param, string col) {
+        string v = this.In(param).Trim();
+        if (v.Length == 0) { return; }
+        OrmCond c = new OrmCond();
+        c.name = param; c.col = col; c.kind = "LIKE"; c.value = v;
+        conds.Add(c);
+    }
+
+    protected void AddEqCond(List<OrmCond> conds, string param, string col, string ignoreVal = "") {
+        string v = this.In(param).Trim();
+        if (v.Length == 0 || (ignoreVal.Length > 0 && v == ignoreVal)) { return; }
+        OrmCond c = new OrmCond();
+        c.name = param; c.col = col; c.kind = "EQ"; c.value = v;
+        conds.Add(c);
+    }
+
+    protected void AddDayRangeConds(List<OrmCond> conds, string paramPrefix, string col) {
+        long s = Fmt.ParseDay(this.In(paramPrefix + "_start").Trim());
+        if (s > 0) {
+            OrmCond c = new OrmCond();
+            c.name = paramPrefix + "_start"; c.col = col; c.kind = "GE"; c.value = Convert.ToString(s);
+            conds.Add(c);
+        }
+        long e = Fmt.ParseDay(this.In(paramPrefix + "_end").Trim());
+        if (e > 0) {
+            OrmCond c = new OrmCond();
+            c.name = paramPrefix + "_end"; c.col = col; c.kind = "LE"; c.value = Convert.ToString(e + 86399);
+            conds.Add(c);
+        }
+    }
+
+    /* 通用单表编辑回显：id<=0 返回默认 JSON，否则按 id 读行并直出。 */
+    protected async void EditTableRow(string table, string defaultJson) {
+        int id = this.InInt("id", 0);
+        if (id <= 0) {
+            AdminUiProtocol.Ok(this, defaultJson);
+            return;
+        }
+        DbResult? r = await DbTable.Of(this.Held(), table).ReadAsync("id", id);
+        if (r == null || r.RowCount() == 0) { this.Fail(404, "0404", "记录不存在"); return; }
+        AdminUiProtocol.WriteDbResultRow(this, r);
+    }
+
+    /* 通用单表按主键删除（带审计）；返回被删 id，失败或缺少 id 返回 0。 */
+    protected async int DeleteTableRow(string table, string auditTitle) {
+        int id = this.RowId();
+        if (id <= 0) { this.Fail(400, "0004", "缺少 id"); return 0; }
+        int n = await DbTable.Of(this.Held(), table).DeleteAsync("id", id);
+        await this.Note(auditTitle, "#" + Convert.ToString(id), n > 0, "");
+        return id;
+    }
+
+    /* 通用单表批量启停/删除；返回受影响 ID 列表（空列表表示已拦截或无选中）。 */
+    protected async List<int> BatchTableAction(string table, string statusCol, string auditPrefix, out bool isDelete) {
+        isDelete = false;
+        List<int> ids = this.Ids("ids");
+        if (ids.Count == 0) { this.Fail(400, "0004", "未选择记录"); return new List<int>(); }
+        string val = this.In("value");
+        if (val.Length == 0) {
+            if (!await this.Can((int)PermBit.Delete)) { this.Fail(403, "0403", "无操作权限"); return new List<int>(); }
+            isDelete = true;
+            int n = await DbTable.Of(this.Held(), table).Query().WhereIn("id", ids).ExecuteDeleteAsync();
+            await this.Note(auditPrefix + "·批量删除", Convert.ToString(ids.Count) + " 条", n > 0, "");
+            this.Saved("已删除 " + Convert.ToString(n) + " 条记录");
+            return ids;
+        }
+        if (!await this.Can((int)PermBit.Update)) { this.Fail(403, "0403", "无操作权限"); return new List<int>(); }
+        DbValues row = new DbValues();
+        row.Set(statusCol, Filter.ToLong(val, 0) == 1 ? 1L : 0L);
+        row.Set("updatedAt", WebApp.NowSeconds());
+        int updated = await DbTable.Of(this.Held(), table).Query().WhereIn("id", ids).ExecuteUpdateAsync(row);
+        await this.Note(auditPrefix + "·批量", Convert.ToString(ids.Count) + " 条", updated > 0, statusCol + "=" + val);
+        this.Saved("已更新 " + Convert.ToString(updated) + " 条记录");
+        return ids;
     }
 }

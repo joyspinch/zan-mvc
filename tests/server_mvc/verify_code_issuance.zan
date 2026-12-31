@@ -38,7 +38,7 @@ class Program {
         Program.admitted = 0;
         Program.rejected = 0;
         List<long> tasks = new List<long>();
-        for (int i = 0; i < 32; i = i + 1) { tasks.Add(Task.Spawn(Program.Race(i, rotate))); }
+        for (int i = 0; i < 32; i = i + 1) { long h = Task.Spawn(Program.Race(i, rotate)); tasks.Add(h); }
         await Task.WhenAll(tasks);
         Program.Check(Program.admitted == expected && Program.rejected == 32 - expected,
             "atomic concurrent admission " + Convert.ToString(rotate));
@@ -158,6 +158,6 @@ class Program {
         Program.Check(invalid == -1, "invalid TTL fails before writing");
         AppServices.Use(null);
         Console.WriteLine("failures=" + Convert.ToString(Program.failures));
-        if (Program.failures != 0) { throw new Exception("issuance regression"); }
+        if (Program.failures != 0) { { Console.WriteLine("issuance regression"); Environment.Exit(1); } }
     }
 }

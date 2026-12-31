@@ -38,4 +38,17 @@ public class SysWikiDocDao : BaseRepository<SysWikiDoc> {
             .ExecuteAffrowsAsync();
     }
 
+    public async Dictionary<int, int> CountBySpaceInTenant(int tenantId) {
+        Dictionary<int, int> counts = new Dictionary<int, int>();
+        Select query = this.GetExecutor().Select<SysWikiDoc>().inner;
+        query.WhereEq("tenantId", tenantId);
+        string key = query.RequireCol("spaceId");
+        query.GroupBy("spaceId");
+        DbResult groups = await query.AggRAsync(key + ", COUNT(" + key + ")");
+        if (groups == null) { return counts; }
+        for (int i = 0; i < groups.RowCount(); i = i + 1) {
+            counts[groups.GetInt(i, 0)] = groups.GetInt(i, 1);
+        }
+        return counts;
+    }
 }

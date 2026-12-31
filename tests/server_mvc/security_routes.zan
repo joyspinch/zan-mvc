@@ -295,8 +295,6 @@ class Program {
         MvcRoutes.Register(app);
         await Program.AuthorizationOverrides(app);
         List<Route> routes = app.Router().All();
-        bool hasSum = false;
-        bool hasDisable = false;
         bool hasSqlDetail = false;
         bool sqlDetailProtected = false;
         bool bareDataMenu = false;
@@ -306,20 +304,16 @@ class Program {
         for (int i = 0; i < routes.Count; i = i + 1) {
             Route r = routes[i];
             if (r.Action() == dataAction) { hasDataAction = true; }
-            if (r.Pattern() == "/admin/txprobe/sum") { hasSum = true; }
-            if (r.Pattern() == "/admin/txprobe/disable"
-                || r.Action() == typeof(Zan.Mvc.Admin.TxProbeController).FullName + ".Disable") { hasDisable = true; }
             if (r.Pattern() == "/admin/monitor/data" && r.InMenu()) { bareDataMenu = true; }
             if (r.Pattern() == "/admin/monitor/sql/detail") {
                 hasSqlDetail = true;
                 sqlDetailProtected = r.NeedsAuth() && !r.InMenu();
             }
         }
-        Program.Check(hasSum && !hasDisable, "only harmless TxProbe route generated");
         Program.Check(hasDataAction, "Routes.ActionOf matches collision-aware DataController action key");
-        Program.Check(__AttrRoutes.PathOf(app, typeof(Zan.Mvc.Admin.Monitor.DataController), "Index", "") == "/admin/monitor/data",
+        Program.Check(Routes.PathOf(app, typeof(Zan.Mvc.Admin.Monitor.DataController), "Index", "") == "/admin/monitor/data",
             "AttrRoutes.PathOf resolves DataController Index path");
-        Program.Check(__AttrRoutes.PathOf(app, typeof(Zan.Mvc.Admin.LoginController), "Submit", "") == "/admin/login/submit",
+        Program.Check(Routes.PathOf(app, typeof(Zan.Mvc.Admin.LoginController), "Submit", "") == "/admin/login/submit",
             "Admin.LoginController.Submit resolves by convention without explicit [Route]");
         Program.Check(!bareDataMenu, "data manager requires a table-specific menu link");
         Program.Check(hasSqlDetail && sqlDetailProtected,

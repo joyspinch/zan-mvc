@@ -33,7 +33,7 @@ public class SettingsController : AdminController {
             || name.StartsWith("ai.")) {
             return true;
         }
-        return Boot.IsTenantIdentitySetting(name);
+        return MvcHooks.IsTenantIdentitySetting(name);
     }
 
     private static bool IsSafeStorageLabel(string s) {
@@ -60,10 +60,10 @@ public class SettingsController : AdminController {
 
     private static bool IsHiddenSetting(int tenantId, SysSiteSetting s, bool hideAdminUiOnPlatform) {
         if (tenantId <= 0) {
-            return (hideAdminUiOnPlatform && s.groupName == "adminui") || Boot.ShouldHidePlatformSetting(s.name);
+            return (hideAdminUiOnPlatform && s.groupName == "adminui") || MvcHooks.ShouldHidePlatformSetting(s.name);
         }
         return s.groupName == "adminui" || s.name == SettingKeys.GenRoot
-            || s.name == SettingKeys.SiteAnalytics || Boot.ShouldHideTenantSetting(s.name);
+            || s.name == SettingKeys.SiteAnalytics || MvcHooks.ShouldHideTenantSetting(s.name);
     }
 
     private static string GroupOf(SysSiteSetting s) {
@@ -146,7 +146,7 @@ public class SettingsController : AdminController {
             bool isIdentityKey = IsTenantIdentityKey(s.name);
             string ov = "";
             if (tenantId > 0) {
-                string fb = Boot.GetTenantSettingFallback(s.name);
+                string fb = MvcHooks.GetTenantSettingFallback(s.name);
                 if (overrides.TryGetValue(s.name, out ov)) {
                     item.value = ov;
                 } else if (fb.Length > 0) {
@@ -448,7 +448,7 @@ public class SettingsController : AdminController {
                 int _n = await dao.UpdateValueById(cur.id, storeValue, now);
                 changed = changed + 1;
             } else {
-                string fb = Boot.GetTenantSettingFallback(s.name);
+                string fb = MvcHooks.GetTenantSettingFallback(s.name);
                 if (fb.Length > 0) {
                     if (value == fb) { continue; }
                 } else if (IsTenantIdentityKey(s.name) ? value.Length == 0 : value == SettingsCrypto.Decrypt(s.value)) {

@@ -9,7 +9,7 @@ using Zan.Mvc.Core;
 class ApiOnlyItem {
     [PrimaryKey, AutoIncrement]
     public int id;
-    public string title;
+    public string title = "";
 }
 
 class Program {
@@ -21,66 +21,43 @@ class Program {
     }
 
     static async int Main() {
-        // 1. 验证默认预设为 Admin，切换到 Api 预设后精准关闭后台重型能力
-        if (Boot.Preset().name != "admin" || !Schema.IncludeAdminSchema()) {
-            Console.WriteLine("FAIL: default preset should be admin");
+        // 1. 默认开启后台 Schema 同步，零样板即可开箱使用
+        if (!Schema.IncludeAdminSchema()) {
+            Console.WriteLine("FAIL: default should enable admin schema");
             return 1;
         }
-        MvcPreset api = Boot.UseApi();
-        if (api.name != "api" || api.includeAdminSchema || api.enableMenuSync
-            || api.enableGeo || api.enableJobs || api.enableViewsAndStatic
-            || Schema.IncludeAdminSchema()) {
-            Console.WriteLine("FAIL: UseApi preset flags mismatch");
-            return 2;
-        }
 
-        // 2. 验证 Api 预设下 Schema.Apply 仅建业务表 + 模块种子，不拉起 29 张后台 Sys* 表
+        // 2. 显式关闭后，Schema.Apply 仅建业务表 + 模块种子，不建后台 Sys* 表
+        Schema.SetIncludeAdminSchema(false);
         SqliteConnection conn = SqliteConnection.Open(":memory:");
         try {
             Schema.AddSeeder(ModuleSeed);
             Meta[] appModels = new Meta[] { Meta.For<ApiOnlyItem>() };
             bool ok = await Schema.Apply(conn, appModels);
             if (!ok) {
-                Console.WriteLine("FAIL: Schema.Apply in Api preset failed");
-                return 3;
+                Console.WriteLine("FAIL: Schema.Apply without admin schema failed");
+                return 2;
             }
             bool hasApp = await DbSchema.TableExistsAsync(conn, "api_only_item");
             bool hasSysUser = await DbSchema.TableExistsAsync(conn, "sys_user");
             bool hasSysWiki = await DbSchema.TableExistsAsync(conn, "sys_wiki_doc");
             if (!hasApp || hasSysUser || hasSysWiki) {
-                Console.WriteLine("FAIL: Api preset should create api_only_item without sys_user/sys_wiki_doc");
-                return 4;
+                Console.WriteLine("FAIL: should create api_only_item without sys_user/sys_wiki_doc");
+                return 3;
             }
             if (moduleSeedRuns != 1) {
                 Console.WriteLine("FAIL: Schema.AddSeeder should run once");
-                return 5;
+                return 4;
             }
         } finally {
             conn.Close();
         }
 
-        // 3. 验证 Api 预设零错配、单改 WithJobs(true) 可检出错配、补齐 UseJobs() 后恢复一致
-        if (api.enableMetricsHistory || Boot.ValidatePresetWiring().Count != 0) {
-            Console.WriteLine("FAIL: UseApi should have zero wiring mismatches");
-            return 6;
-        }
-        api.WithJobs(true);
-        if (Boot.ValidatePresetWiring().Count != 1) {
-            Console.WriteLine("FAIL: WithJobs(true) without UseJobs() should report 1 mismatch");
-            return 7;
-        }
-        Boot.UseJobs();
-        if (Boot.ValidatePresetWiring().Count != 0) {
-            Console.WriteLine("FAIL: Boot.UseJobs() should resolve wiring mismatch");
-            return 8;
-        }
-
-        // 4. 验证切回 UseAdmin() 后可自由流式覆盖且恢复后台 Schema 同步且零错配
-        MvcPreset admin = Boot.UseAdmin().WithGeo(false);
-        if (admin.name != "admin" || !admin.includeAdminSchema || admin.enableGeo
-            || !Schema.IncludeAdminSchema() || Boot.ValidatePresetWiring().Count != 0) {
-            Console.WriteLine("FAIL: UseAdmin fluent override mismatch");
-            return 9;
+        // 3. 恢复后台 Schema 同步
+        AdminSchema.Install();
+        if (!Schema.IncludeAdminSchema()) {
+            Console.WriteLine("FAIL: AdminSchema.Install should enable admin schema");
+            return 5;
         }
 
         Console.WriteLine("OK: mvc_preset_and_schema_layering");

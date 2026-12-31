@@ -1,0 +1,11 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class JobLogRow {
+    public int id;
+    public int jobId;
+    public string jobName = "";
+    public string ok = "";
+    public long ms;
+    public string message = "";
+    public string startedAt = "";
+}

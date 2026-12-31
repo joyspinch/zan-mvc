@@ -1,6 +1,0 @@
-using Zan.Web;
-
-namespace Zan.Mvc.Core;
-
-/* Boot 指标历史初始化委托（用于编译期裁剪解耦）。 */
-public async delegate bool BootMetricsStartFn(WebApp app);

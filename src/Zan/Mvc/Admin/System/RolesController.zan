@@ -7,6 +7,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Dao;
 using Zan.Mvc.Model;
@@ -59,9 +60,7 @@ public class RolesController : AdminController {
         WriteRowActions(w);
         AdminUiProtocol.WriteConfirmAction(w, "删除", "Delete", "danger", "delete", "删除后不可恢复，确认删除该角色吗？", true, false, "", "id={id}");
         w.EndArr();
-        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndTableConf(this, w);
     }
 
     private static void WriteRowActions(JsonWriter w) {
@@ -90,33 +89,31 @@ public class RolesController : AdminController {
         if (rows.Count > 0) {
             List<int> ids = new List<int>();
             for (int i = 0; i < rows.Count; i = i + 1) { ids.Add(rows[i].id); }
-            IDbConnection db = this.Held();
-            permCounts = await CountByRole(db.Select<SysRoleGrant>().inner, ids);
-            userCounts = await CountByRole(db.Select<SysUserRole>().inner, ids);
+            SysRoleDao roleDao = new SysRoleDao(this.Held());
+            permCounts = await roleDao.CountGrantsByRoleIds(ids);
+            userCounts = await roleDao.CountUsersByRoleIds(ids);
         }
 
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        List<RoleRow> outRows = new List<RoleRow>();
         for (int i = 0; i < rows.Count; i = i + 1) {
             SysRole r = rows[i];
             int perms = 0;
             int users = 0;
             permCounts.TryGetValue(r.id, out perms);
             userCounts.TryGetValue(r.id, out users);
-            w.WriteStartObject();
-            w.WriteProperty("id", r.id);
-            w.WriteProperty("name", r.name);
-            w.WriteProperty("code", r.code);
-            w.WriteProperty("rank", r.rank);
-            w.WriteProperty("dataScope", Convert.ToString(r.dataScope));
-            w.WriteProperty("perms", perms);
-            w.WriteProperty("users", users);
-            w.WriteProperty("status", Convert.ToString(r.status));
-            w.WriteProperty("description", r.description);
-            w.WriteEndObject();
+            RoleRow dto = new RoleRow();
+            dto.id = r.id;
+            dto.name = r.name;
+            dto.code = r.code;
+            dto.rank = r.rank;
+            dto.dataScope = Convert.ToString(r.dataScope);
+            dto.perms = perms;
+            dto.users = users;
+            dto.status = Convert.ToString(r.status);
+            dto.description = r.description;
+            outRows.Add(dto);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.WriteListData(this, total, w.ToString());
+        AdminUiProtocol.WriteListData<RoleRow>(this, total, outRows);
     }
 
     [HttpPost]
@@ -256,18 +253,6 @@ public class RolesController : AdminController {
         AdminUiProtocol.Ok(this, w.ToString());
     }
 
-    private static async Dictionary<int, int> CountByRole(Select query, List<int> ids) {
-        query.WhereIn("roleId", ids);
-        string key = query.RequireCol("roleId");
-        query.GroupBy("roleId");
-        DbResult groups = await query.AggRAsync(key + ", COUNT(" + key + ")");
-        Dictionary<int, int> counts = new Dictionary<int, int>();
-        if (groups == null) { return counts; }
-        for (int i = 0; i < groups.RowCount(); i = i + 1) {
-            counts[groups.GetInt(i, 0)] = groups.GetInt(i, 1);
-        }
-        return counts;
-    }
 
     [HttpPost]
     [Custom(Perm = PermBit.Create | PermBit.Update)]
@@ -436,7 +421,7 @@ public class RolesController : AdminController {
     private static bool IsPlatformOnlyScreen(string screen) {
         if (screen == null || screen.Length == 0) { return false; }
         string s = screen.StartsWith("Zan.Mvc.") ? screen.Substring(8) : screen;
-        if (Boot.IsPlatformOnlyAppScreen(s) || Boot.IsPlatformOnlyAppScreen(screen)) { return true; }
+        if (MvcHooks.IsPlatformOnlyScreen(s) || MvcHooks.IsPlatformOnlyScreen(screen)) { return true; }
         return s.StartsWith("Admin.Monitor.")
             || s.StartsWith("Admin.Dev.")
             || s == "Admin.System.DictsController"

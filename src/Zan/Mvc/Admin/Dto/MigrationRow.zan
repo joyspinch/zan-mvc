@@ -1,0 +1,12 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class MigrationRow {
+    public int id;
+    public string version = "";
+    public string name = "";
+    public string checksum = "";
+    public string status = "";
+    public long durationMs;
+    public long appliedAt;
+    public string appliedAtText = "";
+}

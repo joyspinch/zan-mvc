@@ -1,6 +1,7 @@
 using System;
 using Zan.Mvc.Core;
 using Zan.Mvc;
+using Zan.Mvc.View;
 
 class Program {
     static void Main() {

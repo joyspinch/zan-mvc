@@ -5,12 +5,13 @@ using Zan.Data.Orm;
 using Zan.Data.Sqlite;
 using Zan.Web;
 using Zan.Mvc;
+using Zan.Crud;
 
 [Table("auto_items")]
 public class AutoItem {
     [Id]
     public int id;
-    public string name;
+    public string name = "";
     public int status;
 }
 
@@ -43,31 +44,31 @@ class Program {
         if (await repo.CountAsync() != 1) { Console.WriteLine("FAIL CountAsync"); return; }
 
         // 2. Config-driven ConventionPath (strip controller/controllers + alias + prefix)
-        __AttrRoutes.ClearRouteConfig();
-        string p1 = __AttrRoutes.ConventionPath("Zan.Mvc.Admin.Crm", "customers");
+        Routes.ClearRouteConfig();
+        string p1 = Routes.ConventionPath("Zan.Mvc.Admin.Crm", "customers");
         if (p1 != "/admin/crm/customers") { Console.WriteLine("FAIL p1=" + p1); return; }
 
-        string p2 = __AttrRoutes.ConventionPath("App.Controller.Admin.Lic", "products");
+        string p2 = Routes.ConventionPath("App.Controller.Admin.Lic", "products");
         if (p2 != "/app/admin/lic/products") { Console.WriteLine("FAIL p2=" + p2); return; }
 
-        __AttrRoutes.StripNamespace("app");
-        string p3 = __AttrRoutes.ConventionPath("App.Controller.Admin.Lic", "products");
+        Routes.StripNamespace("app");
+        string p3 = Routes.ConventionPath("App.Controller.Admin.Lic", "products");
         if (p3 != "/admin/lic/products") { Console.WriteLine("FAIL p3=" + p3); return; }
 
-        __AttrRoutes.MapPrefixAlias("/admin/lic", "/lic");
-        string p4 = __AttrRoutes.ConventionPath("App.Controller.Admin.Lic", "products");
+        Routes.MapPrefixAlias("/admin/lic", "/lic");
+        string p4 = Routes.ConventionPath("App.Controller.Admin.Lic", "products");
         if (p4 != "/lic/products") { Console.WriteLine("FAIL p4=" + p4); return; }
 
-        __AttrRoutes.SetRoutePrefix("/v2");
-        string p5 = __AttrRoutes.ConventionPath("App.Controller.Admin.Lic", "products");
+        Routes.SetRoutePrefix("/v2");
+        string p5 = Routes.ConventionPath("App.Controller.Admin.Lic", "products");
         if (p5 != "/v2/lic/products") { Console.WriteLine("FAIL p5=" + p5); return; }
 
-        __AttrRoutes.ClearRouteConfig();
+        Routes.ClearRouteConfig();
 
-        string p6 = __AttrRoutes.ConventionPath("Zan.Mvc.Api", "notifyapi");
+        string p6 = Routes.ConventionPath("Zan.Mvc.Api", "notifyapi");
         if (p6 != "/api/notify") { Console.WriteLine("FAIL p6=" + p6); return; }
 
-        string p7 = __AttrRoutes.ConventionPath("Zan.Mvc.Api", "adminapi");
+        string p7 = Routes.ConventionPath("Zan.Mvc.Api", "adminapi");
         if (p7 != "/api/admin") { Console.WriteLine("FAIL p7=" + p7); return; }
 
         // 3. Zero-hardcoded-URL ListPage / FormPage helpers

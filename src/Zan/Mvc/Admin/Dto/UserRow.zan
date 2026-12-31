@@ -1,0 +1,15 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class UserRow {
+    public int id;
+    public string username = "";
+    public string nickname = "";
+    public string email = "";
+    public string mobile = "";
+    public int departmentId;
+    public string dept = "";
+    public string roles = "";
+    public string status = "";
+    public int isSuper;
+    public string createdAt = "";
+}

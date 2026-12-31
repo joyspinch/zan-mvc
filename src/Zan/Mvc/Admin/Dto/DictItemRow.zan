@@ -1,0 +1,11 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class DictItemRow {
+    public int id;
+    public string typeCode = "";
+    public string label = "";
+    public string value = "";
+    public int sortOrder;
+    public string status = "";
+    public string updatedAt = "";
+}

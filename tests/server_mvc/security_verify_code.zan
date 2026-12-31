@@ -30,7 +30,8 @@ class Program {
         Program.accepted = 0;
         List<long> attempts = new List<long>();
         for (int i = 0; i < 32; i = i + 1) {
-            attempts.Add(Task.Spawn(Program.Attempt(code)));
+            long h = Task.Spawn(Program.Attempt(code));
+            attempts.Add(h);
         }
         await Task.WhenAll(attempts);
         Program.Check(Program.accepted == 1, "concurrent verification accepts exactly once");
@@ -40,6 +41,6 @@ class Program {
             "different purpose cannot reuse code");
         AppServices.Use(null);
         Console.WriteLine("failures=" + Convert.ToString(Program.failures));
-        if (Program.failures != 0) { throw new Exception("verify-code security regression"); }
+        if (Program.failures != 0) { { Console.WriteLine("verify-code security regression"); Environment.Exit(1); } }
     }
 }

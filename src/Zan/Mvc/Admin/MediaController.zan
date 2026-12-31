@@ -10,6 +10,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Model;
 using Zan.Mvc.Security;
@@ -79,28 +80,26 @@ public class MediaController : AdminController {
             .Take(200).ToListAsync();
         bool priv = UsePrivateMediaStorage();
         string fileUrl = priv ? Routes.PathOf(typeof(MediaController), "FileData", "/admin/media/file") : "";
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        List<MediaFileRow> outRows = new List<MediaFileRow>();
         for (int i = 0; i < rows.Count; i = i + 1) {
             SysMediaFile m = rows[i];
             string ext = m.ext != null ? m.ext.ToLower() : "";
             bool isImg = ext == "png" || ext == "jpg" || ext == "jpeg"
                 || ext == "gif" || ext == "webp" || ext == "ico" || ext == "bmp";
-            w.WriteStartObject();
-            w.WriteProperty("id", m.id);
-            w.WriteProperty("name", m.name);
-            w.WriteProperty("path", m.path);
-            w.WriteProperty("url", priv ? (fileUrl + "?id=" + Convert.ToString(m.id)) : (MediaUrl + m.path));
-            w.WriteProperty("ext", ext);
-            w.WriteProperty("size", m.size);
-            w.WriteProperty("sizeText", Fmt.Bytes(m.size));
-            w.WriteProperty("isImage", isImg);
-            w.WriteProperty("uploadedBy", m.uploadedBy);
-            w.WriteProperty("createdAt", Fmt.Stamp(m.createdAt));
-            w.WriteEndObject();
+            MediaFileRow dto = new MediaFileRow();
+            dto.id = m.id;
+            dto.name = m.name;
+            dto.path = m.path;
+            dto.url = priv ? (fileUrl + "?id=" + Convert.ToString(m.id)) : (MediaUrl + m.path);
+            dto.ext = ext;
+            dto.size = m.size;
+            dto.sizeText = Fmt.Bytes(m.size);
+            dto.isImage = isImg;
+            dto.uploadedBy = m.uploadedBy;
+            dto.createdAt = Fmt.Stamp(m.createdAt);
+            outRows.Add(dto);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.WriteListData(this, rows.Count, w.ToString());
+        AdminUiProtocol.WriteListData<MediaFileRow>(this, rows.Count, outRows);
     }
 
     [HttpGet]

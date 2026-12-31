@@ -7,6 +7,7 @@ using Zan.Web;
 
 
 using Zan.Mvc;
+using Zan.Mvc.Admin.Dto;
 using Zan.Mvc.AdminUi;
 using Zan.Mvc.Dao;
 using Zan.Mvc.Model;
@@ -72,9 +73,7 @@ public class DictsController : AdminController {
         AdminUiProtocol.WriteFormActionEx(w, "编辑条目", "Edit", "info", "formconf", "edit", "itemsave", true);
         AdminUiProtocol.WriteConfirmAction(w, "删除条目", "Delete", "danger", "itemdelete", "确认删除该字典条目吗？", true, false, "", "id={id}");
         w.EndArr();
-        AdminUiProtocol.WriteEmptyArray(w, "Tabs");
-        w.WriteEndObject();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.EndTableConf(this, w);
     }
 
     [HttpPost]
@@ -83,20 +82,18 @@ public class DictsController : AdminController {
     public async void Types() {
         if (!this.DataReady()) { return; }
         List<SysDictType> types = await new SysDictTypeDao(this.Held()).All();
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        List<DictTypeRow> outRows = new List<DictTypeRow>();
         for (int i = 0; i < types.Count; i = i + 1) {
             SysDictType t = types[i];
-            w.WriteStartObject();
-            w.WriteProperty("id", t.id);
-            w.WriteProperty("code", t.code);
-            w.WriteProperty("name", t.name);
-            w.WriteProperty("description", t.description);
-            w.WriteProperty("status", Convert.ToString(t.status));
-            w.WriteEndObject();
+            DictTypeRow row = new DictTypeRow();
+            row.id = t.id;
+            row.code = t.code;
+            row.name = t.name;
+            row.description = t.description;
+            row.status = Convert.ToString(t.status);
+            outRows.Add(row);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.Ok(this, w.ToString());
+        AdminUiProtocol.OkList<DictTypeRow>(this, outRows);
     }
 
     [HttpPost]
@@ -110,23 +107,20 @@ public class DictsController : AdminController {
         List<SysDictItem> items = current.Length > 0
             ? await new SysDictItemDao(this.Held()).ByTypeCode(current)
             : new List<SysDictItem>();
-
-        JsonWriter w = new JsonWriter();
-        w.WriteStartArray();
+        List<DictItemRow> outRows = new List<DictItemRow>();
         for (int i = 0; i < items.Count; i = i + 1) {
             SysDictItem it = items[i];
-            w.WriteStartObject();
-            w.WriteProperty("id", it.id);
-            w.WriteProperty("typeCode", it.typeCode);
-            w.WriteProperty("label", it.label);
-            w.WriteProperty("value", it.value);
-            w.WriteProperty("sortOrder", it.sortOrder);
-            w.WriteProperty("status", Convert.ToString(it.status));
-            w.WriteProperty("updatedAt", Fmt.Stamp(it.updatedAt));
-            w.WriteEndObject();
+            DictItemRow row = new DictItemRow();
+            row.id = it.id;
+            row.typeCode = it.typeCode;
+            row.label = it.label;
+            row.value = it.value;
+            row.sortOrder = it.sortOrder;
+            row.status = Convert.ToString(it.status);
+            row.updatedAt = Fmt.Stamp(it.updatedAt);
+            outRows.Add(row);
         }
-        w.WriteEndArray();
-        AdminUiProtocol.WriteListData(this, items.Count, w.ToString());
+        AdminUiProtocol.WriteListData<DictItemRow>(this, items.Count, outRows);
     }
 
     [HttpPut]
@@ -297,17 +291,7 @@ public class DictsController : AdminController {
     [Custom(Perm = PermBit.Update)]
     [Description("字典条目行内修改")]
     public async void ItemField() {
-        int id = this.InInt("id", 0);
-        if (id <= 0) {
-            JsonDoc? doc = this.Ctx().JsonDoc();
-            if (doc != null) {
-                int dataSlot = doc.Get(doc.root, "data");
-                if (dataSlot >= 0) {
-                    int idSlot = doc.Get(dataSlot, "id");
-                    if (idSlot >= 0) { id = doc.IntAt(idSlot, 0); }
-                }
-            }
-        }
+        int id = this.RowId();
         string field = this.Need("field", "属性");
         string value = this.In("value");
         SysDictItem it = await new SysDictItemDao(this.Held()).ById(id);

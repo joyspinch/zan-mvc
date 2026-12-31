@@ -43,6 +43,11 @@ public class MvcHooks {
     private static List<AuthEntitlementVerifyHookFn> authEntitlementVerifiers = new List<AuthEntitlementVerifyHookFn>();
     private static List<AuthPublicKeyHookFn> authPublicKeyHooks = new List<AuthPublicKeyHookFn>();
     private static List<PrometheusHookFn> prometheusHooks = new List<PrometheusHookFn>();
+    private static List<StringPredicateFn> platformOnlyScreenHooks = new List<StringPredicateFn>();
+    private static List<StringPredicateFn> hideTenantSettingHooks = new List<StringPredicateFn>();
+    private static List<StringPredicateFn> hidePlatformSettingHooks = new List<StringPredicateFn>();
+    private static List<StringPredicateFn> tenantIdentitySettingHooks = new List<StringPredicateFn>();
+    private static List<StringTransformFn> tenantSettingFallbackHooks = new List<StringTransformFn>();
 
     public static void OnLoginCheck(LoginGuardFn fn) {
         if (fn != null) { loginGuards.Add(fn); }
@@ -169,6 +174,26 @@ public class MvcHooks {
         if (fn != null) { prometheusHooks.Add(fn); }
     }
 
+    public static void OnPlatformOnlyScreen(StringPredicateFn fn) {
+        if (fn != null) { platformOnlyScreenHooks.Add(fn); }
+    }
+
+    public static void OnHideTenantSetting(StringPredicateFn fn) {
+        if (fn != null) { hideTenantSettingHooks.Add(fn); }
+    }
+
+    public static void OnHidePlatformSetting(StringPredicateFn fn) {
+        if (fn != null) { hidePlatformSettingHooks.Add(fn); }
+    }
+
+    public static void OnTenantIdentitySetting(StringPredicateFn fn) {
+        if (fn != null) { tenantIdentitySettingHooks.Add(fn); }
+    }
+
+    public static void OnTenantSettingFallback(StringTransformFn fn) {
+        if (fn != null) { tenantSettingFallbackHooks.Add(fn); }
+    }
+
     public static void Clear() {
         loginGuards.Clear();
         loginEvents.Clear();
@@ -201,6 +226,52 @@ public class MvcHooks {
         authEntitlementVerifiers.Clear();
         authPublicKeyHooks.Clear();
         prometheusHooks.Clear();
+        platformOnlyScreenHooks.Clear();
+        hideTenantSettingHooks.Clear();
+        hidePlatformSettingHooks.Clear();
+        tenantIdentitySettingHooks.Clear();
+        tenantSettingFallbackHooks.Clear();
+    }
+
+    public static bool IsPlatformOnlyScreen(string key) {
+        if (key == null || key.Length == 0) { return false; }
+        for (int i = 0; i < platformOnlyScreenHooks.Count; i = i + 1) {
+            if (platformOnlyScreenHooks[i](key)) { return true; }
+        }
+        return false;
+    }
+
+    public static bool ShouldHideTenantSetting(string key) {
+        if (key == null || key.Length == 0) { return false; }
+        for (int i = 0; i < hideTenantSettingHooks.Count; i = i + 1) {
+            if (hideTenantSettingHooks[i](key)) { return true; }
+        }
+        return false;
+    }
+
+    public static bool ShouldHidePlatformSetting(string key) {
+        if (key == null || key.Length == 0) { return false; }
+        for (int i = 0; i < hidePlatformSettingHooks.Count; i = i + 1) {
+            if (hidePlatformSettingHooks[i](key)) { return true; }
+        }
+        return false;
+    }
+
+    public static bool IsTenantIdentitySetting(string key) {
+        if (key == null || key.Length == 0) { return false; }
+        for (int i = 0; i < tenantIdentitySettingHooks.Count; i = i + 1) {
+            if (tenantIdentitySettingHooks[i](key)) { return true; }
+        }
+        return false;
+    }
+
+    public static string GetTenantSettingFallback(string key) {
+        if (key == null || key.Length == 0) { return ""; }
+        for (int i = 0; i < tenantSettingFallbackHooks.Count; i = i + 1) {
+            string val = tenantSettingFallbackHooks[i](key);
+            if (val != null && val.Length > 0) { return val; }
+        }
+        return "";
     }
 
     public static bool HasLoginGuards() { return loginGuards.Count > 0; }

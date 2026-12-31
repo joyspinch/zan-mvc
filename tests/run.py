@@ -35,10 +35,7 @@ def run(name, spec, args):
     work = ROOT / spec.get('work', '.')
     work.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, ZAN_LEAK_LOG=str(BUILD / (name + '.leaks.log')), **spec.get('env', {}))
-    cmd = [zanc]
-    if 'mvc' in spec:
-        cmd = [zanc.with_name('zan-mvc' + EXT), zanc, spec['mvc']]
-    cmd += [source, '--no-stdlib', '-I', stdlib.resolve(), '--pkg-dir', ROOT]
+    cmd = [zanc, source, '--no-stdlib', '-I', stdlib.resolve(), '--pkg-dir', ROOT]
     if args.deps:
         cmd += ['--pkg-dir', args.deps.resolve()]
     cmd += ['--package-project', ROOT]
@@ -51,8 +48,6 @@ def run(name, spec, args):
         flags.append('-O0')
     if args.det:
         ir_cmd = cmd + flags + ['--emit-ir']
-        if 'mvc' in spec:
-            ir_cmd += ['-o', str(target) + '.ir']
         first = execute(ir_cmd, ROOT, env)
         if not first or first != execute(ir_cmd, ROOT, env):
             raise SystemExit(f'{name}: missing or non-deterministic LLVM IR')

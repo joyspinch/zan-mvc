@@ -1,0 +1,9 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class DictTypeRow {
+    public int id;
+    public string code = "";
+    public string name = "";
+    public string description = "";
+    public string status = "";
+}

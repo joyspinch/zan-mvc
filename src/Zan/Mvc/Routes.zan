@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Text;
 using Zan.Web;
+using Zan.Mvc.Core;
 
 namespace Zan.Mvc;
 
@@ -14,15 +17,198 @@ public class Routes {
     public static const string SignUp = "/register";
     public static const string DataIndex = "Zan.Mvc.Admin.Monitor.DataController.Index";
 
+    private static RouteFn? autoAppRoutes = null;
+    private static RouteFn? autoFrameworkRoutes = null;
+    private static List<string>? stripNamespaces = null;
+    private static string routePrefix = "";
+    private static Dictionary<string, string>? prefixAliases = null;
+
+    public static void UseAutoRoutes(RouteFn? appRoutes, RouteFn? frameworkRoutes = null) {
+        autoAppRoutes = appRoutes;
+        autoFrameworkRoutes = frameworkRoutes;
+    }
+
+    public static void ApplyAutoRoutes(WebApp app) {
+        ActionInvoker.ClearPending();
+        if (app == null) { return; }
+        RouteFn? appFn = autoAppRoutes;
+        if (appFn != null) { appFn(app); }
+        RouteFn? fwFn = autoFrameworkRoutes;
+        if (fwFn != null) { fwFn(app); }
+        app.Router().InitRouteTableShared();
+    }
+
+    private static List<string> EnsureStripNamespaces() {
+        List<string>? list = stripNamespaces;
+        if (list == null) {
+            list = new List<string>();
+            list.Add("zan");
+            list.Add("mvc");
+            list.Add("web");
+            list.Add("controller");
+            list.Add("controllers");
+            stripNamespaces = list;
+        }
+        return list;
+    }
+
+    public static void StripNamespace(string segment) {
+        if (segment == null || segment.Length == 0) { return; }
+        List<string> list = EnsureStripNamespaces();
+        string seg = segment.ToLower();
+        for (int i = 0; i < list.Count; i = i + 1) {
+            if (list[i] == seg) { return; }
+        }
+        list.Add(seg);
+    }
+
+    public static void ClearStripNamespaces() {
+        stripNamespaces = new List<string>();
+    }
+
+    /* 配置化全局路由前缀（如 "/v1"）；空串表示无全局前缀。 */
+    public static void SetRoutePrefix(string prefix) {
+        if (prefix == null || prefix.Length == 0) { routePrefix = ""; return; }
+        string p = prefix.Trim();
+        if (p.Length == 0 || p == "/") { routePrefix = ""; return; }
+        int end = p.Length;
+        while (end > 1 && (p[end - 1] & 255) == 47) { end = end - 1; }
+        if (end < p.Length) { p = p.Substring(0, end); }
+        if (!p.StartsWith("/")) { p = "/" + p; }
+        routePrefix = p;
+    }
+
+    public static string RoutePrefix() {
+        return routePrefix;
+    }
+
+    /* 配置化前缀映射（如将约定路径 "/admin/crm" 映射到 "/crm"），避免在控制器上硬编码 [Route]。 */
+    public static void MapPrefixAlias(string fromPrefix, string toPrefix) {
+        if (fromPrefix == null || fromPrefix.Length == 0 || toPrefix == null) { return; }
+        Dictionary<string, string>? aliases = prefixAliases;
+        if (aliases == null) {
+            aliases = new Dictionary<string, string>();
+            prefixAliases = aliases;
+        }
+        string from = NormalizePrefix(fromPrefix);
+        string to = NormalizePrefix(toPrefix);
+        if (from.Length == 0) { return; }
+        aliases[from] = to;
+    }
+
+    public static void ClearRouteConfig() {
+        stripNamespaces = null;
+        routePrefix = "";
+        prefixAliases = null;
+    }
+
+    private static string NormalizePrefix(string raw) {
+        string p = raw == null ? "" : raw.Trim().ToLower();
+        if (p.Length == 0) { return ""; }
+        int end = p.Length;
+        while (end > 1 && (p[end - 1] & 255) == 47) { end = end - 1; }
+        if (end < p.Length) { p = p.Substring(0, end); }
+        if (!p.StartsWith("/")) { p = "/" + p; }
+        return p;
+    }
+
+    public static string ConventionPath(string ns, string ctrl) {
+        List<string> stripped = Routes.EnsureStripNamespaces();
+        StringBuilder pathSb = new StringBuilder();
+        if (ns != null && ns.Length > 0) {
+            int start = 0;
+            for (int i = 0; i <= ns.Length; i = i + 1) {
+                if (i == ns.Length || ns[i] == '.' || ns[i] == '_') {
+                    if (i > start) {
+                        string seg = ns.Substring(start, i - start).ToLower();
+                        bool skip = false;
+                        for (int j = 0; j < stripped.Count; j = j + 1) {
+                            if (seg == stripped[j]) { skip = true; break; }
+                        }
+                        if (!skip) {
+                            pathSb.Append("/");
+                            pathSb.Append(seg);
+                        }
+                    }
+                    start = i + 1;
+                }
+            }
+        }
+        string path = pathSb.ToString();
+        if (ctrl != null && ctrl.Length > 0) {
+            string c = ctrl.ToLower();
+            if ((path == "/api" || path.EndsWith("/api")) && c.Length > 3 && c.EndsWith("api")) {
+                c = c.Substring(0, c.Length - 3);
+            }
+            pathSb.Append("/");
+            pathSb.Append(c);
+            path = pathSb.ToString();
+        }
+        if (path.Length == 0) { path = "/"; }
+        Dictionary<string, string>? aliases = prefixAliases;
+        if (aliases != null) {
+            string bestFrom = "";
+            string bestTo = "";
+            foreach (string from in aliases) {
+                if (from.Length > bestFrom.Length && (path == from || path.StartsWith(from + "/"))) {
+                    bestFrom = from;
+                    aliases.TryGetValue(from, out bestTo);
+                }
+            }
+            if (bestFrom.Length > 0) {
+                string rest = path.Substring(bestFrom.Length);
+                path = bestTo + rest;
+                if (path.Length == 0) { path = "/"; }
+            }
+        }
+        if (routePrefix.Length > 0) {
+            path = path == "/" ? routePrefix : (routePrefix + path);
+        }
+        return path;
+    }
+
+    public static string ActionKey(TypeInfo controller, string action = "Index") {
+        string full = controller.FullName;
+        if (full.Length == 0) { return ""; }
+        string act = (action == null || action.Length == 0) ? "Index" : action;
+        return full + "." + act;
+    }
+
     public static string ActionOf(TypeInfo controller, string action = "Index") {
-        return __AttrRoutes.ActionKey(controller, action);
+        return Routes.ActionKey(controller, action);
     }
 
     public static string PathOf(TypeInfo controller, string action = "Index", string fallback = "") {
-        return __AttrRoutes.PathOf(WebHost.Current(), controller, action, fallback);
+        return Routes.PathOfAction(WebHost.Current(), Routes.ActionKey(controller, action), fallback);
+    }
+
+    public static string PathOf(WebApp? app, TypeInfo controller, string action = "Index", string fallback = "") {
+        return Routes.PathOfAction(app, Routes.ActionKey(controller, action), fallback);
     }
 
     public static string PathOfName(string controllerFullName, string action = "Index", string fallback = "") {
-        return __AttrRoutes.PathOfName(WebHost.Current(), controllerFullName, action, fallback);
+        return Routes.PathOfName(WebHost.Current(), controllerFullName, action, fallback);
+    }
+
+    public static string PathOfName(WebApp? app, string controllerFullName, string action = "Index", string fallback = "") {
+        if (controllerFullName == null || controllerFullName.Length == 0) { return fallback; }
+        string act = (action == null || action.Length == 0) ? "Index" : action;
+        return Routes.PathOfAction(app, controllerFullName + "." + act, fallback);
+    }
+
+    public static string PathOfAction(WebApp? app, string key, string fallback = "") {
+        if (app != null && key != null && key.Length > 0) {
+            List<Route> all = app.Router().All();
+            string matched = "";
+            for (int i = 0; i < all.Count; i = i + 1) {
+                Route r = all[i];
+                if (r.Action() != key) { continue; }
+                string pat = r.Pattern();
+                if (!pat.EndsWith("/index")) { return pat; }
+                if (matched.Length == 0) { matched = pat; }
+            }
+            if (matched.Length > 0) { return matched; }
+        }
+        return fallback;
     }
 }

@@ -1,0 +1,10 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class WikiRevisionRow {
+    public int rev;
+    public string title = "";
+    public string note = "";
+    public string editor = "";
+    public string createdAt = "";
+    public bool current;
+}

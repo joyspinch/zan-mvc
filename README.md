@@ -41,7 +41,7 @@ src/Zan/Mvc/            包源码（目录层级 == namespace 层级 == 路由/�
   Front/  Health/  Index/   ↔ Zan.Mvc.Admin.System ↔ /admin/system/users/*），一类一文件
   Model/  Dao/            数据层：sys_* 强类型实体与包含领域写语义的 DAO
   *.zan                   根基座：App/Api/Admin/CrudScreenController · AppServices ·
-                          CrudOps · ListPage/FormPage · __AttrRoutes
+                          CrudOps · ListPage/FormPage · Routes / ActionInvoker
 tools/                  编译期路由/参数契约生成器（MvcRoutesGenerator · MvcBuild）
 views/                  公开前台与登录认证 SSR 页面模板（管理后台已由 AdminUI SPA 接管）
 wwwroot/                静态资源目录，挂载在 /static
@@ -449,7 +449,7 @@ batch/delete/options）、服务端下发表格配置、列即表单。借鉴落
 
 ## Convention & attribute-driven routes
 
-Controllers project routes directly from their **namespace/directory + controller short name** (`__AttrRoutes.ConventionPath`, stripping `Zan`/`Mvc`/`Web`/`Controller` namespace segments and any trailing `Controller` suffix) and declare endpoint contracts with **attributes** instead of hand-wiring a route table. `zan-mvc` reads declarations and method-body `In*`/`Need*` expressions from `zanc` metadata, then generates typed dispatch trampolines, OpenAPI parameter schemas and `[ModuleInitializer]` auto-registration.
+Controllers project routes directly from their **namespace/directory + controller short name** (`Routes.ConventionPath`, stripping `Zan`/`Mvc`/`Web`/`Controller` namespace segments and any trailing `Controller` suffix) and declare endpoint contracts with **attributes** instead of hand-wiring a route table. `zan-mvc` reads declarations and method-body `In*`/`Need*` expressions from `zanc` metadata, then generates typed dispatch trampolines, OpenAPI parameter schemas and `[ModuleInitializer]` auto-registration.
 
 ```zan
 namespace Zan.Mvc.Api;

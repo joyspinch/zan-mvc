@@ -1,0 +1,11 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class LoginLogRow {
+    public int id;
+    public string username = "";
+    public string ip = "";
+    public string agent = "";
+    public string ok = "";
+    public string message = "";
+    public string createdAt = "";
+}

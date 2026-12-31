@@ -1,0 +1,11 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class DeptMemberRow {
+    public int id;
+    public string username = "";
+    public string nickname = "";
+    public string email = "";
+    public string mobile = "";
+    public string roles = "";
+    public string status = "";
+}

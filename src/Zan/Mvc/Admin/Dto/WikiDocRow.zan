@@ -1,0 +1,14 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class WikiDocRow {
+    public int id;
+    public int spaceId;
+    public string title = "";
+    public string summary = "";
+    public string tags = "";
+    public int rev;
+    public int views;
+    public int status;
+    public string updatedBy = "";
+    public string updatedAt = "";
+}

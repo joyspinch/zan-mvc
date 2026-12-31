@@ -5,7 +5,7 @@ using Zan.Web;
 
 namespace Zan.Mvc.Core;
 
-/* 编译期业务模块注册中心：支持通过 [ModuleInitializer] 或 Boot.UseModule(...)
+/* 编译期业务模块注册中心：支持通过 [ModuleInitializer] 或 MvcModules.Register(...)
    自动发现并按注册顺序统一编排各模块的模型、配置、应用挂点与幂等种子。 */
 public class MvcModules {
     private static object syncLock = new object();

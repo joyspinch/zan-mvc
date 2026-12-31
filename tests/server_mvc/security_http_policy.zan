@@ -95,16 +95,16 @@ class Program {
         WebApp geoApp = new WebApp("127.0.0.1", 0);
         WebHost.Use(geoApp);
         Zan.Mvc.Services.Geo.Register(geoApp);
-        Route geoHit = geoApp.Router().Match(poison);
+        Route? geoHit = geoApp.Router().Match(poison);
         if (geoHit != null) {
-            HttpHandler handler = geoHit.Handler();
-            await handler(poison);
+            HttpHandler? handler = geoHit.Handler();
+            await handler!(poison);
         }
         string robots = poison.BuildResponse(false);
         Program.Check(robots.Contains("Allow: /\n") && !robots.Contains("attacker.test")
             && !robots.Contains("evil.test") && !robots.Contains("Sitemap:")
             && !robots.Contains("llms.txt:"), "robots remains public without poisoned discovery link");
         Console.WriteLine("failures=" + Convert.ToString(Program.failures));
-        if (Program.failures != 0) { throw new Exception("HTTP policy regression"); }
+        if (Program.failures != 0) { { Console.WriteLine("HTTP policy regression"); Environment.Exit(1); } }
     }
 }

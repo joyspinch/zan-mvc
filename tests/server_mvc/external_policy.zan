@@ -7,7 +7,7 @@ class Program {
     }
 
     static void CheckTarget(string name, string url, bool want) {
-        ExternalTarget t = ExternalTarget.Parse(url);
+        ExternalTarget? t = ExternalTarget.Parse(url);
         Program.Check(name, (t != null) == want);
     }
 
@@ -33,7 +33,7 @@ class Program {
             "http://example.com/a"));
         Program.CheckTarget("userinfo", "https://user@example.com/a", false);
         Program.CheckTarget("fragment", "https://example.com/a#frag", false);
-        ExternalTarget encoded = ExternalTarget.Parse("https://example.com/file%20name?q=%2f");
+        ExternalTarget? encoded = ExternalTarget.Parse("https://example.com/file%20name?q=%2f");
         Program.Check("encoded", encoded != null && encoded.Path() == "/file%20name"
         && encoded.Query() == "?q=%2f" && encoded.RequestPath() == "/file%20name?q=%2f"
         && ExternalTarget.Parse("https://example.com/%2g") == null

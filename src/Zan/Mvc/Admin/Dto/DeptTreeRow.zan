@@ -1,0 +1,11 @@
+namespace Zan.Mvc.Admin.Dto;
+
+public class DeptTreeRow {
+    public int id;
+    public int parentId;
+    public string name = "";
+    public string code = "";
+    public int sortOrder;
+    public string status = "";
+    public int members;
+}

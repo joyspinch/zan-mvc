@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Zan.Data;
 using Zan.Data.Orm;
 
@@ -65,4 +66,48 @@ public class SysRoleDao : BaseRepository<SysRole> {
             .ExecuteAffrowsAsync();
     }
 
+    public async Dictionary<int, string> NameMapInTenant(int tenantId) {
+        List<SysRole> roles = await this.AllInTenant(tenantId);
+        Dictionary<int, string> names = new Dictionary<int, string>();
+        for (int i = 0; i < roles.Count; i = i + 1) { names[roles[i].id] = roles[i].name; }
+        return names;
+    }
+
+    public async Dictionary<int, string> NameMapByIds(List<int> ids) {
+        Dictionary<int, string> names = new Dictionary<int, string>();
+        if (ids == null || ids.Count == 0) { return names; }
+        for (int i = 0; i < ids.Count; i = i + 1) { names[ids[i]] = "—"; }
+        List<int> uniq = names.Keys;
+        for (int start = 0; start < uniq.Count; start = start + 900) {
+            List<int> batch = new List<int>();
+            for (int i = start; i < uniq.Count && batch.Count < 900; i = i + 1) { batch.Add(uniq[i]); }
+            SelectQuery<SysRole> q = this.GetExecutor().Select<SysRole>();
+            q.inner.WhereIn("id", batch);
+            List<SysRole> rows = await q.ToListAsync();
+            for (int i = 0; i < rows.Count; i = i + 1) { names[rows[i].id] = rows[i].name; }
+        }
+        return names;
+    }
+
+    public async Dictionary<int, int> CountGrantsByRoleIds(List<int> roleIds) {
+        return await CountByRoleId(this.GetExecutor().Select<SysRoleGrant>().inner, roleIds);
+    }
+
+    public async Dictionary<int, int> CountUsersByRoleIds(List<int> roleIds) {
+        return await CountByRoleId(this.GetExecutor().Select<SysUserRole>().inner, roleIds);
+    }
+
+    private static async Dictionary<int, int> CountByRoleId(Select query, List<int> ids) {
+        Dictionary<int, int> counts = new Dictionary<int, int>();
+        if (ids == null || ids.Count == 0) { return counts; }
+        query.WhereIn("roleId", ids);
+        string key = query.RequireCol("roleId");
+        query.GroupBy("roleId");
+        DbResult groups = await query.AggRAsync(key + ", COUNT(" + key + ")");
+        if (groups == null) { return counts; }
+        for (int i = 0; i < groups.RowCount(); i = i + 1) {
+            counts[groups.GetInt(i, 0)] = groups.GetInt(i, 1);
+        }
+        return counts;
+    }
 }

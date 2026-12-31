@@ -37,12 +37,12 @@ class Round6HardeningTest {
             "GET /items?tag=v1 HTTP/1.1\r\n"
             + "Host: test\r\n"
             + "Cookie: \tsid=tok123;\t theme=dark\r\n\r\n");
-        HttpContext ctx = new HttpContext(req, "127.0.0.1");
+        using HttpContext ctx = new HttpContext(req, "127.0.0.1");
         Round6HardeningTest.Check(ctx.Cookie("sid") == "tok123" && ctx.Cookie("theme") == "dark", "cookie HTAB OWS parsed");
 
         ctx.SetHeader("X-Custom", "ok");
-        ctx.Headers().Add("  TrAnSfEr-EnCoDiNg : chunked");
-        ctx.Headers().Add("Content-Length: 99999");
+        ctx.Headers()!.Add("  TrAnSfEr-EnCoDiNg : chunked");
+        ctx.Headers()!.Add("Content-Length: 99999");
         ctx.Json("{\"ok\":true}");
         string wire = ctx.BuildResponse(true);
         Round6HardeningTest.Check(wire.StartsWith("HTTP/1.1 200 OK\r\nContent-Type: application/json"), "200 OK fast path wire");
@@ -51,7 +51,7 @@ class Round6HardeningTest {
     }
 
     static async Task TestHttp2SinglePassFormAndRouter() {
-        WebApp app = new WebApp("127.0.0.1", 0);
+        using WebApp app = new WebApp("127.0.0.1", 0);
         app.Router().PostSync("/api/echo-form", delegate(HttpContext c) {
             c.Text(c.Form("alpha") + "|" + c.Form("beta"));
         });
